@@ -21,7 +21,7 @@ const inspectorPos = html.indexOf('id="playerInspector"', playersSectionStart);
 ck('html: playerInspector is inside detail-pane', detailPanePos > playersSectionStart && inspectorPos > detailPanePos && inspectorPos < playersSectionEnd);
 ck('html: empty inspect state has ply.emptyInspectTitle', html.includes('data-i18n="ply.emptyInspectTitle"'));
 ck('html: empty inspect state has ply.emptyInspectSub', html.includes('data-i18n="ply.emptyInspectSub"'));
-ck('html: header quick action buttons present', html.includes('id="inspectHeaderOpBtn"') && html.includes('id="inspectHeaderWlBtn"') && html.includes('id="inspectHeaderTpBtn"') && html.includes('id="inspectHeaderKickBtn"'));
+ck('html: header quick action buttons present', html.includes('id="inspectHeaderRefreshBtn"') && html.includes('id="inspectHeaderOpBtn"') && html.includes('id="inspectHeaderWlBtn"') && html.includes('id="inspectHeaderKickBtn"') && !html.includes('id="inspectHeaderTpBtn"'));
 ck('html: playerInspectClose has ply.closeInspect', html.includes('data-i18n-title="ply.closeInspect"'));
 ck('html: playerInspectModal stub exists', html.includes('id="playerInspectModal"'));
 

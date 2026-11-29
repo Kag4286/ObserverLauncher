@@ -1,108 +1,5 @@
 // js/08-shell.js — split from app.js (lines 1127-1704); classic script, load in numeric order.
-// app shell: console logs, tabs/nav, all DOM wiring, wizard, boot.
-function logLevel(line){if(line.type==='error')return'error';if(line.type==='command')return'command';if(line.type==='system')return'system';const t=line.text||'';if(/\]:\s*\[?WARN/i.test(t)||/\/WARN\]/i.test(t)||/^WARNING:/i.test(t.trim()))return'warn';if(/\/ERROR\]/i.test(t)||/\/SEVERE\]/i.test(t))return'error';return'info'}
-let logFilter='all',logPaused=false,logQuery='',logAutoScroll=true;
-let logQueue=[], logFlushScheduled=false;
-// Level badge (CMD/INF/WRN/ERR) + two independent gates: the filter chips (level) and the search
-// box (substring). A line is visible only if it passes BOTH. Kept as one predicate so re-filtering
-// existing lines uses the exact same rule as new ones.
-const LOG_BADGE={error:'ERR',warn:'WRN',command:'CMD',system:'SYS',info:'INF'};
-function logVisible(level,text){
-  if(logFilter!=='all'&&level!==logFilter) return false;
-  if(logQuery && !String(text||'').toLowerCase().includes(logQuery)) return false;
-  return true;
-}
-// Re-evaluate every line already in the DOM (used when the filter or the search changes).
-function reapplyLogFilter(){
-  const o=$('#logOutput'); if(!o) return;
-  let anyVisible=false;
-  for(const d of o.querySelectorAll('.log-line')){
-    const vis=logVisible(d.dataset.level, d.dataset.text||'');
-    d.hidden=!vis; if(vis) anyVisible=true;
-  }
-  const empty=$('#logEmpty'); if(empty) empty.hidden=anyVisible;
-}
-function flushLogs(){
-  const o=$('#logOutput'); if(!o || !logQueue.length){ logFlushScheduled=false; return; }
-  const wasAtBottom=o.scrollHeight - o.scrollTop - o.clientHeight < 40;
-  // Sweep animation only when a few lines land at once (live play). A server startup flushes
-  // hundreds of lines — sweeping them all would be a strobe. `sweep` gates the ::before keyframe.
-  const sweep=logQueue.length<=3;
-  const frag=document.createDocumentFragment();
-  let added=0, lastVisible=null;
-  const names=consolePlayerNames();
-  while(logQueue.length && added<80){
-    const line=logQueue.shift();
-    const d=document.createElement('div'), level=logLevel(line);
-    d.className=`log-line ${line.type||''}${sweep?' sweep':''}`; d.dataset.level=level;
-    d.dataset.text=String(line.text||'').slice(0,2000); // search index (trimmed to keep the DOM lean)
-    d.innerHTML=`<span class="lvl">${LOG_BADGE[level]||'INF'}</span><span class="time">${esc(line.time)}</span> ${linkifyKnownPlayers(line.text, names)}`;
-    if(!logVisible(level,line.text)) d.hidden=true; else lastVisible=d;
-    frag.appendChild(d); added++;
-  }
-  o.classList.add('has-content'); o.appendChild(frag);
-  const empty=$('#logEmpty'); if(empty) empty.hidden=true;
-  // If a search/filter is active, a freshly-added line may be hidden — keep the hint honest.
-  if(logQuery||logFilter!=='all') updateLogHint();
-  const excess = o.children.length - 600; if(excess > 0){ const r = document.createRange(); r.setStartBefore(o.firstChild); r.setEndAfter(o.children[excess - 1]); r.deleteContents(); }
-  if(wasAtBottom && !logPaused) o.scrollTop=o.scrollHeight;
-  else if(lastVisible && !lastVisible.hidden){ const j=$('#logJump'); if(j) j.hidden=false; }
-  if(logQueue.length) requestAnimationFrame(flushLogs); else logFlushScheduled=false;
-}
-// v6.0.0 H6: the set of player names a console line may link to. Online players (live) plus the
-// server's known/whitelist/op players (files). Only these exact names become clickable links, so an
-// ordinary word is never mistaken for a player.
-function consolePlayerNames(){
-  const set=new Set();
-  try{ for(const p of (state.live?.players||[])){ const n=typeof p==='string'?p:(p&&p.name); if(isSafePlayerName(n)) set.add(n); } }catch{}
-  try{ const f=state.files||{}; for(const k of ['knownPlayers','whitelist','ops','banned']){ for(const p of (f[k]||[])){ const n=typeof p==='string'?p:(p&&p.name); if(isSafePlayerName(n)) set.add(n); } } }catch{}
-  return [...set];
-}
-// One delegated click handler for every console player link. Resolves the UUID case-insensitively
-// from known/whitelist/ops/banned players (if any) and opens the existing inspector; a name with no
-// stored UUID still opens it, letting the backend resolve an offline UUID.
-$('#logOutput')?.addEventListener('click',e=>{
-  const a=e.target.closest('.log-player'); if(!a) return;
-  e.preventDefault();
-  const name=a.dataset.player; if(!isSafePlayerName(name)) return;
-  let uuid=null;
-  try{
-    const f=state.files||{};
-    const lower=String(name).toLowerCase();
-    for(const k of ['knownPlayers','whitelist','ops','banned']){
-      const hit=(f[k]||[]).find(p=>{
-        const pn=typeof p==='string'?p:(p&&p.name);
-        return pn && String(pn).toLowerCase()===lower;
-      });
-      if(hit&&typeof hit==='object'&&hit.uuid){ uuid=hit.uuid; break; }
-    }
-  }catch{}
-  if(typeof switchTab==='function') switchTab('players');
-  if(typeof openPlayerInspector==='function') openPlayerInspector(uuid,name);
-});
-function addLog(line){ logQueue.push(line); if(!logFlushScheduled){ logFlushScheduled=true; requestAnimationFrame(flushLogs); } }
-function addLogsBatch(lines){ if(!lines||!lines.length) return; logQueue.push(...lines); if(!logFlushScheduled){ logFlushScheduled=true; requestAnimationFrame(flushLogs); } }
-// B4: replace the whole console with another instance's buffer on switch. Unlike flushLogs
-// (which appends), this clears first so no lines from the previous instance linger.
-function repaintConsole(lines){
-  const o=$('#logOutput'); if(!o) return;
-  logQueue=[]; logFlushScheduled=false;
-  o.innerHTML=''; o.classList.remove('has-content');
-  const arr=(Array.isArray(lines)?lines:[]).slice(-600);
-  if(!arr.length){ o.innerHTML=`<div class="log-empty" id="logEmpty"><b>${t('con.empty')}</b><span>${t('con.emptySub')}</span></div>`; return; }
-  const frag=document.createDocumentFragment();
-  const names=consolePlayerNames();
-  for(const line of arr){
-    const d=document.createElement('div'), level=logLevel(line);
-    d.className=`log-line ${line.type||''}`; d.dataset.level=level;
-    d.dataset.text=String(line.text||'').slice(0,2000);
-    d.innerHTML=`<span class="lvl">${LOG_BADGE[level]||'INF'}</span><span class="time">${esc(line.time)}</span> ${linkifyKnownPlayers(line.text, names)}`;
-    if(!logVisible(level,line.text)) d.hidden=true;
-    frag.appendChild(d);
-  }
-  o.classList.add('has-content'); o.appendChild(frag);
-  o.scrollTop=o.scrollHeight;
-}
+// app shell: tabs/nav, all DOM wiring, boot. (Console rendering & command UX live in 08b-console.js.)
 // B4: rebuild the chart ring from the active instance's sampled history after a switch.
 function rebuildSamples(history,historyLong){
   const arr=(Array.isArray(history)?history:[]).slice(-38);
@@ -621,10 +518,6 @@ async function relinkInstancePrompt(inst){
   await refreshFromState();
   toast(t('inst.relinked'),'success');
 }
-async function command(c){if(!c.trim())return;if(/[\r\n]/.test(c))return toast(t('toast.cmdInvalid'));const r=await window.observer.command(c);if(!r.ok)toast(r.error)}
-let cmdHistory=[],cmdHistoryIdx=-1;
-function pushCmdHistory(c){c=c.trim();if(!c)return;cmdHistory=cmdHistory.filter(x=>x!==c);cmdHistory.unshift(c);if(cmdHistory.length>8)cmdHistory.length=8;cmdHistoryIdx=-1;renderRecentCommands()}
-function renderRecentCommands(){const wrap=$('#recentCommands'),group=$('#recentCommandsGroup');if(!wrap||!group)return;if(!cmdHistory.length){group.hidden=true;return}group.hidden=false;wrap.innerHTML='';cmdHistory.forEach(c=>{const b=document.createElement('button');b.textContent=c;b.title=c;b.onclick=()=>command(c);wrap.append(b)})}
 async function chooseFolder(opts){const f=await window.observer.pickFolder(opts);if(f){const next={...getSettings(),serverPath:f};const r=await window.observer.saveSettings(next);if(!r.ok){toast(friendlyError(r.error),'error');return null}state={...state,settings:r.settings||next,instances:r.instances||state.instances,activeInstanceId:r.activeInstanceId||state.activeInstanceId,java:r.java,files:r.files,eulaAccepted:r.eulaAccepted,javaRequired:r.javaRequired??state.javaRequired,mcp:r.mcp??state.mcp,remote:r.remote??state.remote};propsDirty=false;try{if(typeof updatePropsDirty==='function')updatePropsDirty()}catch{};markSettingsSaved();refreshUI();loadConnectInfo();toast(t('toast.folderSaved'))}return f}
 $$('.nav-item').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
 $('#nav')?.addEventListener('keydown', e=>{
@@ -634,39 +527,8 @@ $('#nav')?.addEventListener('keydown', e=>{
   else if(e.key==='Home'){ e.preventDefault(); items[0]?.focus(); }
   else if(e.key==='End'){ e.preventDefault(); items[items.length-1]?.focus(); }
 });
-$$('[data-tab-jump]').forEach(b=>b.onclick=()=>switchTab(b.dataset.tabJump));$$('[data-market-jump]').forEach(b=>b.onclick=()=>jumpToMarket(b.dataset.marketJump));$$('[data-command]').forEach(b=>b.onclick=()=>{pushCmdHistory(b.dataset.command);command(b.dataset.command)});$$('[data-open]').forEach(b=>b.onclick=()=>window.observer.openFiles(b.dataset.open));$$('[data-import]').forEach(b=>b.onclick=async()=>{const r=await window.observer.importContent(b.dataset.import);if(r.ok){state.files=r.files;refreshUI();toast(t('toast.importedRestart'))}else if(!r.cancelled)toast(r.error)});
-$('#chooseFolder').onclick=chooseFolder;$('#browseBtn').onclick=chooseFolder;$('#addServerBtn')?.addEventListener('click',openAddServerModal);$('#asNew')?.addEventListener('click',()=>{closeAddServerModal();openNewServerWizard()});$('#asExisting')?.addEventListener('click',()=>{closeAddServerModal();addExistingInstance()});$('#asCancel')?.addEventListener('click',closeAddServerModal);$('#addServerModal')?.addEventListener('click',e=>{if(e.target.id==='addServerModal')closeAddServerModal()});$('#welcomeCreateBtn')?.addEventListener('click',()=>openNewServerWizard());$('#exportConsole').onclick=async()=>{const btn=$('#exportConsole');const orig=btn.textContent;btn.disabled=true;try{const r=await window.observer.exportConsole();if(r.cancelled)return;if(!r.ok)return toast(r.error,'error');toast(t('con.exported',{n:r.count}),'success')}catch(e){toast(e?.message||t('con.exportFailed'),'error')}finally{btn.disabled=false;btn.textContent=orig}};$('#clearConsole').onclick=()=>{const o=$('#logOutput');o.innerHTML=`<div class="log-empty" id="logEmpty"><b>${t('con.empty')}</b><span>${t('con.emptySub')}</span></div>`;o.classList.remove('has-content');const j=$('#logJump');if(j)j.hidden=true;const s=$('#logSearch');if(s){s.value='';const sc=$('#logSearchClear');if(sc)sc.hidden=true}logQuery='';updateLogHint()};$('#commandForm').onsubmit=async e=>{e.preventDefault();const v=$('#commandInput').value;pushCmdHistory(v);await command(v);$('#commandInput').value=''};
-function updateLogHint(){
-  const countVisible=$$('#logOutput .log-line:not([hidden])').length;
-  const hint=$('.log-hint');
-  if(hint) hint.textContent = (logQuery||logFilter!=='all') ? t('con.matches',{n:countVisible}) : t('con.tip');
-}
-$$('.log-filters .filter-chip').forEach(chip=>chip.onclick=()=>{
-  logFilter=chip.dataset.logFilter;
-  $$('.log-filters .filter-chip').forEach(c=>{ const on=c===chip; c.classList.toggle('active',on); c.setAttribute('aria-pressed', on?'true':'false'); });
-  reapplyLogFilter(); updateLogHint();
-});
-// Search box: client-side substring filter over every rendered line (data-text index). Debounced
-// so typing never thrashes the DOM. The clear × appears only when there is text.
-const logSearch=$('#logSearch'), logSearchClear=$('#logSearchClear');
-if(logSearch){
-  const onSearch=debounce(()=>{
-    logQuery=logSearch.value.trim().toLowerCase();
-    if(logSearchClear) logSearchClear.hidden=!logSearch.value;
-    reapplyLogFilter(); updateLogHint();
-  },140);
-  logSearch.addEventListener('input',onSearch);
-  logSearchClear?.addEventListener('click',()=>{ logSearch.value=''; logQuery=''; logSearchClear.hidden=true; reapplyLogFilter(); updateLogHint(); logSearch.focus(); });
-}
-document.addEventListener('keydown', e=>{
-  const isConsole=document.getElementById('console')?.classList.contains('active');
-  if(!isConsole) return;
-  if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='l'){ e.preventDefault(); $('#clearConsole')?.click(); }
-  if(e.key==='/' && !e.ctrlKey && document.activeElement?.tagName!=='INPUT' && document.activeElement?.tagName!=='TEXTAREA'){ e.preventDefault(); $('#commandInput')?.focus(); }
-});
-const logOutputEl=$('#logOutput');if(logOutputEl)logOutputEl.addEventListener('scroll',()=>{const atBottom=logOutputEl.scrollHeight-logOutputEl.scrollTop-logOutputEl.clientHeight<40;logPaused=!atBottom;if(atBottom){const j=$('#logJump');if(j)j.hidden=true;}});
-const logJumpEl=$('#logJump');if(logJumpEl)logJumpEl.onclick=()=>{logOutputEl.scrollTop=logOutputEl.scrollHeight;logJumpEl.hidden=true;logPaused=false};
-const cmdInputEl=$('#commandInput');if(cmdInputEl)cmdInputEl.addEventListener('keydown',e=>{if(e.key==='ArrowUp'){if(!cmdHistory.length)return;e.preventDefault();cmdHistoryIdx=Math.min(cmdHistory.length-1,cmdHistoryIdx+1);cmdInputEl.value=cmdHistory[cmdHistoryIdx]||''}else if(e.key==='ArrowDown'){e.preventDefault();cmdHistoryIdx=Math.max(-1,cmdHistoryIdx-1);cmdInputEl.value=cmdHistoryIdx===-1?'':cmdHistory[cmdHistoryIdx]}});
+$$('[data-tab-jump]').forEach(b=>b.onclick=()=>switchTab(b.dataset.tabJump));$$('[data-market-jump]').forEach(b=>b.onclick=()=>jumpToMarket(b.dataset.marketJump));$$('[data-command]').forEach(b=>b.onclick=async()=>{const r=await command(b.dataset.command);if(r&&r.ok)pushCmdHistory(b.dataset.command)});$$('[data-open]').forEach(b=>b.onclick=()=>window.observer.openFiles(b.dataset.open));$$('[data-import]').forEach(b=>b.onclick=async()=>{const r=await window.observer.importContent(b.dataset.import);if(r.ok){state.files=r.files;refreshUI();toast(t('toast.importedRestart'))}else if(!r.cancelled)toast(r.error)});
+$('#chooseFolder').onclick=chooseFolder;$('#browseBtn').onclick=chooseFolder;$('#addServerBtn')?.addEventListener('click',openAddServerModal);$('#asNew')?.addEventListener('click',()=>{closeAddServerModal();openNewServerWizard()});$('#asExisting')?.addEventListener('click',()=>{closeAddServerModal();addExistingInstance()});$('#asCancel')?.addEventListener('click',closeAddServerModal);$('#addServerModal')?.addEventListener('click',e=>{if(e.target.id==='addServerModal')closeAddServerModal()});$('#welcomeCreateBtn')?.addEventListener('click',()=>openNewServerWizard());
 $('#saveSettings').onclick=()=>withBusy($('#saveSettings'),async()=>{
   const next=getSettings();
   const folderInput=$('#serverFolderInput'), javaInput=$('#javaPathInput');
@@ -750,9 +612,9 @@ window.observer.onBuildDone(v=>{state.files=v.files;refreshUI();toast(v.ok?'Buil
 function manualPlayer(){const name=$('#playerActionName').value.trim();const bad=playerNameError(name);if(bad){toast(bad);return null}return {uuid:null,name}}
 $('#manualOpBtn').onclick=()=>{const p=manualPlayer();if(p)togglePlayerOp(p,true)};
 $('#manualWhitelistBtn').onclick=()=>{const p=manualPlayer();if(p)togglePlayerWhitelist(p,true)};
-$('#manualBanBtn').onclick=async()=>{const p=manualPlayer();if(p&&await confirmDialog({title:t('ply.ban'),body:`Ban ${p.name}?`,ok:t('ply.ban'),danger:true}))togglePlayerBan(p,true)};
+$('#manualBanBtn').onclick=async()=>{const p=manualPlayer();if(!p)return;const reason=typeof promptBanReason==='function'?await promptBanReason(p.name):(await confirmDialog({title:t('ply.ban'),body:`Ban ${p.name}?`,ok:t('ply.ban'),danger:true})?'':null);if(reason===null)return;togglePlayerBan(p,true,reason)};
 $('#manualKickBtn').onclick=async()=>{const p=manualPlayer();if(p&&await confirmDialog({title:t('ply.kick'),body:`Kick ${p.name}?`,ok:t('ply.kick'),danger:true}))command(`kick ${p.name}`)};
-$('#savePlayerData').onclick=async()=>{if(!selectedPlayer)return toast(t('toast.choosePlayer'));if(!await confirmDialog({title:t('pd.apply'),body:t('toast.applyPlayerConfirm',{n:selectedPlayer.name}),ok:t('pd.apply')}))return;const changes={health:$('#pdHealth').value,food:$('#pdFood').value,saturation:$('#pdSaturation').value,xpLevel:$('#pdXpLevel').value,xpTotal:$('#pdXpTotal').value,gameType:$('#pdGameType').value};const r=await window.observer.playerSave({uuid:selectedPlayer.uuid,changes,clearInventory:$('#pdClearInventory').checked});if(!r.ok)return toast(r.error);toast(t('toast.playerSaved',{n:r.backup}));refreshUI()};
+$('#savePlayerData').onclick=async()=>{if(!selectedPlayer)return toast(t('toast.choosePlayer'));if(!await confirmDialog({title:t('pd.apply'),body:t('toast.applyPlayerConfirm',{n:selectedPlayer.name}),ok:t('pd.apply')}))return;const changes={health:$('#pdHealth').value,food:$('#pdFood').value,saturation:$('#pdSaturation').value,xpLevel:$('#pdXpLevel').value,xpTotal:$('#pdXpTotal').value,gameType:$('#pdGameType').value};const px=$('#pdPosX')?.value,py=$('#pdPosY')?.value,pz=$('#pdPosZ')?.value;if([px,py,pz].some(v=>v!==undefined&&String(v).trim()!==''))changes.pos=[px,py,pz];const dim=$('#pdDimension')?.value;if(dim&&String(dim).trim())changes.dimension=String(dim).trim();const r=await window.observer.playerSave({uuid:selectedPlayer.uuid,name:selectedPlayer.name,changes,clearInventory:$('#pdClearInventory').checked});if(!r.ok)return toast(r.error,'error');toast(t('toast.playerSaved',{n:r.backup}),'success');if(typeof openPlayerInspector==='function')await openPlayerInspector(selectedPlayer.uuid,selectedPlayer.name,{preserveTab:true});refreshUI()};
 $('#startBtn').onclick=()=>withBusy($('#startBtn'),async()=>{let r;try{r=await window.observer.start(getSettings())}catch(e){toast(`Start failed: ${e?.message||e}`,'error');return}if(!r||!r.ok){toast((r&&r.error)||t('toast.startUnknown'),'error');if(r&&r.error&&r.error.includes('Java')){switchTab('overview');const jw=$('#javaWarnBanner');if(jw&&!jw.hidden)jw.scrollIntoView({behavior:'smooth',block:'center'})}}else toast(t('toast.startRequested'))});$('#stopBtn').onclick=()=>withBusy($('#stopBtn'),async()=>{let r;try{r=await window.observer.stop()}catch(e){toast(`Stop failed: ${e?.message||e}`,'error');return}if(!r.ok)toast(r.error)});
 $('#restartBtn').onclick=()=>withBusy($('#restartBtn'),async()=>{if(!await confirmDialog({title:t('top.restart'),body:t('top.restartConfirm'),ok:t('top.restart')}))return;let r;try{r=await window.observer.restart(getSettings())}catch(e){toast(`Restart failed: ${e?.message||e}`,'error');return}if(!r||!r.ok)toast((r&&r.error)||t('toast.restartFailed'),'error');else toast(t('toast.restarting'))});
 $('#forceStopBtn').onclick=()=>withBusy($('#forceStopBtn'),async()=>{if(!await confirmDialog({title:t('top.forceStop'),body:t('top.forceStopConfirm'),ok:t('top.forceStop'),danger:true}))return;let r;try{r=await window.observer.forceStop()}catch(e){toast(`Force stop failed: ${e?.message||e}`,'error');return}if(!r||!r.ok)toast((r&&r.error)||'Force stop failed.','error');else toast(t('toast.forceStopped'),'success')});
@@ -786,7 +648,7 @@ $('#stopAllBtn')?.addEventListener('click',()=>withBusy($('#stopAllBtn'),async()
   if(n)toast(t('inst.stopAllDone',{n}),'success');
   else if(s)toast(t('inst.stopAllNone'));
 }));
-window.observer.onLog(addLog);window.observer.onState(v=>{
+window.observer.onState(v=>{
   // M5/B4: server:state is NOT gated (the rail needs a background instance's crash/stop). Record
   // it per instance, then let the ACTIVE view ignore a background instance or it would flip the
   // wrong server. renderInstanceList() repaints the dots from state.instanceStatus.
@@ -829,9 +691,17 @@ function renderAnomalies(){
     paintAlert($('#leakBanner'), l?t('perf.anomaly.leakTitle'):'', l?t('perf.anomaly.leakBody',{pct:l.growthPerHour,hours:l.hours}):'');
   }catch{}
 }
+function getEngineTelemetryMode(){
+  const f = state.files || {};
+  const sw = f.target?.software || state.currentSoftware || '';
+  const isPumpkin = sw === 'pumpkin' || /pumpkin/i.test(f.nativeBinary || '') || !!f.hasPumpkinConfig;
+  const isNat = f.engineType === 'native' || !!f.nativeBinary || sw === 'horizon' || isPumpkin;
+  // PumpkinMC natively supports `/tps` (`TPS: 20.0 MSPT: 1.25ms`); Horizon does not.
+  return { isNat, isPumpkin, noTick: isNat && !isPumpkin };
+}
 window.observer.onLive(v=>{state.live=v; applyLiveToUI(v);
   const key=(v.players||[]).slice().sort().join(',');if(key!==lastLivePlayersKey){lastLivePlayersKey=key;try{renderPlayers()}catch{}}
-});window.observer.onMetrics(v=>{lastMetrics=v; const isNat=state.files?.engineType==='native'||!!state.files?.nativeBinary||(state.files?.target&&(state.files.target.software==='horizon'||state.files.target.software==='pumpkin'))||state.currentSoftware==='horizon'||state.currentSoftware==='pumpkin'; state.live = {...state.live, tps:isNat?null:(v.tps??state.live?.tps??null), mspt:isNat?null:(v.mspt??state.live?.mspt??null), players:v.players??state.live?.players??[]}; const displayTps = isNat ? null : (v.tps ?? state.live?.tps ?? null); const displayMspt = isNat ? null : (v.mspt ?? state.live?.mspt ?? null); const sysTotalMB=(state.systemMemoryGB||16)*1024; const limitGB=state.settings?.memoryMax||6; const usedMB=v.serverMemory||0; const usedGB=usedMB/1024; const ram=v.running?(isNat?Math.min(100,Math.round(usedMB/Math.max(1,sysTotalMB)*100)):Math.min(100,Math.round(usedMB/Math.max(1,limitGB*1024)*100))):null; samples=[...samples.slice(1),{tps:displayTps,mspt:v.running?(displayMspt):null,cpu:v.running?(v.cpu??null):null,ram}];
+});window.observer.onMetrics(v=>{lastMetrics=v; const { isNat, noTick } = getEngineTelemetryMode(); state.live = {...state.live, tps:noTick?null:(v.tps??state.live?.tps??null), mspt:noTick?null:(v.mspt??state.live?.mspt??null), players:v.players??state.live?.players??[]}; const displayTps = noTick ? null : (v.tps ?? state.live?.tps ?? null); const displayMspt = noTick ? null : (v.mspt ?? state.live?.mspt ?? null); const sysTotalMB=(state.systemMemoryGB||16)*1024; const limitGB=state.settings?.memoryMax||6; const usedMB=v.serverMemory||0; const usedGB=usedMB/1024; const ram=v.running?(isNat?(usedMB>0?Math.min(100,Math.max(1,Math.round(usedMB/Math.max(1,sysTotalMB)*100))):0):Math.min(100,Math.round(usedMB/Math.max(1,limitGB*1024)*100))):null; samples=[...samples.slice(1),{tps:displayTps,mspt:v.running?(displayMspt):null,cpu:v.running?(v.cpu??null):null,ram}];
   // v5.3.0: mirror into the coarse 10s ring so the 1h/6h ranges keep filling live (not only on the
   // initial state snapshot). computeChartSamples() then re-derives chartSamples for the active range.
   const _nowMs=Date.now(), _lastLong=samplesLong[samplesLong.length-1];
@@ -864,9 +734,11 @@ window.observer.onLive(v=>{state.live=v; applyLiveToUI(v);
   const tickEmpty=$('#tickChartEmpty'), resEmpty=$('#resourceChartEmpty');
   if(tickEmpty){
     tickEmpty.hidden=!!(displayTps!=null || displayMspt!=null);
-    if(isNat && v.running){
-      const b=tickEmpty.querySelector('b');
-      if(b) b.textContent='Tick telemetry not supported on native engines';
+    const b=tickEmpty.querySelector('b');
+    if(b){
+      if(noTick && v.running) b.textContent='Tick telemetry not supported on native engines';
+      else if(b.dataset.defaultText) b.textContent=b.dataset.defaultText;
+      else b.dataset.defaultText=b.textContent;
     }
   }
   if(resEmpty) resEmpty.hidden=!!(v.cpu!=null || ram!=null);
@@ -874,7 +746,7 @@ window.observer.onLive(v=>{state.live=v; applyLiveToUI(v);
   metricChart($('#perfTickChart'),true,'tick');metricChart($('#perfResourceChart'),true,'resource'); try{renderAnomalies();}catch{}});
  // Fallback: if the main process is slow or misses a push, keep the UI in sync from
  // lastMetrics/live every 2s.
- setInterval(()=>{ try{ if(lastMetrics){ const v=lastMetrics; const isNat=state.files?.engineType==='native'||!!state.files?.nativeBinary||(state.files?.target&&(state.files.target.software==='horizon'||state.files.target.software==='pumpkin'))||state.currentSoftware==='horizon'||state.currentSoftware==='pumpkin'; const displayTps=isNat?null:(v.tps??state.live?.tps??null); const displayMspt=isNat?null:(v.mspt??state.live?.mspt??null); if(displayTps!=null){ const el2=$('#perfTps'); if(el2 && el2.textContent==='—') el2.textContent=displayTps.toFixed(2); } if(displayMspt!=null){ const el=$('#perfMspt'); if(el && el.textContent==='—') el.textContent=displayMspt.toFixed(2); } } }catch{} }, 2500);
+ setInterval(()=>{ try{ if(lastMetrics){ const v=lastMetrics; const { noTick } = getEngineTelemetryMode(); const displayTps=noTick?null:(v.tps??state.live?.tps??null); const displayMspt=noTick?null:(v.mspt??state.live?.mspt??null); if(displayTps!=null){ const el2=$('#perfTps'); if(el2 && el2.textContent==='—') el2.textContent=displayTps.toFixed(2); } if(displayMspt!=null){ const el=$('#perfMspt'); if(el && el.textContent==='—') el.textContent=displayMspt.toFixed(2); } } }catch{} }, 2500);
  // Periodically redraw charts while the Performance tab is open (fixes a 0x0 canvas when the tab
  // was hidden as metrics arrived).
  setInterval(()=>{ try{ if(document.getElementById('performance')?.classList.contains('active')){ metricChart($('#perfTickChart'),true,'tick'); metricChart($('#perfResourceChart'),true,'resource'); } }catch{} }, 2000);

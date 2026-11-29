@@ -92,10 +92,10 @@ function normalizeDep(sourceName, fileName, kind, dep) {
 function collectFolderEntries(folder, fileList, kind, disabledScanned, issues, serverLoader) {
   const active = [];
   for (const name of fileList) {
-    const isDisabled = /\.disabled$/i.test(name);
-    // Pumpkin Dedicated Server uses sandboxed WebAssembly (.wasm) plugins inside plugins/.
+    const isDisabled = /\.(disabled|deactivated)$/i.test(name);
+    // Pumpkin Dedicated Server uses sandboxed WebAssembly (.wasm) and native (.dll/.so/.dylib) plugins inside plugins/.
     // They are valid native binaries, not ZIP/JAR archives, so never flag them as corrupt jars.
-    if (kind === 'plugin' && /\.wasm(?:\.disabled)?$/i.test(name)) continue;
+    if (kind === 'plugin' && /\.(?:wasm|dll|so|dylib)(?:\.(?:disabled|deactivated))?$/i.test(name)) continue;
     const cls = safeClassify(folder, name, kind === 'mod' ? serverLoader : null);
     if (!cls) continue;
     if (isDisabled) {

@@ -4,24 +4,18 @@
 const fs = require('fs');
 const path = require('path');
 const { serverFiles } = require('./server-files.js');
-const { safeTarget, recordManifestEntry } = require('./fs-utils.js');
+const { safeTarget, recordManifestEntry, hasFileMagic } = require('./fs-utils.js');
 const { json, download, marketplaceError } = require('./http.js');
 const cf = require('./curseforge.js');
+const pumpkinMarket = require('./pumpkin-market.js');
+const { isWasmFile } = pumpkinMarket;
 const { normalizeEnv } = require('./mod-metadata.js');
 const { areMcVersionsCompatible } = require('./mc-compat.js');
 
 // Is this file a ZIP (and therefore a jar)? A jar starts with the local-file-header signature
 // "PK\x03\x04". Reading four bytes is enough and never loads the whole file into memory.
 function isZipFile(file) {
-  let fd;
-  try {
-    fd = fs.openSync(file, 'r');
-    const head = Buffer.alloc(4);
-    const read = fs.readSync(fd, head, 0, 4, 0);
-    if (read < 4) return false;
-    return head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
-  } catch { return false; }
-  finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
+  return hasFileMagic(file, [0x50, 0x4b, 0x03, 0x04]);
 }
 
 // CurseForge needs the user's own API key (ToS forbids sharing one). Returns the header object, or
@@ -165,6 +159,9 @@ async function searchMarket(opts) {
     };
     return { ok: true, total: null, items: data.map(x => ({ source: 'spigot', id: String(x.id), title: x.name, author: spigotAuthor(x), description: x.tag || x.description || '', downloads: x.downloads || 0, icon: spigotIcon(x), version })) };
   }
+  if (source === 'pumpkin') {
+    return await pumpkinMarket.searchPumpkinMarket({ query, category, sort, offset: skip, limit: pageSize }, json);
+  }
   if (source === 'curseforge') {
     const headers = cfHeaders();
     if (!headers) { const e = new Error('CurseForge API key not set. Add your own key in Settings to search CurseForge.'); e.code = 'noKey'; throw e; }
@@ -296,6 +293,9 @@ async function resolveMarketDownload(item) {
     const url = `https://api.spiget.org/v2/resources/${encodeURIComponent(item.id)}/download`;
     return { url, filename: `${title}.jar`, source: 'spigot', projectId: item.id, versionId: null, gameVersion: item.version || null, latestBuild: true };
   }
+  if (item.source === 'pumpkin') {
+    return await pumpkinMarket.resolvePumpkinDownload(item, json);
+  }
   if (item.source === 'curseforge') {
     const headers = cfHeaders();
     if (!headers) throw new Error('CurseForge API key not set.');
@@ -411,6 +411,10 @@ function registerMarketplace(ipcMain, ctx) {
 
   ipcMain.handle('market:detail', async (_, item) => {
     try {
+      if (item && item.source === 'pumpkin') {
+        const d = await pumpkinMarket.fetchPumpkinDetail(item, json);
+        return d || emptyDetail(item);
+      }
       if (item && item.source === 'curseforge') {
         // CurseForge DOES expose a per-file list, so the version picker works here too — with the
         // same shape the Modrinth path returns. Needs the user's key. Files the author blocked for
@@ -556,7 +560,7 @@ function registerMarketplace(ipcMain, ctx) {
       const destFolders = { plugin: 'plugins', forge: 'mods', fabric: 'mods', neoforge: 'mods', quilt: 'mods', mod: 'mods', datapack: path.join(levelName, 'datapacks') };
       const destDir = safeTarget(ctx.currentServerPath, destFolders[kind]);
       fs.mkdirSync(destDir, { recursive: true });
-      const { url, filename, hashes, projectId, versionId, gameVersion, versionNumber } = await resolveMarketDownload(item);
+      const { url, filename, hashes, projectId, versionId, gameVersion, versionNumber, isWasm } = await resolveMarketDownload(item);
       // SECURITY (SSRF): the download URL comes from a remote registry API. Validate it is a public
       // http(s) host BEFORE fetching (same guard modpacks + the MCP install path already use), so a
       // crafted API entry pointing at file://, localhost or a private range can never be fetched.
@@ -569,22 +573,32 @@ function registerMarketplace(ipcMain, ctx) {
       const { verifyFileHash } = require('./fs-utils.js');
       const vh = verifyFileHash(dest, hashes);
       if (!vh.ok) { try { fs.rmSync(dest, { force: true }); } catch {} return { ok: false, error: `${vh.error} The file was deleted — retry, or install manually from the project page.` }; }
-      // A jar is a ZIP, so it starts with the "PK" signature. Without this check a registry that
-      // answers 200 with an HTML error page (or a captcha wall) is saved as "<name>.jar" and
-      // reported as a SUCCESSFUL install. The server then cannot load it and the user has to
-      // work out why the plugin is not working. A file that is not a zip is deleted and reported
-      // as the failure it is. The check runs BEFORE the manifest entry, so a rejected file is
-      // never recorded as installed.
-      if (!isZipFile(dest)) {
+      // Verify binary magic bytes: .wasm plugins must start with `\x00asm`, Java jars/zips with `PK\x03\x04`.
+      const expectWasm = !!isWasm || /\.wasm$/i.test(filename);
+      const validBinary = expectWasm ? isWasmFile(dest) : isZipFile(dest);
+      if (!validBinary) {
         try { fs.rmSync(dest, { force: true }); } catch {}
-        return { ok: false, error: 'The registry did not return a plugin file (the download was not a jar). Nothing was installed - try again or download it from the project page.' };
+        return {
+          ok: false,
+          error: expectWasm
+            ? 'Pumpkin Market did not return a valid WebAssembly (.wasm) plugin file. Nothing was installed — try again or open the plugin page.'
+            : 'The registry did not return a plugin file (the download was not a jar). Nothing was installed - try again or download it from the project page.',
+        };
       }
       recordManifestEntry(ctx.currentServerPath, { kind, fileName: path.basename(filename), sourceUrl: url, source: item.source, title: item.title, env: item.env || undefined, projectId: projectId || item.id, versionId: versionId || undefined, gameVersion: gameVersion || undefined, version: versionNumber || undefined, installedAt: new Date().toISOString() });
       return { ok: true, files: serverFiles(ctx.currentServerPath), name: filename };
     } catch (error) {
-      // A CurseForge project whose author disabled third-party distribution returns no download URL.
-      // Surface it distinctly so the UI can offer the manual fallback instead of a generic error.
-      if (error && error.code === 'blocked') return { ok: false, blocked: true, error: 'This CurseForge project does not allow third-party downloads. Open its page and install it manually.', projectUrl: item.projectUrl || null };
+      if (error && error.code === 'blocked') {
+        const isPumpkinPaid = item && item.source === 'pumpkin';
+        return {
+          ok: false,
+          blocked: true,
+          error: isPumpkinPaid
+            ? 'This Pumpkin Market plugin is paid or ad-gated. Open its page on Pumpkin Market to download it.'
+            : 'This CurseForge project does not allow third-party downloads. Open its page and install it manually.',
+          projectUrl: error.projectUrl || item.projectUrl || null,
+        };
+      }
       return marketplaceError(error);
     }
   });
@@ -604,7 +618,7 @@ function registerMarketplace(ipcMain, ctx) {
     if (u.protocol !== 'https:') return { ok: false, error: 'Only https links can be opened.' };
     const host = u.hostname.toLowerCase();
     // 4.0.0: extended for the New Server wizard's "Learn more" links (official software sites).
-    const allowed = ['modrinth.com', 'hangar.papermc.io', 'spigotmc.org', 'github.com', 'gitlab.com', 'bitbucket.org', 'curseforge.com', 'papermc.io', 'purpurmc.org', 'leafmc.one', 'fabricmc.net', 'neoforged.net', 'minecraftforge.net', 'minecraft.net'];
+    const allowed = ['modrinth.com', 'hangar.papermc.io', 'spigotmc.org', 'pumpkinmc.org', 'github.com', 'gitlab.com', 'bitbucket.org', 'curseforge.com', 'papermc.io', 'purpurmc.org', 'leafmc.one', 'fabricmc.net', 'neoforged.net', 'minecraftforge.net', 'minecraft.net'];
     if (!allowed.some(h => host === h || host.endsWith('.' + h))) return { ok: false, error: 'This link is not on the allowlist.' };
     try { await shell.openExternal(u.href); return { ok: true }; } catch (e) { return { ok: false, error: e?.message || 'Could not open the link.' }; }
   });
@@ -617,10 +631,15 @@ async function listMarketVersions(opts) {
   const item = opts || {};
   const id = String(item.id || '');
   if (!id) throw new Error('id is required.');
-  const source = ['modrinth', 'hangar', 'curseforge'].includes(item.source) ? item.source : 'modrinth';
+  const source = ['modrinth', 'hangar', 'curseforge', 'pumpkin'].includes(item.source) ? item.source : 'modrinth';
   const limit = Math.min(Math.max(1, Number(item.limit) || 25), 100);
   const filterVer = item.version || item.gameVersion || null;
   const filterLoader = item.loader || null;
+
+  if (source === 'pumpkin') {
+    const d = await pumpkinMarket.fetchPumpkinDetail({ id }, json);
+    return (d && Array.isArray(d.versions) ? d.versions : []).slice(0, limit);
+  }
 
   if (source === 'modrinth') {
     const r = await json('https://api.modrinth.com/v2/project/' + encodeURIComponent(id) + '/version');
@@ -688,4 +707,4 @@ async function findMarketProject(query, opts) {
   return { ok: false, candidates: pick.candidates.map(c => ({ id: c.id, title: c.title })), error: `No mod found matching "${query}".` };
 }
 
-module.exports = { registerMarketplace, searchMarket, resolveMarketDownload, listMarketVersions, findMarketProject, isZipFile };
+module.exports = { registerMarketplace, searchMarket, resolveMarketDownload, listMarketVersions, findMarketProject, isZipFile, isWasmFile };

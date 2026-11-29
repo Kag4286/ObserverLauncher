@@ -201,6 +201,40 @@ function bearerToken(header) {
   return m ? m[1].trim() : '';
 }
 
+// True ONLY for explicit loopback http(s) URLs (used solely when opts.allowLocalhost is set in tests).
+function isLoopbackUrl(url) {
+  let u;
+  try { u = new URL(String(url)); } catch { return false; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  return host === '127.0.0.1' || host === '::1' || host === 'localhost';
+}
+
+// Shared JVM arguments validator.
+// - strict: true (MCP): blocks argfile (@path), crash-command hooks, native/Java agents, debug/JDWP,
+//   and security-manager overrides.
+// - strict: false (GUI settings:save): blocks control chars, shell redirections, argfile (@path),
+//   and crash-command RCE hooks (-XX:OnError / -XX:OnOutOfMemoryError) while allowing local admins
+//   to pass legitimate profilers/agents (-javaagent/-agentlib) from the desktop UI.
+const DANGEROUS_JVM_BASE_RE = /(?:^|\s)(?:@|-XX:OnError\b|-XX:OnOutOfMemoryError\b)/i;
+const DANGEROUS_JVM_MCP_RE = /(?:^|\s)(?:-javaagent\b|-agentlib\b|-agentpath\b|-Xrunjdwp\b|-Xdebug\b|-Djava\.security\.manager\b)/i;
+function isSafeJvmArgs(v, opts = {}) {
+  if (typeof v !== 'string' || v.length > 2000) return false;
+  if (/[\x00-\x1f\x7f"'<>|]/.test(v)) return false;
+  if (DANGEROUS_JVM_BASE_RE.test(v)) return false;
+  if (opts.strict !== false) {
+    if (DANGEROUS_JVM_MCP_RE.test(v) || /jdwp/i.test(v)) return false;
+  }
+  return true;
+}
+function isSafeMcpJvmArgs(v) { return isSafeJvmArgs(v, { strict: true }); }
+
+// Validate executable or user-selected file paths stored in settings (no NUL/control chars).
+function isSafeExecPath(p) {
+  if (p === '' || p === null || p === undefined) return true;
+  return typeof p === 'string' && p.length <= 1024 && !/[\x00-\x1f\x7f]/.test(p);
+}
+
 module.exports = {
   isValidPort,
   tokenEquals,
@@ -215,6 +249,10 @@ module.exports = {
   isSafeWorldName,
   isPrivateIp,
   isSafeDownloadUrl,
+  isLoopbackUrl,
   assertPublicHost,
   isSafeUuid,
+  isSafeJvmArgs,
+  isSafeMcpJvmArgs,
+  isSafeExecPath,
 };

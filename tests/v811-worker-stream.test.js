@@ -103,7 +103,7 @@ function makeMinimalRegionWorld(tmpDir) {
       const progressCalls = [];
       const size = await download(`http://127.0.0.1:${port}/file`, dest, (got, tot) => {
         progressCalls.push([got, tot]);
-      });
+      }, null, { allowLocalhost: true });
 
       ck('streaming download writes full byte length', size === expected.length);
       ck('streaming download content exact match', fs.readFileSync(dest).equals(expected));

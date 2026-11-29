@@ -10,6 +10,30 @@ All notable changes to ObserverLauncher are documented here. Format follows
 > sync: a change lands here and in the release summary. Starting with 1.3.0, no release ships
 > without its user-facing summary.
 
+## [10.0.0] - 2026-11-29
+
+**Next-Gen Server Console, Full PumpkinMC Plugin & Telemetry Support (Pumpkin Market), Player Inspector Upgrades, and Deep Security & Backend Hardening.**
+
+### Server Console Overhaul (`src/main/server-lifecycle.js`, `src/main/server-poll.js`, `src/main/integrations-handlers.js`, `src/preload.js`, `src/renderer/js/08b-console.js`, `src/renderer/js/08-shell.js`, `src/renderer/index.html`, `src/renderer/css/03-overview.css`):
+- **RCON Reply & Error Forwarding:** `sendConsoleCommand()` now captures `client.exec()` output, classifies Minecraft/Paper/Pumpkin/Velocity command errors (`isCommandErrorReply`) as `error`, feeds replies to `parseServerLine()`, and normalizes single leading `/` (`normalizeConsoleCommand`) while preserving `//` WorldEdit commands.
+- **Line-Buffered Streams & RCON-First Auto-Poll:** Added `createLineSplitter()` on `stdout`/`stderr` so fragmented pipe chunks never split stack traces or ANSI lines mid-line. Updated `server-poll.js` (`pollTick`) to poll `list`/`tps` over RCON when connected (zero stdout pollution), respect a 3-second manual-command grace window, and tighten stdin-only suppression to `1500ms`.
+- **Dedicated Console Module (`08b-console.js`) & `console:clear` IPC:** Fixed cross-instance error bleed (`shouldAcceptLogLine`), added XSS-safe ANSI/§ color rendering (`formatConsoleText`), expanded `logLevel()` for Rust/Pumpkin/`stderr`/RCON errors, moved `#logEmpty`/`#logNoMatch` outside `#logOutput` with scroll-compensated DOM trimming, wired Auto-scroll/Paused toggle with unread counter, Wrap toggle, Copy all / per-line Copy, search match highlighting (`<mark class="log-hit">`), `Tab` command & player autocomplete, persistent 50-command history with draft restoration, and engine-aware Quick Commands.
+
+### PumpkinMC Performance Telemetry & Pumpkin Market (`src/main/pumpkin-market.js`, `src/main/marketplace.js`, `src/main/platform/win32.js`, `src/main/server-metrics.js`, `src/main/server-files.js`, `src/main/content-ops.js`, `src/main/content-handlers.js`, `src/main/content-conflicts.js`, `src/main/content-updates.js`, `src/renderer/js/11-market.js`, `src/renderer/js/05-marketplace.js`, `src/renderer/js/01-content.js`):
+- **Windows PID & `/tps` Telemetry Fixes:** Updated `win32.js` `findServerDescendant()` to skip console helper processes (`conhost`, `openconsole`, `windowsterminal`, `csrss`, `werfault`) and return direct native binaries immediately; enabled `/tps` polling for PumpkinMC (`ctx.tpsUnsupported = isNative && !isPumpkinEngine`) with upfront ANSI stripping; enabled live TPS/MSPT charts in `08-shell.js` and manual `tps` diagnostics in `07-overview.js`.
+- **Pumpkin Market & `.wasm`/`.deactivated` Support:** Added full `https://market.pumpkinmc.org` adapter (search, pagination, category relaxation, detail/versions, anonymous `.wasm` downloads validated via `hasFileMagic` `\x00asm` header, paid/adwall browser redirect, update tracking, and MCP `pumpkin` source support). Enabled `.wasm`/`.dll`/`.so`/`.dylib`/`.jar` discovery & import and `.deactivated` disable/enable toggling for PumpkinMC.
+
+### Player Inspector Upgrades (`src/main/players.js`, `src/renderer/js/03-players.js`, `src/renderer/css/04-players.css`):
+- Added categorized advancements viewer, offline `.dat` backup list & one-click restore, multi-mode teleport (coordinates, online player, spawn, last death), live status effects, position/dimension rescue, PumpkinMC NBT stats/advancements support, and `DESIGN.md`-compliant custom controls.
+
+### Security & Backend Architecture Hardening (`src/main/http.js`, `src/main/rate-limit.js`, `src/main/validate.js`, `src/main/settings.js`, `src/main/logger.js`, `src/main/ipc-guard.js`, `src/main/remote.js`, `src/main/app-lifecycle.js`, `src/main/platform/ps-host.js`, `src/main/settings-handlers.js`, `src/main/instances-handlers.js`, `src/main/integrations-handlers.js`, `src/main/java-installer.js`, `src/mcp/server.js`, `src/mcp/tools-*.js`):
+- Hardened SSRF/DNS-rebinding fail-closed checks, lockout-safe rate-limiter eviction, shared `isSafeJvmArgs`/`isSafeExecPath`, `redactSettingsForRenderer`, centralized `ipc-guard.js` & `logger.js`, clean `shutdownAll()` with RCON teardown, per-instance crash auto-restart isolation, and `ps-host.js` timeout recycling.
+- Split monolithic `settings-handlers.js` into 4 domain modules and `src/mcp/tools.js` into a facade + 8 `src/mcp/tools-*.js` domain modules.
+
+### Localization & Testing (`src/renderer/locales/*.js`, `tests/`):
+- Maintained 100% 7-locale parity (`1674` keys × `7` locales, 0 missing/extra/dead keys).
+- Added `tests/console-upgrade.test.js` (`32`), `tests/pumpkin-market-and-metrics.test.js` (`45`), `tests/player-inspector-upgrade.test.js`, and `tests/security-backend-hardening.test.js`. Verified **197/197** unit test files and **23/23** Playwright Electron E2E tests pass.
+
 ## [9.1.1] - 2026-11-27
 
 **Horizon & Pumpkin Upstream Alignment — WASM Plugin Guard, Pumpkin Encryption Validation Sync, Native Lifecycle Parity, and Upstream Horizon 404 Handling.**

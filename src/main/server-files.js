@@ -26,10 +26,10 @@ function findPlayerDataFile(root, properties, uuid, name) {
   try { worldDirs = fs.readdirSync(root, { withFileTypes: true }).filter(x => x.isDirectory()).map(x => x.name); } catch {}
   const names = [properties?.['level-name'] || 'world', 'world', ...worldDirs];
   const uniqueWorlds = [...new Set(names)];
-  // BUGFIX (confirmed against a real Minecraft 26.2 server): the classic playerdata folder is
-  // <world>/playerdata/<uuid>.dat, but newer Minecraft versions (26.x) moved it to
-  // <world>/players/data/<uuid>.dat. Both are tried so this works on old and new servers alike.
-  const subpaths = [['playerdata'], ['players', 'data']];
+  // BUGFIX (confirmed against a real Minecraft 26.2 server): newer Minecraft versions (1.21.5+/26.x)
+  // moved playerdata to <world>/players/data/<uuid>.dat. Check the modern layout FIRST so a migrated
+  // world that still has a legacy <world>/playerdata/ folder reads the authoritative modern file.
+  const subpaths = [['players', 'data'], ['playerdata']];
   for (const world of uniqueWorlds) for (const sub of subpaths) for (const id of ids) {
     const file = path.join(root, world, ...sub, `${id}.dat`);
     if (fs.existsSync(file)) return file;
@@ -174,7 +174,12 @@ function serverFiles(root) {
     ...fileNames(datapackFolder).filter(x => /\.(zip|jar)(\.disabled)?$/i.test(x)),
     ...dirNames(datapackFolder),
   ];
-  const plugins = fileNames('plugins').filter(x => /\.jar(\.disabled)?$/i.test(x));
+  const isPumpkinFolder = hasPumpkinConfig || !!(nativeBinary && /pumpkin/i.test(nativeBinary));
+  const plugins = fileNames('plugins').filter(x =>
+    isPumpkinFolder
+      ? /\.(wasm|dll|so|dylib|jar)(\.(deactivated|disabled))?$/i.test(x)
+      : /\.jar(\.disabled)?$/i.test(x)
+  );
   const mods = fileNames('mods').filter(x => /\.jar(\.disabled)?$/i.test(x));
   // v5.7.0 GEYSER: GeyserMC (Bedrock <-> Java) lets Bedrock players join a Java server. It ships
   // as a plugin (plugins/Geyser-Spigot.jar) or a mod (mods/geyser-neoforge-*.jar); Floodgate is
@@ -366,7 +371,7 @@ function enchantmentsOf(components, tag, newKey, oldKey) {
   }
   return out;
 }
-function stackOf(item) {
+function stackOf(item, depth = 0) {
   if (!item || typeof item !== 'object') return { id: item?.id, count: item?.count ?? item?.Count ?? 1 };
   let rawId = item.id;
   if (typeof rawId === 'number' || (typeof rawId === 'string' && /^\d+$/.test(rawId))) {
@@ -386,6 +391,11 @@ function stackOf(item) {
   if (stored.length) out.storedEnchantments = stored;
   const custom = textOf(components['minecraft:custom_name']) ?? textOf(components['minecraft:item_name']) ?? textOf(tag.display && tag.display.Name);
   if (custom) out.customName = custom;
+  const rawLore = Array.isArray(components['minecraft:lore']) ? components['minecraft:lore'] : (Array.isArray(tag.display && tag.display.Lore) ? tag.display.Lore : null);
+  if (rawLore && rawLore.length) {
+    const lore = rawLore.map(textOf).filter(Boolean);
+    if (lore.length) out.lore = lore;
+  }
   const eqAsset = components['minecraft:equippable']?.asset_id;
   if (eqAsset) out.equippableAsset = String(eqAsset);
   const itemModel = components['minecraft:item_model'];
@@ -397,7 +407,275 @@ function stackOf(item) {
   if (trimComp && typeof trimComp === 'object' && (trimComp.pattern || trimComp.material)) {
     out.trim = { pattern: String(trimComp.pattern || ''), material: String(trimComp.material || '') };
   }
+  // Shulker Box / Bundle / Container nested contents (modern 1.20.5+ components & legacy BlockEntityTag/Items).
+  if (depth < 3) {
+    let rawContents = null;
+    let isBundle = false;
+    if (Array.isArray(components['minecraft:container']) && components['minecraft:container'].length) {
+      rawContents = components['minecraft:container'].map((entry, idx) => {
+        const inner = (entry && typeof entry.item === 'object' && entry.item) ? entry.item : entry;
+        const slot = typeof entry?.slot === 'number' ? entry.slot : (typeof entry?.Slot === 'number' ? entry.Slot : idx);
+        return { slot, item: inner };
+      });
+    } else if (Array.isArray(components['minecraft:bundle_contents']) && components['minecraft:bundle_contents'].length) {
+      isBundle = true;
+      rawContents = components['minecraft:bundle_contents'].map((entry, idx) => ({ slot: idx, item: entry }));
+    } else if (Array.isArray(tag.BlockEntityTag && tag.BlockEntityTag.Items) && tag.BlockEntityTag.Items.length) {
+      rawContents = tag.BlockEntityTag.Items.map((entry, idx) => ({
+        slot: typeof entry?.Slot === 'number' ? entry.Slot : idx,
+        item: entry,
+      }));
+    } else if (Array.isArray(tag.Items) && tag.Items.length) {
+      isBundle = /bundle/i.test(String(out.id || ''));
+      rawContents = tag.Items.map((entry, idx) => ({
+        slot: typeof entry?.Slot === 'number' ? entry.Slot : idx,
+        item: entry,
+      }));
+    }
+    if (rawContents) {
+      const contents = rawContents
+        .filter(e => e.item && e.item.id && e.item.id !== 'minecraft:air')
+        .map(e => ({ slot: e.slot, ...stackOf(e.item, depth + 1) }))
+        .sort((a, b) => a.slot - b.slot);
+      if (contents.length) {
+        out.contents = contents;
+        out.containerType = isBundle ? 'bundle' : 'container';
+      }
+    }
+  }
   return out;
+}
+function normalizeDimension(raw, fallback = null) {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  if (raw === 0 || raw === '0') return 'minecraft:overworld';
+  if (raw === -1 || raw === '-1') return 'minecraft:the_nether';
+  if (raw === 1 || raw === '1') return 'minecraft:the_end';
+  return String(raw).trim() || fallback;
+}
+function extractBlockCoords(src) {
+  if (!src || typeof src !== 'object') return null;
+  let x = null, y = null, z = null;
+  if (Array.isArray(src.pos) && src.pos.length >= 3) {
+    [x, y, z] = src.pos.map(Number);
+  } else if (src.x !== undefined && src.y !== undefined && src.z !== undefined) {
+    x = Number(src.x); y = Number(src.y); z = Number(src.z);
+  }
+  if (![x, y, z].every(Number.isFinite)) return null;
+  return { x: Math.round(x), y: Math.round(y), z: Math.round(z) };
+}
+function extractSpawnPoint(simple) {
+  if (!simple || typeof simple !== 'object') return null;
+  // MC 1.21.5+ / 26.x moved player respawn point into `respawn` compound (or `respawn.data` in 1.21.9+).
+  if (simple.respawn && typeof simple.respawn === 'object') {
+    const r = simple.respawn;
+    const src = (r.data && typeof r.data === 'object') ? r.data : r;
+    const coords = extractBlockCoords(src);
+    if (coords) {
+      return {
+        ...coords,
+        dimension: normalizeDimension(src.dimension ?? r.dimension, 'minecraft:overworld'),
+        forced: Boolean(r.forced ?? src.forced),
+      };
+    }
+  }
+  // Classic MC (1.16–1.21.4): SpawnX / SpawnY / SpawnZ / SpawnDimension / SpawnForced.
+  if (simple.SpawnX !== undefined && simple.SpawnY !== undefined && simple.SpawnZ !== undefined) {
+    const coords = extractBlockCoords({ x: simple.SpawnX, y: simple.SpawnY, z: simple.SpawnZ });
+    if (coords) {
+      return {
+        ...coords,
+        dimension: normalizeDimension(simple.SpawnDimension, 'minecraft:overworld'),
+        forced: Boolean(simple.SpawnForced),
+      };
+    }
+  }
+  return null;
+}
+function extractLastDeath(simple) {
+  if (!simple || typeof simple !== 'object') return null;
+  const ld = simple.LastDeathLocation || simple.last_death_location;
+  const coords = extractBlockCoords(ld);
+  if (!coords) return null;
+  return {
+    ...coords,
+    dimension: normalizeDimension(ld.dimension, 'minecraft:overworld'),
+  };
+}
+function classifyAdvancementCategory(id) {
+  const s = String(id || '').toLowerCase();
+  if (s.startsWith('minecraft:story/')) return 'story';
+  if (s.startsWith('minecraft:nether/')) return 'nether';
+  if (s.startsWith('minecraft:end/')) return 'end';
+  if (s.startsWith('minecraft:adventure/')) return 'adventure';
+  if (s.startsWith('minecraft:husbandry/')) return 'husbandry';
+  return 'modded';
+}
+function findPlayerWorldJson(root, properties, playerFile, subdir, uuid, name) {
+  if (!playerFile) return null;
+  const statId = path.basename(playerFile, '.dat');
+  const ids = [];
+  const addId = v => {
+    if (!v) return;
+    const s = String(v).trim();
+    if (!s) return;
+    if (!ids.includes(s)) ids.push(s);
+    const nodash = s.replace(/-/g, '');
+    if (nodash && !ids.includes(nodash)) ids.push(nodash);
+    if (nodash.length === 32) {
+      const dashed = `${nodash.slice(0, 8)}-${nodash.slice(8, 12)}-${nodash.slice(12, 16)}-${nodash.slice(16, 20)}-${nodash.slice(20)}`;
+      if (!ids.includes(dashed)) ids.push(dashed);
+    }
+  };
+  addId(statId);
+  addId(uuid);
+  if (name) addId(offlineUUID(name));
+
+  const dir = path.dirname(playerFile);
+  const base = path.basename(dir).toLowerCase();
+  const parentDir = path.dirname(dir);
+  const worldDir = (base === 'data' && path.basename(parentDir).toLowerCase() === 'players')
+    ? path.dirname(parentDir)
+    : parentDir;
+
+  const dirs = [];
+  const addDir = d => { if (d && !dirs.includes(d)) dirs.push(d); };
+  // Modern 1.21.5+/26.x layout first, then classic <world>/<subdir> layout.
+  addDir(path.join(worldDir, 'players', subdir));
+  addDir(path.join(worldDir, subdir));
+  addDir(path.join(parentDir, subdir));
+  addDir(path.join(dir, subdir));
+  if (root) {
+    const preferred = properties?.['level-name'] || 'world';
+    let rootDirs = [];
+    try { rootDirs = fs.readdirSync(root, { withFileTypes: true }).filter(x => x.isDirectory()).map(x => x.name); } catch {}
+    const worlds = [...new Set([preferred, 'world', ...rootDirs.filter(d => !/_(nether|the_end)$/i.test(d))])];
+    for (const w of worlds) {
+      addDir(path.join(root, w, 'players', subdir));
+      addDir(path.join(root, w, subdir));
+    }
+  }
+  for (const d of dirs) {
+    for (const id of ids) {
+      const candidate = path.join(d, `${id}.json`);
+      if (fs.existsSync(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+// Minecraft custom_stat registry tables (used by PumpkinMC which stores Statistics as "<catId>:<statId>" in player .dat).
+const CUSTOM_STAT_HEAD = [
+  'leave_game', 'play_time', 'total_world_time', 'time_since_death', 'time_since_rest', 'sneak_time',
+  'walk_one_cm', 'crouch_one_cm', 'sprint_one_cm', 'walk_on_water_one_cm', 'fall_one_cm', 'climb_one_cm',
+  'fly_one_cm', 'walk_under_water_one_cm', 'minecart_one_cm', 'boat_one_cm', 'pig_one_cm',
+];
+const CUSTOM_STAT_TAIL = [
+  'jump', 'drop', 'damage_dealt', 'damage_dealt_absorbed', 'damage_dealt_resisted', 'damage_taken',
+  'damage_blocked_by_shield', 'damage_absorbed', 'damage_resisted', 'deaths', 'mob_kills', 'animals_bred',
+  'player_kills', 'fish_caught', 'talked_to_villager', 'traded_with_villager', 'eat_cake_slice',
+  'fill_cauldron', 'use_cauldron', 'clean_armor', 'clean_banner', 'clean_shulker_box',
+  'interact_with_brewingstand', 'interact_with_beacon', 'inspect_dropper', 'inspect_hopper',
+  'inspect_dispenser', 'play_noteblock', 'tune_noteblock', 'pot_flower', 'trigger_trapped_chest',
+  'open_enderchest', 'enchant_item', 'play_record', 'interact_with_furnace', 'interact_with_crafting_table',
+  'open_chest', 'sleep_in_bed', 'open_shulker_box', 'open_barrel', 'interact_with_blast_furnace',
+  'interact_with_smoker', 'interact_with_lectern', 'interact_with_campfire', 'interact_with_cartography_table',
+  'interact_with_loom', 'interact_with_stonecutter', 'bell_ring', 'raid_trigger', 'raid_win',
+  'interact_with_anvil', 'interact_with_grindstone', 'target_hit', 'interact_with_smithing_table',
+];
+const CUSTOM_STAT_IDS_LEGACY = [...CUSTOM_STAT_HEAD, 'horse_one_cm', 'aviate_one_cm', 'swim_one_cm', 'strider_one_cm', ...CUSTOM_STAT_TAIL];
+// MC 1.21.6+ / 26.x (DataVersion >= 4400) added happy_ghast_one_cm & nautilus_one_cm (+2 offset).
+const CUSTOM_STAT_IDS_MODERN = [...CUSTOM_STAT_HEAD, 'happy_ghast_one_cm', 'horse_one_cm', 'aviate_one_cm', 'swim_one_cm', 'strider_one_cm', 'nautilus_one_cm', ...CUSTOM_STAT_TAIL];
+const STAT_TYPE_CATS = ['mined', 'crafted', 'used', 'broken', 'picked_up', 'dropped', 'killed', 'killed_by', 'custom'];
+
+function extractNbtStatistics(simple) {
+  const raw = simple && (simple.Statistics || simple.statistics);
+  if (!raw || typeof raw !== 'object') return null;
+  const dv = Number(simple.DataVersion || 0);
+  const customIds = dv >= 4400 ? CUSTOM_STAT_IDS_MODERN : CUSTOM_STAT_IDS_LEGACY;
+  const stats = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const num = Number(v);
+    if (!Number.isFinite(num)) continue;
+    const m = String(k).match(/^(\d+):(\d+)$/);
+    if (!m) continue;
+    const catId = Number(m[1]), statId = Number(m[2]);
+    const catName = STAT_TYPE_CATS[catId];
+    if (!catName) continue;
+    const catKey = `minecraft:${catName}`;
+    if (!stats[catKey]) stats[catKey] = {};
+    if (catName === 'custom') {
+      const name = customIds[statId] || `custom_stat_${statId}`;
+      stats[catKey][`minecraft:${name}`] = num;
+    } else {
+      stats[catKey][`minecraft:id_${statId}`] = num;
+    }
+  }
+  return Object.keys(stats).length ? { stats, DataVersion: dv || undefined } : null;
+}
+
+function readPlayerAdvancements(playerFile, uuid, opts) {
+  const empty = { total: 0, done: 0, entries: [] };
+  if (!playerFile) return empty;
+  try {
+    const advFile = findPlayerWorldJson(opts?.root, opts?.properties, playerFile, 'advancements', uuid, opts?.name);
+    if (!advFile) return empty;
+    const raw = JSON.parse(fs.readFileSync(advFile, 'utf8'));
+    if (!raw || typeof raw !== 'object') return empty;
+    const entries = [];
+    for (const [id, val] of Object.entries(raw)) {
+      if (id === 'DataVersion' || !val || typeof val !== 'object') continue;
+      if (/(^|:)recipes\//i.test(id)) continue;
+      let done = false;
+      let criteriaDone = 0;
+      let completedAt = null;
+      if ('done' in val || (val.criteria && typeof val.criteria === 'object')) {
+        // Standard Java Edition format: { criteria: { k: "YYYY-MM-DD ..." }, done: true|false }
+        const criteria = (val.criteria && typeof val.criteria === 'object') ? val.criteria : {};
+        const timestamps = Object.values(criteria).filter(v => typeof v === 'string' && v.length >= 10).sort();
+        completedAt = timestamps.length ? timestamps[timestamps.length - 1] : null;
+        done = Boolean(val.done);
+        criteriaDone = Object.keys(criteria).length;
+      } else {
+        // PumpkinMC (Rust) format: { criterionKey: { secs_since_epoch, nanos_since_epoch } | null }
+        const vals = Object.values(val);
+        let maxEpochMs = 0;
+        for (const cv of vals) {
+          if (cv && typeof cv === 'object' && typeof cv.secs_since_epoch === 'number') {
+            criteriaDone++;
+            const ms = cv.secs_since_epoch * 1000;
+            if (ms > maxEpochMs) maxEpochMs = ms;
+          } else if (typeof cv === 'string' && cv.length >= 10) {
+            criteriaDone++;
+            const parsedMs = Date.parse(cv);
+            if (Number.isFinite(parsedMs) && parsedMs > maxEpochMs) maxEpochMs = parsedMs;
+          }
+        }
+        done = vals.length > 0 && criteriaDone === vals.length;
+        if (maxEpochMs > 0) {
+          try { completedAt = new Date(maxEpochMs).toISOString(); } catch {}
+        }
+      }
+      entries.push({
+        id,
+        category: classifyAdvancementCategory(id),
+        done,
+        criteriaDone,
+        completedAt,
+      });
+    }
+    entries.sort((a, b) => {
+      if (a.done !== b.done) return a.done ? -1 : 1;
+      if (a.completedAt && b.completedAt && a.completedAt !== b.completedAt) return b.completedAt.localeCompare(a.completedAt);
+      if (a.criteriaDone !== b.criteriaDone) return b.criteriaDone - a.criteriaDone;
+      return a.id.localeCompare(b.id);
+    });
+    return {
+      total: entries.length,
+      done: entries.filter(e => e.done).length,
+      entries,
+    };
+  } catch {
+    return empty;
+  }
 }
 async function readPlayerData(root, uuid, name) {
   if (!root) throw new Error('No server folder is selected.');
@@ -455,30 +733,29 @@ async function readPlayerData(root, uuid, name) {
     amplifier: e.Amplifier ?? e.amplifier ?? 0,
     duration: e.Duration ?? e.duration ?? 0,
   }));
-  // v4.0.0: per-player statistics live in <world>/stats/<uuid>.json (a Minecraft stats JSON keyed by
-  // category, e.g. minecraft:custom -> { minecraft:deaths: N }). Read defensively; missing -> {}.
+  // Per-player statistics live in <world>/players/stats/<uuid>.json (1.21.5+/26.x) or
+  // <world>/stats/<uuid>.json (classic). PumpkinMC (Rust) embeds them inside the .dat NBT `Statistics` tag.
   let stats = {};
+  const statId = path.basename(file, '.dat');
   try {
-    const statId = path.basename(file).replace(/\.dat$/, '');
-    const candidates = [
-      path.join(path.dirname(file), '..', 'stats', `${statId}.json`),
-      uuid ? path.join(path.dirname(file), 'stats', `${uuid}.json`) : null,
-    ].filter(Boolean);
-    for (const statsFile of candidates) {
-      if (fs.existsSync(statsFile)) { stats = JSON.parse(fs.readFileSync(statsFile, 'utf8')) || {}; break; }
-    }
+    const statsFile = findPlayerWorldJson(root, files.properties, file, 'stats', uuid, knownName);
+    if (statsFile) stats = JSON.parse(fs.readFileSync(statsFile, 'utf8')) || {};
   } catch { stats = {}; }
-  let dim = simple.Dimension ?? 'minecraft:overworld';
-  if (dim === 0 || dim === '0') dim = 'minecraft:overworld';
-  else if (dim === -1 || dim === '-1') dim = 'minecraft:the_nether';
-  else if (dim === 1 || dim === '1') dim = 'minecraft:the_end';
+  if (!Object.keys(stats).length) {
+    const nbtStats = extractNbtStatistics(simple);
+    if (nbtStats) stats = nbtStats;
+  }
+  const advancements = readPlayerAdvancements(file, uuid, { root, properties: files.properties, name: knownName });
+  const dim = normalizeDimension(simple.Dimension, 'minecraft:overworld');
+  const spawnPoint = extractSpawnPoint(simple);
+  const lastDeathLocation = extractLastDeath(simple);
   const health = simple.Health ?? simple.health ?? null;
   const food = simple.foodLevel ?? simple.FoodLevel ?? simple.food_level ?? simple.food ?? null;
   const saturation = simple.foodSaturationLevel ?? simple.FoodSaturationLevel ?? simple.food_saturation_level ?? simple.saturation ?? null;
   const xpLevel = simple.XpLevel ?? simple.xpLevel ?? simple.xp_level ?? 0;
   const xpTotal = simple.XpTotal ?? simple.xpTotal ?? simple.xp_total ?? 0;
   const gameType = simple.playerGameType ?? simple.PlayerGameType ?? simple.player_game_type ?? simple.gameType ?? 0;
-  return { file, parsed, type: parsed.type, data: { health, food, saturation, xpLevel, xpTotal, gameType, dimension: dim, pos: simple.Pos || simple.pos || [], inventory: mainInventory, armor, offhand, selectedItemSlot: simple.SelectedItemSlot ?? simple.selectedItemSlot ?? 0, enderChest, effects, stats } };
+  return { file, parsed, type: parsed.type, data: { fileUuid: statId, health, food, saturation, xpLevel, xpTotal, gameType, dimension: dim, pos: simple.Pos || simple.pos || [], spawnPoint, lastDeathLocation, inventory: mainInventory, armor, offhand, selectedItemSlot: simple.SelectedItemSlot ?? simple.selectedItemSlot ?? 0, enderChest, effects, stats, advancements } };
 }
 function parseServerLine(text, live, send) {
   // Strip Minecraft color codes (§a) AND ANSI escape codes (\u001b[31m etc.) that servers/plugins inject.
@@ -562,4 +839,4 @@ function parseServerLine(text, live, send) {
   }
   if (changed && typeof send === 'function') send('server:live', live);
 }
-module.exports = { serverFiles, emptyServerFiles, detectSoftware, readEula, writeEula, buildPropertiesContent, findPlayerDataFile, readPlayerData, parseServerLine, stackOf, maxDamageFor, decodePropertiesValue, encodePropertiesValue, offlineUUID };
+module.exports = { serverFiles, emptyServerFiles, detectSoftware, readEula, writeEula, buildPropertiesContent, findPlayerDataFile, readPlayerData, readPlayerAdvancements, extractSpawnPoint, extractLastDeath, normalizeDimension, parseServerLine, stackOf, maxDamageFor, decodePropertiesValue, encodePropertiesValue, offlineUUID };

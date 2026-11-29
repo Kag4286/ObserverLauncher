@@ -105,8 +105,13 @@ function recordSpawnedProcess(ctx, serverPath) {
 }
 
 // Auto-restart after an unexpected exit (skipped for manual stops; a clean exit resets the counter).
-function handleAutoRestart(ctx, wasManual, code) {
-  const current = loadSettings();
+// Reads settings for THIS instance (ctx.inst()), never the UI-active instance, and preserves ALS scope
+// inside the delayed timer so a background instance never restarts with another instance's serverPath.
+function handleAutoRestart(ctx, wasManual, code, opts) {
+  const instId = typeof ctx.inst === 'function' ? ctx.inst() : (ctx.activeInstanceId || 'default');
+  const current = (opts && typeof opts.loadSettingsFor === 'function')
+    ? opts.loadSettingsFor(instId)
+    : loadSettingsFor(instId);
   if (wasManual || !current.autoRestart) return;
   if (code === 0) { ctx.restartAttempts = 0; return; }
   const maxAttempts = Math.max(1, Number(current.autoRestartMaxAttempts) || 3);
@@ -119,7 +124,14 @@ function handleAutoRestart(ctx, wasManual, code) {
   ctx.restartAttempts++;
   ctx.appendLog(`Auto-restart is on — restarting server in ${delaySeconds}s… (attempt ${ctx.restartAttempts}/${maxAttempts})`, 'system');
   clearTimeout(ctx.restartTimer);
-  ctx.restartTimer = setTimeout(() => { startServerInternal(ctx, current).catch(() => {}); }, delaySeconds * 1000);
+  const launcher = (opts && typeof opts.startServer === 'function') ? opts.startServer : startServerInternal;
+  ctx.restartTimer = setTimeout(() => {
+    const runRestart = () => Promise.resolve(launcher(ctx, current)).catch(err => {
+      try { require('./logger.js').error('server', `Auto-restart failed (${instId})`, err); } catch {}
+    });
+    if (typeof ctx.runInInstance === 'function') ctx.runInInstance(instId, runRestart);
+    else runRestart();
+  }, delaySeconds * 1000);
 }
 
 // A7 (Phase A): port lease. Each instance owns a server-port (from its server.properties).
@@ -230,23 +242,80 @@ function closeRcon(ctx) {
   ctx.rcon = null;
 }
 
+function stripLogColors(s) {
+  return String(s || '').replace(/\u00a7./g, '').replace(/\u001b\[[0-9;]*[a-zA-Z]/g, '');
+}
+
+function normalizeConsoleCommand(command) {
+  return String(command || '').trim().replace(/^\/(?!\/)/, '');
+}
+
+function isCommandErrorReply(line) {
+  const clean = stripLogColors(line).trim();
+  if (!clean) return false;
+  return /Unknown or incomplete command|Incorrect argument|Unknown command|No player was found|No entity was found|Expected whitespace|Invalid\b|Cannot\b|Failed to\b|You do not have permission|<--\[HERE\]|Usage:\s*\//i.test(clean);
+}
+
+// Reassemble stream chunks into complete lines so long stack traces / ANSI lines are never split mid-line.
+function createLineSplitter(onLine) {
+  let buf = '';
+  return {
+    push(chunk) {
+      buf += String(chunk || '');
+      const parts = buf.split(/\r?\n/);
+      buf = parts.pop() || '';
+      for (const line of parts) {
+        if (line) onLine(line);
+      }
+    },
+    flush() {
+      if (buf) {
+        const rem = buf;
+        buf = '';
+        onLine(rem);
+      }
+    },
+  };
+}
+
 // M6: route a console command. Prefer RCON when connected; fall back to stdin (early boot, or when
-// RCON failed). Always echoes the command to the console like the old path did.
+// RCON failed). Always echoes the command to the console AND forwards RCON replies/errors back to
+// the console log (Minecraft does not print RCON errors or query outputs to stdout).
 async function sendConsoleCommand(ctx, command) {
   // SECURITY (v9.0.3): defense-in-depth newline guard so no internal/MCP/IPC caller can ever
   // smuggle a second console command via stdin.
   if (typeof command !== 'string' || /[\r\n]/.test(command)) {
     return { ok: false, error: 'Command must be a single line.' };
   }
+  const normalized = normalizeConsoleCommand(command);
+  if (!normalized) {
+    return { ok: false, error: 'Command cannot be empty.' };
+  }
   ctx.lastManualCommandAt = Date.now();
-  ctx.appendLog(`> ${command}`, 'command');
+  if (typeof ctx.appendLog === 'function') ctx.appendLog(`> ${normalized}`, 'command');
   const client = ctx.rcon;
   if (client && client.connected) {
-    try { await client.exec(command); return { ok: true, via: 'rcon' }; }
-    catch (e) { try { ctx.appendLog(`RCON command failed (${e?.message || e}); falling back to stdin.`, 'system'); } catch {} }
+    try {
+      const resp = await client.exec(normalized);
+      const text = typeof resp === 'string' ? resp : '';
+      if (text.trim()) {
+        for (const rawLine of text.split(/\r?\n/)) {
+          const trimmed = rawLine.replace(/\r$/, '');
+          if (!trimmed.trim()) continue;
+          const level = isCommandErrorReply(trimmed) ? 'error' : 'server';
+          if (typeof ctx.appendLog === 'function') ctx.appendLog(trimmed, level);
+          if (ctx.live && typeof parseServerLine === 'function') {
+            try { parseServerLine(trimmed, ctx.live, ctx.send || (() => {})); } catch {}
+          }
+        }
+      }
+      return { ok: true, via: 'rcon', output: text };
+    } catch (e) {
+      try { ctx.appendLog(`RCON command failed (${e?.message || e}); falling back to stdin.`, 'system'); } catch {}
+    }
   }
   if (ctx.serverProcess && ctx.serverProcess.stdin && ctx.serverProcess.stdin.writable) {
-    try { ctx.serverProcess.stdin.write(command + '\r\n'); return { ok: true, via: 'stdin' }; }
+    try { ctx.serverProcess.stdin.write(normalized + '\r\n'); return { ok: true, via: 'stdin' }; }
     catch (e) { return { ok: false, error: e?.message || 'Could not send the command.' }; }
   }
   return { ok: false, error: 'Server is not running.' };
@@ -372,10 +441,11 @@ async function startServerInternal(ctx, settings) {
   }
   const software = detectSoftware(info);
   ctx.currentSoftware = software;
-  // Native server engines (like Horizon) do not have Spigot/Forge tps commands or Spark.
-  // Flag tpsUnsupported immediately so autoPoll doesn't spam invalid commands, and clear live tps.
-  ctx.tpsUnsupported = isNative;
-  if (isNative && ctx.live) {
+  // Horizon does not expose a /tps command, whereas PumpkinMC natively supports `tps` via stdin
+  // (`TPS: 20.0 MSPT: 1.25ms`). Only disable TPS polling for native engines without /tps.
+  const isPumpkinEngine = software === 'pumpkin';
+  ctx.tpsUnsupported = isNative && !isPumpkinEngine;
+  if (ctx.tpsUnsupported && ctx.live) {
     ctx.live.tps = null;
     ctx.live.mspt = null;
   }
@@ -504,12 +574,15 @@ async function startServerInternal(ctx, settings) {
   armDoneWatchdog();
   setTimeout(inInst(() => { if (ctx.serverProcess === startedProcess) ctx.restartAttempts = 0; }), 30000);
 
-  ctx.serverProcess.stdout.on('data', inInst(d => {
-    d.toString().split(/\r?\n/).filter(Boolean).forEach(x => {
+  const handleStdoutLine = x => {
+      // Strip ANSI / Minecraft color codes upfront so readiness detection, auto-poll suppression
+      // (PumpkinMC colors its `TPS: 20.0 MSPT: 1.25ms` output with ANSI escapes), and webhooks
+      // all inspect clean text.
+      const cleanLine = stripLogColors(x);
       // Any output while we are still waiting means boot is still in progress -> push the quiet
       // watchdog out, so a slow modpack is never flipped to 'running' mid-load.
       if (ctx.waitingForDone) armDoneWatchdog();
-      if (ctx.waitingForDone && (/\bDone \([^)]*\)!/i.test(x) || (isNative && /listening on|horizon.*ready|server started|started server|server is now running/i.test(x)))) {
+      if (ctx.waitingForDone && (/\bDone \([^)]*\)!/i.test(cleanLine) || (isNative && /listening on|horizon.*ready|server started|started server|server is now running/i.test(cleanLine)))) {
         ctx.waitingForDone = false;
         clearTimeout(doneWatchdog);
         startAutoPoll(ctx, software);
@@ -523,19 +596,15 @@ async function startServerInternal(ctx, settings) {
         try { require('./tunnel.js').autoStartTunnel(ctx).catch(() => {}); } catch {}
       }
       // Suppress the echo of our OWN auto-poll commands + any "unknown command" reply they cause.
-      // A server that does not support a poll command (e.g. `forge tps` on some NeoForge builds)
-      // would otherwise print 'Unknown or incomplete command' + the echoed line every 5s forever.
-      // When we see that reply DURING a poll window, flag the instance so startAutoPoll stops
-      // sending the tps command (it is a server limitation, not a bug we can fix).
-      const duringPoll = Date.now() < ctx.suppressStatusUntil && Date.now() - ctx.lastManualCommandAt > 1200;
-      if (duringPoll && /Unknown or incomplete command|see below for error|<--\[HERE\]/i.test(x)) {
+      // Give manual commands a 3s grace window so slow/erroneous user commands are never swallowed.
+      const duringPoll = Date.now() < ctx.suppressStatusUntil && Date.now() - ctx.lastManualCommandAt > 3000;
+      if (duringPoll && /Unknown or incomplete command|see below for error|<--\[HERE\]/i.test(cleanLine)) {
         ctx.tpsUnsupported = true;
       }
       const isAutoPollStatus = duringPoll
-        && /(spark-worker-pool|players online|TPS from last|Tick durations|CPU usage from last|The game is running|Target tick rate:|Average time per tick:|Percentiles:|Mean tick time|Mean TPS|Dim \d+\s*:|Overall:|\bTPS:\s*[\d.]+\s*MSPT:|\(system\)|\(process\)|Unknown or incomplete command|see below for error|<--\[HERE\]|^forge tps$|^tps$|^tick query$|^spark tps$|^list$)/i.test(x);
+        && /(spark-worker-pool|players online|TPS from last|Tick durations|CPU usage from last|The game is running|Target tick rate:|Average time per tick:|Percentiles:|Mean tick time|Mean TPS|Dim \d+\s*:|Overall:|\bTPS:\s*[\d.]+\s*MSPT:|\(system\)|\(process\)|Unknown or incomplete command|see below for error|<--\[HERE\]|^forge tps$|^tps$|^tick query$|^spark tps$|^list$)/i.test(cleanLine);
       if (!isAutoPollStatus) ctx.appendLog(x);
       // v6.0.0 F1 / v9.0.2: fire player_join & player_leave webhooks (and refresh Discord RPC) on live player changes.
-      const cleanLine = String(x).replace(/§./g, '').replace(/\u001b\[[0-9;]*m/g, '');
       try {
         const j = cleanLine.match(/(?:^|[:\]\s])\s*([\w.-]{1,16})\s+joined the game/i);
         if (j && !ctx.live.players.includes(j[1])) {
@@ -552,10 +621,12 @@ async function startServerInternal(ctx, settings) {
       if (ctx.discordRpc && (prevPlayersLen !== (ctx.live.players || []).length || prevTps !== ctx.live.tps)) {
         try { ctx.discordRpc.updateFromContext(ctx); } catch {}
       }
-    });
-  }));
-  ctx.serverProcess.stderr.on('data', inInst(d => {
-    d.toString().split(/\r?\n/).filter(Boolean).forEach(x => {
+  };
+  const stdoutSplitter = createLineSplitter(handleStdoutLine);
+  ctx.serverProcess.stdout.on('data', inInst(d => stdoutSplitter.push(d)));
+  ctx.serverProcess.stdout.on('end', inInst(() => stdoutSplitter.flush()));
+
+  const stderrSplitter = createLineSplitter(x => {
       ctx.appendLog(x, 'error');
       parseServerLine(x, ctx.live, ctx.send);
       const unrec = x.match(/Unrecognized VM option '([^']+)'/i);
@@ -563,8 +634,9 @@ async function startServerInternal(ctx, settings) {
         ctx.hasJvmOptionError = true;
         ctx.appendLog(`JVM startup failure: The option '${unrec[1]}' is not recognized by this Java runtime. Open Settings > Memory & JVM and switch to Aikar's flags or G1 tuned.`, 'error');
       }
-    });
-  }));
+  });
+  ctx.serverProcess.stderr.on('data', inInst(d => stderrSplitter.push(d)));
+  ctx.serverProcess.stderr.on('end', inInst(() => stderrSplitter.flush()));
   ctx.serverProcess.on('exit', inInst((code, signal) => {
     if (!ctx.serverProcess) return;
     clearInstanceProcess(ctx.runtimeInstanceId || instId);
@@ -780,4 +852,4 @@ async function forceStopServer(ctx) {
   return { ok: true };
 }
 
-module.exports = { startServerInternal, forceStopServer, startAutoPoll, startMetrics, registerServer, parseMetricValue, checkRamBudget, checkPortLease, scheduleGracefulEscalation, sendConsoleCommand, connectRcon, closeRcon, ensureRconInProperties, adoptProcess, startAdoptedWatch, requestStop };
+module.exports = { startServerInternal, forceStopServer, startAutoPoll, startMetrics, registerServer, parseMetricValue, checkRamBudget, checkPortLease, scheduleGracefulEscalation, sendConsoleCommand, connectRcon, closeRcon, ensureRconInProperties, adoptProcess, startAdoptedWatch, requestStop, handleAutoRestart, createLineSplitter, isCommandErrorReply, normalizeConsoleCommand, stripLogColors };

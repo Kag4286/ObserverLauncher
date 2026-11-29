@@ -538,10 +538,23 @@ function detectMcVersion(names) {
 
 function cacheRoot() { return path.join(dataDir(), 'textures'); }
 
+// Confine cache reads/writes strictly under <cacheRoot>/<version>/<kind>.
+function safeCachePath(version, kind, file) {
+  if (!version || !kind || !file) return null;
+  const { safeTarget } = require('./fs-utils.js');
+  return safeTarget(path.join(cacheRoot(), String(version), String(kind)), String(file));
+}
+
+function writeCacheBuf(version, kind, file, buf) {
+  const dest = safeCachePath(version, kind, file);
+  if (!dest) return false;
+  try { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, buf); return true; } catch { return false; }
+}
+
 // kind is the renderer's singular form ('item'|'block'); both cache and bundled use that layout.
 function resolveLocal(version, kind, file) {
-  if (!version) return null;
-  const p = path.join(cacheRoot(), version, kind, file);
+  const p = safeCachePath(version, kind, file);
+  if (!p) return null;
   try { if (fs.existsSync(p) && fs.statSync(p).isFile()) return p; } catch {}
   return null;
 }
@@ -557,8 +570,7 @@ function pngResponse(file) {
 
 function respondWithCachedPng(buf, version, kind, file) {
   if (buf && buf.length) {
-    const dest = path.join(cacheRoot(), version, kind, file);
-    try { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, buf); } catch {}
+    writeCacheBuf(version, kind, file, buf);
     return new Response(buf, { headers: { ...PNG_HEADERS, 'cache-control': 'no-store' } });
   }
   return new Response(PLACEHOLDER_PNG, { headers: { ...PNG_HEADERS, 'cache-control': 'no-store' } });
@@ -625,8 +637,7 @@ function handle(request) {
     const armorInfo = readModArmorInfo(file, layer);
     const warnStatus = armorInfo.isCustomGeo ? 'custom-geo' : (armorInfo.nonStandardUv ? 'nonstandard-uv' : '');
     if (armorInfo.buffer) {
-      const dest = path.join(cacheRoot(), version, kind, file);
-      try { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, armorInfo.buffer); } catch {}
+      writeCacheBuf(version, kind, file, armorInfo.buffer);
       const headers = { ...PNG_HEADERS, 'cache-control': 'no-store' };
       if (warnStatus) headers['x-observer-armor-status'] = warnStatus;
       return new Response(armorInfo.buffer, { headers });
@@ -680,18 +691,10 @@ function handle(request) {
   // Hybrid: Try reading from a local Minecraft client JAR if available on the system (0ms offline)
   if (kind === 'item' || kind === 'block') {
     const localBuf = readFromLocalClientJar(version, file);
-    if (localBuf && localBuf.length) {
-      const dest = path.join(cacheRoot(), version, kind, file);
-      try { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, localBuf); } catch {}
-      return new Response(localBuf, { headers: { ...PNG_HEADERS, 'cache-control': 'no-store' } });
-    }
+    if (localBuf && localBuf.length) return respondWithCachedPng(localBuf, version, kind, file);
   } else if (kind === 'armor' || kind === 'armorlegs') {
     const localArmor = readFromLocalClientJarArmor(version, file, kind === 'armorlegs');
-    if (localArmor && localArmor.length) {
-      const dest = path.join(cacheRoot(), version, kind, file);
-      try { fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.writeFileSync(dest, localArmor); } catch {}
-      return new Response(localArmor, { headers: { ...PNG_HEADERS, 'cache-control': 'no-store' } });
-    }
+    if (localArmor && localArmor.length) return respondWithCachedPng(localArmor, version, kind, file);
   }
 
   queueRemote(version, kind, file); // fire-and-forget: next render hits the cache

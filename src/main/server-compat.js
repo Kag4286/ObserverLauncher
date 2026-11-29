@@ -188,7 +188,7 @@ function versionMatchesServer(dl, server) {
   const srv = server || {};
   const item = dl || {};
   // MC mismatch (both known): evaluates direct match + cross-patch bridges (v6.1.6).
-  if (srv.mc && Array.isArray(item.gameVersions) && item.gameVersions.length) {
+  if (srv.mc && srv.mc !== 'latest' && Array.isArray(item.gameVersions) && item.gameVersions.length) {
     if (!areMcVersionsCompatible(srv.mc, item.gameVersions)) {
       return { ok: false, reason: 'mc' };
     }

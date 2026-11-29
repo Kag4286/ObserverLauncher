@@ -6,6 +6,7 @@ let marketTypeCategory='';
 let marketKindUserChanged=false;
 let marketVersionUserChanged=false;
 let marketLoaderUserChanged=false;
+let marketSourceUserChanged=false;
 let _lastMarketSrvSig='';
 
 const MARKET_QUICK_CHIPS={
@@ -16,8 +17,25 @@ const MARKET_QUICK_CHIPS={
   mod:['Sodium','JEI','FerriteCore','Simple Voice Chat','LuckPerms','Cloth Config'],
   modpack:['Fabulously Optimized','Simply Optimized','Better MC','Cobblemon','Prominence'],
   datapack:['Terralith','Incendium','Nullscape','BlazeandCave','Vanilla Tweaks'],
-  plugin:['EssentialsX','LuckPerms','ViaVersion','Spark','WorldEdit','Vault']
+  plugin:['EssentialsX','LuckPerms','ViaVersion','Spark','WorldEdit','Vault'],
+  pumpkin:['WorldEdit','PumpkinTAB','PumpkinVoice','TinyAC','SimpleHolograms','Carve']
 };
+
+function resetMarketUserFlags(){
+  marketKindUserChanged=false;
+  marketVersionUserChanged=false;
+  marketLoaderUserChanged=false;
+  marketSourceUserChanged=false;
+}
+function setMarketSource(src){
+  const srcInput=$('#marketSource');
+  if(srcInput)srcInput.value=src;
+  $$('#marketSourceSeg .seg').forEach(x=>{
+    const on=x.dataset.source===src;
+    x.classList.toggle('active',on);
+    x.setAttribute('aria-selected',String(on));
+  });
+}
 
 function syncOlSelect(sel){
   try{sel?.closest('.ol-dd')?._olSync?.()}catch{}
@@ -41,12 +59,13 @@ function updateMarketServerBanner(){
   const toggleBtn=$('#marketStrictToggle');
   const dotEl=$('#marketServerDot');
   const srvName=srv.software!=='unknown'?srv.software:srv.loader!=='unknown'?srv.loader:'auto';
-  const hasSrv=srv.loader!=='unknown'||!!srv.mc;
+  const concreteMc=srv.mc&&srv.mc!=='latest'?srv.mc:'';
+  const hasSrv=srv.loader!=='unknown'||!!concreteMc;
   if(dotEl)dotEl.classList.toggle('is-live',hasSrv);
   if(targetEl){
-    targetEl.textContent=hasSrv?(srv.mc?`${srvName} · ${srv.mc}`:srvName):t('top.noServer');
+    targetEl.textContent=hasSrv?(concreteMc?`${srvName} · ${concreteMc}`:srvName):t('top.noServer');
   }
-  const activeVer=$('#marketVersion')?.value||srv.mc||'';
+  const activeVer=$('#marketVersion')?.value||concreteMc;
   if(badgeEl){
     badgeEl.textContent=marketStrict
       ?t('mkt.lockedCompat',{s:srvName,v:activeVer?`(${activeVer})`:''}).replace(/\s+/g,' ').trim()
@@ -63,8 +82,9 @@ function updateMarketServerBanner(){
 function renderMarketQuickChips(kind){
   const host=$('#marketQuickChips');
   if(!host)return;
+  const src=$('#marketSource')?.value||'';
   const ldr=$('#marketLoader')?.value||'';
-  const bucket=kind==='modpack'?'modpack':kind==='datapack'?'datapack':(MARKET_QUICK_CHIPS[kind]?kind:(MARKET_QUICK_CHIPS[ldr]?ldr:'plugin'));
+  const bucket=src==='pumpkin'?'pumpkin':kind==='modpack'?'modpack':kind==='datapack'?'datapack':(MARKET_QUICK_CHIPS[kind]?kind:(MARKET_QUICK_CHIPS[ldr]?ldr:'plugin'));
   const words=MARKET_QUICK_CHIPS[bucket]||MARKET_QUICK_CHIPS.plugin;
   host.innerHTML=words.map(w=>`<button type="button" class="quick-chip" data-quick="${esc(w)}">${esc(w)}</button>`).join('');
   host.querySelectorAll('.quick-chip').forEach(c=>{
@@ -97,11 +117,11 @@ function syncMarketUiFromKind(){
   }
   if(impBtn)impBtn.hidden=(tabKind!=='modpack');
 
-  // Hangar and Spigot are Paper/Velocity/Bukkit plugin registries only.
+  // Hangar, Spigot and Pumpkin Market are plugin registries only.
   const isPluginsOnlyTab=(tabKind==='plugin');
   $$('#marketSourceSeg .seg').forEach(b=>{
     const s=b.dataset.source;
-    if(s==='hangar'||s==='spigot'){
+    if(s==='hangar'||s==='spigot'||s==='pumpkin'){
       b.disabled=!isPluginsOnlyTab;
       b.title=isPluginsOnlyTab?'':t('mkt.pluginsOnlySrc');
     }else{
@@ -110,13 +130,10 @@ function syncMarketUiFromKind(){
     }
   });
   const srcInput=$('#marketSource');
-  if(!isPluginsOnlyTab&&srcInput&&(srcInput.value==='hangar'||srcInput.value==='spigot')){
-    srcInput.value='modrinth';
-    $$('#marketSourceSeg .seg').forEach(x=>{
-      const on=x.dataset.source==='modrinth';
-      x.classList.toggle('active',on);
-      x.setAttribute('aria-selected',String(on));
-    });
+  if(!isPluginsOnlyTab&&srcInput&&(srcInput.value==='hangar'||srcInput.value==='spigot'||srcInput.value==='pumpkin')){
+    setMarketSource('modrinth');
+  }else if(isPluginsOnlyTab&&srv.loader==='pumpkin'&&!marketSourceUserChanged&&srcInput&&srcInput.value!=='pumpkin'){
+    setMarketSource('pumpkin');
   }
   renderMarketQuickChips(val);
 }
@@ -127,9 +144,10 @@ function syncMarketControls(force){
   const serverChanged=(sig!==_lastMarketSrvSig);
   if(serverChanged){
     _lastMarketSrvSig=sig;
-    marketKindUserChanged=false;
-    marketVersionUserChanged=false;
-    marketLoaderUserChanged=false;
+    resetMarketUserFlags();
+    if(srv.loader!=='pumpkin'&&$('#marketSource')?.value==='pumpkin'){
+      setMarketSource('modrinth');
+    }
   }
   if(force||!marketKindUserChanged){
     const kindEl=$('#marketKind');
@@ -138,14 +156,15 @@ function syncMarketControls(force){
       else if(srv.loader==='fabric')kindEl.value='fabric';
       else if(srv.loader==='forge')kindEl.value='forge';
       else if(srv.loader==='quilt')kindEl.value='quilt';
-      else if(/paper|purpur|leaf|folia|spigot|proxy/.test(srv.loader))kindEl.value='plugin';
+      else if(/paper|purpur|leaf|folia|spigot|proxy|pumpkin/.test(srv.loader))kindEl.value='plugin';
     }
   }
   const verEl=$('#marketVersion');
   if(verEl){
-    if(srv.mc)ensureMarketVersionOption(srv.mc);
+    const concreteMc=srv.mc&&srv.mc!=='latest'?srv.mc:'';
+    if(concreteMc)ensureMarketVersionOption(concreteMc);
     if(force||(marketStrict&&!marketVersionUserChanged)){
-      verEl.value=srv.mc||'';
+      verEl.value=concreteMc;
       syncOlSelect(verEl);
     }
   }
@@ -175,12 +194,14 @@ async function runMarketSearch(page){
   status.hidden=false;status.textContent=t('mkt.searching');
 
   let reqLoader=undefined;
-  if(['neoforge','forge','fabric','quilt'].includes(kind)) reqLoader=kind;
+  if(source==='pumpkin') reqLoader='pumpkin';
+  else if(['neoforge','forge','fabric','quilt'].includes(kind)) reqLoader=kind;
   else if(kind==='plugin') reqLoader=(srv.loader==='velocity'||srv.loader==='proxy'?'velocity':'paper');
   else if(kind==='datapack') reqLoader='datapack';
   else if(kind==='mod'||kind==='modpack') reqLoader=pickedLdr||(marketStrict&&!marketLoaderUserChanged&&['neoforge','forge','fabric','quilt'].includes(srv.loader)?srv.loader:undefined);
 
-  const reqVersion=version||(marketStrict&&!marketVersionUserChanged&&srv.mc?srv.mc:'');
+  const concreteMc=srv.mc&&srv.mc!=='latest'?srv.mc:'';
+  const reqVersion=version||(marketStrict&&!marketVersionUserChanged&&concreteMc?concreteMc:'');
   const r=await window.observer.marketSearch({
     source,
     kind,
@@ -234,7 +255,7 @@ async function runMarketSearch(page){
   }
   marketItems=items;
   marketTotal=r.total??null;
-  marketHasNext=marketTotal!=null?page*20<marketTotal:marketItems.length>=20;
+  marketHasNext=typeof r.hasMore==='boolean'?r.hasMore:(marketTotal!=null?page*20<marketTotal:marketItems.length>=20);
   const relaxedNote=r.relaxed==='version'?t('mkt.relaxedVersion'):r.relaxed==='loader'?t('mkt.relaxedLoader'):'';
   status.hidden=!relaxedNote;status.textContent=relaxedNote;
   const countEl=$('#marketplaceCount');if(countEl)countEl.textContent=marketTotal!=null?tf('mkt.found',{a:marketTotal}):`${marketItems.length}`;
@@ -248,9 +269,7 @@ async function runMarketSearch(page){
 $('#marketStrictToggle')?.addEventListener('click',()=>{
   marketStrict=!marketStrict;
   if(marketStrict){
-    marketKindUserChanged=false;
-    marketVersionUserChanged=false;
-    marketLoaderUserChanged=false;
+    resetMarketUserFlags();
     syncMarketControls(true);
   }else{
     const verEl=$('#marketVersion');
@@ -322,8 +341,11 @@ $('#marketVersion').onchange=e=>{
 $('#marketSort').onchange=e=>{marketSort=e.target.value;runMarketSearch(1)};
 $$('#marketSourceSeg .seg').forEach(b=>b.onclick=()=>{
   if(b.disabled)return;
-  $$('#marketSourceSeg .seg').forEach(x=>{const on=x===b;x.classList.toggle('active',on);x.setAttribute('aria-selected',String(on));});
-  $('#marketSource').value=b.dataset.source;flashMarketField($('#marketSourceSeg'));runMarketSearch(1);
+  marketSourceUserChanged=true;
+  setMarketSource(b.dataset.source);
+  renderMarketQuickChips($('#marketKind')?.value||'plugin');
+  flashMarketField($('#marketSourceSeg'));
+  runMarketSearch(1);
 });
 async function triggerImportModpack(){
   const r=await window.observer.importModpack();
@@ -346,8 +368,7 @@ async function refreshCurseforgeSource(){
   try{const r=await window.observer.marketCurseforgeStatus();hasKey=!!(r&&r.hasKey)}catch{}
   seg.hidden=!hasKey;
   if(!hasKey&&$('#marketSource').value==='curseforge'){
-    $('#marketSource').value='modrinth';
-    $$('#marketSourceSeg .seg').forEach(x=>{const on=x.dataset.source==='modrinth';x.classList.toggle('active',on);x.setAttribute('aria-selected',String(on));});
+    setMarketSource('modrinth');
   }
 }
 refreshCurseforgeSource();

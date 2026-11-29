@@ -16,13 +16,19 @@ function contentFolder(kind, levelName) {
 }
 
 // Pure: the target name after an action ('enable' | 'disable' | anything else = toggle).
-// Returns null when the action would be a no-op (disable an already-disabled file, etc.).
-function toggledName(name, action) {
+// Supports both `.disabled` (Java/Modrinth convention) and `.deactivated` (PumpkinMC's official
+// ignored extension for `.wasm` / `.dll` / `.so` / `.dylib` plugins).
+const DISABLED_SUFFIX_RE = /\.(disabled|deactivated)$/i;
+const PUMPKIN_PLUGIN_EXT_RE = /\.(wasm|dll|so|dylib)$/i;
+
+function toggledName(name, action, opts) {
   const s = String(name || '');
-  const isDisabled = /\.disabled$/i.test(s);
+  const isDisabled = DISABLED_SUFFIX_RE.test(s);
   const enable = action === 'enable' || (action !== 'disable' && isDisabled);
-  if (enable) return isDisabled ? s.replace(/\.disabled$/i, '') : null;
-  return isDisabled ? null : s + '.disabled';
+  if (enable) return isDisabled ? s.replace(DISABLED_SUFFIX_RE, '') : null;
+  if (isDisabled) return null;
+  const useDeactivated = !!(opts && opts.isPumpkin) || PUMPKIN_PLUGIN_EXT_RE.test(s);
+  return s + (useDeactivated ? '.deactivated' : '.disabled');
 }
 
 // Rename <name> -> its toggled name inside the kind's folder. Refuses a name that is not a plain
@@ -30,17 +36,22 @@ function toggledName(name, action) {
 function toggleContent(root, kind, name, action) {
   const raw = String(name || '');
   if (!raw || path.basename(raw) !== raw || raw.includes('/') || raw.includes('\\')) return { ok: false, error: 'Invalid file name.' };
-  const next = toggledName(raw, action);
-  if (!next) return { ok: false, error: (action === 'enable' || /\.disabled$/i.test(raw)) ? 'That file is not disabled.' : 'That file is already disabled.' };
   let levelName = 'world';
-  try { levelName = require('./server-files.js').serverFiles(root).properties['level-name'] || 'world'; } catch {}
+  let isPumpkin = false;
+  try {
+    const sf = require('./server-files.js').serverFiles(root);
+    levelName = sf.properties['level-name'] || 'world';
+    isPumpkin = sf.target?.software === 'pumpkin' || sf.hasPumpkinConfig || /pumpkin/i.test(sf.nativeBinary || '');
+  } catch {}
+  const next = toggledName(raw, action, { isPumpkin: isPumpkin && kind === 'plugin' });
+  if (!next) return { ok: false, error: (action === 'enable' || DISABLED_SUFFIX_RE.test(raw)) ? 'That file is not disabled.' : 'That file is already disabled.' };
   const folder = contentFolder(kind, levelName);
   const from = safeTarget(root, path.join(folder, raw));
   const to = safeTarget(root, path.join(folder, next));
   if (!from || !to) return { ok: false, error: 'Could not resolve the file inside the server.' };
   if (!fs.existsSync(from)) return { ok: false, error: 'File not found.' };
   try { fs.renameSync(from, to); }
-  catch { return { ok: false, error: `Could not ${raw.endsWith('.disabled') ? 'enable' : 'disable'} ${raw} — it may be locked by the running server. Stop the server and try again.` }; }
+  catch { return { ok: false, error: `Could not ${DISABLED_SUFFIX_RE.test(raw) ? 'enable' : 'disable'} ${raw} — it may be locked by the running server. Stop the server and try again.` }; }
   return { ok: true, from: raw, to: next };
 }
 

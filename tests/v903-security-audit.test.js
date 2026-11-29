@@ -262,8 +262,10 @@ async function run() {
     const read = rel => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
 
     const lifecycle = read('src/main/app-lifecycle.js');
-    assert.ok(lifecycle.includes('setPermissionRequestHandler'), 'app-lifecycle must deny permission requests');
-    assert.ok(lifecycle.includes('pathToFileURL') && lifecycle.includes('allowedAppUrl'), 'app-lifecycle must restrict will-navigate to exact renderer index.html');
+    const ipcGuardSrc = read('src/main/ipc-guard.js');
+    assert.ok(lifecycle.includes('setPermissionRequestHandler') && lifecycle.includes('setPermissionCheckHandler'), 'app-lifecycle must deny permission requests and checks');
+    assert.ok(lifecycle.includes('will-attach-webview'), 'app-lifecycle must block webview attachment');
+    assert.ok(lifecycle.includes('getAllowedAppUrl') && lifecycle.includes('allowedAppUrl') && ipcGuardSrc.includes('pathToFileURL'), 'app-lifecycle must restrict will-navigate to exact renderer index.html');
 
     const contentHandlers = read('src/main/content-handlers.js');
     assert.ok(contentHandlers.includes('SAFE_OPEN_EXTS') && contentHandlers.includes('showItemInFolder'), 'files:open must restrict shell.openPath to safe non-executable extensions');

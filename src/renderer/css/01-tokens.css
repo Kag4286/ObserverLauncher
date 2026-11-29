@@ -2,6 +2,7 @@
    Source of truth for all surfaces, typography, spacing, geometry, and curves.
    Zero legacy aliases (--panel, --accent, --text-muted, --s1..s5 banned per DESIGN.md). */
 :root{
+  color-scheme:dark;
   /* Surfaces — flat warm-dark canvas & crisp structural elevation */
   --bg:#0C0D0F;
   --bg-elev:#111317;
@@ -93,10 +94,28 @@ h2{font-size:17px;font-weight:700}
 code{color:var(--brand);font-family:var(--font-mono)}
 :focus-visible{outline:1.5px solid var(--brand);outline-offset:2px}
 
-/* Hide OS native numeric spinners everywhere */
+/* Hide OS native numeric spinners, search cancel buttons, and style dark native controls */
 input[type="number"]{-moz-appearance:textfield;appearance:textfield}
 input[type="number"]::-webkit-outer-spin-button,
 input[type="number"]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+input[type="search"]::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
+input[type="time"]::-webkit-calendar-picker-indicator{filter:invert(.75);opacity:.7;cursor:pointer;transition:opacity var(--dur-micro) var(--ease-snap)}
+input[type="time"]::-webkit-calendar-picker-indicator:hover{opacity:1}
+
+/* Architectural checkboxes — replaces OS-default white checkboxes (0-specificity :where keeps .switch untouched) */
+:where(input[type="checkbox"]){
+  -webkit-appearance:none;appearance:none;width:15px;height:15px;margin:0;flex-shrink:0;
+  border-radius:var(--r-xs);border:1px solid var(--border-strong);background:var(--field);
+  display:inline-grid;place-items:center;cursor:pointer;vertical-align:middle;
+  transition:border-color var(--dur-micro) var(--ease-snap),background var(--dur-micro) var(--ease-snap);
+}
+:where(input[type="checkbox"]):hover:not(:disabled){border-color:var(--text-3)}
+:where(input[type="checkbox"]):checked{background:var(--brand);border-color:var(--brand)}
+:where(input[type="checkbox"]):checked::after{
+  content:'';width:8px;height:5px;border-left:1.8px solid var(--brand-ink);border-bottom:1.8px solid var(--brand-ink);
+  transform:translate3d(0,-1px,0) rotate(-45deg);
+}
+:where(input[type="checkbox"]):disabled{opacity:.45;cursor:not-allowed}
 
 /* Architectural Layout Primitives */
 .arch-section{display:flex;flex-direction:column;margin-bottom:var(--space-6)}

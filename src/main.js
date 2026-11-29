@@ -35,13 +35,18 @@ if (!gotLock) { app.quit(); } else {
   });
 }
 
+const logger = require('./main/logger.js');
+const { wrapIpcMain } = require('./main/ipc-guard.js');
+
 // Surface unexpected crashes instead of dying silently — log to console (DevTools /
-// terminal) and keep a breadcrumb in the in-app console buffer when possible.
+// terminal), structured launcher.log, and keep a breadcrumb in the in-app console buffer.
 process.on('uncaughtException', err => {
+  try { logger.error('main', 'uncaughtException', err); } catch {}
   try { console.error('[main] uncaughtException:', err); } catch {}
-  try { ctx.appendLog(`Internal error: ${err?.message || err}`, 'error'); } catch {}
+  try { ctx.appendLog(`Internal error: ${logger.scrubSecrets(err?.message || err)}`, 'error'); } catch {}
 });
 process.on('unhandledRejection', reason => {
+  try { logger.error('main', 'unhandledRejection', reason instanceof Error ? reason : String(reason)); } catch {}
   try { console.error('[main] unhandledRejection:', reason); } catch {}
 });
 
@@ -54,8 +59,8 @@ const { registerModpacks } = require('./main/modpacks.js');
 const { registerWizard } = require('./main/wizard.js');
 const { registerSettings } = require('./main/settings-handlers.js');
 const { registerContent } = require('./main/content-handlers.js');
-const { registerTunnel, stopTunnel } = require('./main/tunnel.js');
-const { registerPinggy, stopAllPinggy } = require('./main/pinggy-tunnel.js');
+const { registerTunnel } = require('./main/tunnel.js');
+const { registerPinggy } = require('./main/pinggy-tunnel.js');
 const { createWindow, setupAutoUpdater, setupQuitHandler, initApp } = require('./main/app-lifecycle.js');
 const { startMcpServer, stopMcpServer } = require('./mcp/server.js');
 const { registerMcpConfirm } = require('./mcp/confirm.js');
@@ -76,20 +81,9 @@ protocol.registerSchemesAsPrivileged([{ scheme: 'tex', privileges: { standard: t
 
 const ctx = createContext();
 
-// M4b: every IPC handler runs inside AsyncLocalStorage pinned to the ACTIVE instance at
-// call time, so per-instance ctx accessors (currentServerPath, serverProcess, ...) resolve
-// correctly and an instance switch mid-await cannot leak state between concurrent calls.
-// A thin proxy over ipcMain only rewrites `handle`; every other method is bound to the real
-// ipcMain so Electron's internal state stays intact.
-const ipcWrap = new Proxy(ipcMain, {
-  get(target, prop) {
-    if (prop === 'handle') {
-      return (channel, fn) => target.handle(channel, (...a) => ctx.runInInstance(ctx.activeInstanceId, () => fn(...a)));
-    }
-    const v = target[prop];
-    return typeof v === 'function' ? v.bind(target) : v;
-  },
-});
+// Unified IPC guard: validates senderFrame origin, pins per-instance AsyncLocalStorage scope,
+// and logs unexpected handler errors with secret scrubbing.
+const ipcWrap = wrapIpcMain(ipcMain, ctx);
 
 registerServer(ipcWrap, ctx);
 registerBackups(ipcWrap, ctx);
@@ -149,9 +143,8 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
-// Stop the MCP server and remove its bridge config on the way out, so a stale token/port file
-// never lingers to confuse the next launch.
-app.on('before-quit', () => { try { stopTunnel(ctx); } catch {} try { stopAllPinggy(ctx); } catch {} try { ctx.discordRpc && ctx.discordRpc.stop(); } catch {} try { ctx.stopMcpServer && ctx.stopMcpServer(); } catch {} try { ctx.stopRemoteServer && ctx.stopRemoteServer(); } catch {} try { require('./main/metrics-store.js').flushAll(); } catch {} });
+// Unified graceful shutdown (stops Prometheus/Remote/MCP/Discord/Tunnels, flushes metrics,
+// clears all per-instance timers/watchers, and sends RCON-first `stop` to running servers).
 setupQuitHandler(ctx);
 
 // Exported for smoke tests (require without launching Electron windows).

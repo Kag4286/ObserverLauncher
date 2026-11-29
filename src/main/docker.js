@@ -37,10 +37,10 @@ function dockerfile(opts) {
 # Run:    docker compose up -d
 #
 # The launcher is PID 1 and spawns the JVM as a child (see src/main/server-lifecycle.js).
-${o.type === 'horizon' ? 'FROM node:20-bookworm-slim' : `FROM eclipse-temurin:${o.javaVersion}-jre`}
+${o.type === 'horizon' ? 'FROM node:20-bookworm-slim' : `FROM eclipse-temurin:${o.javaVersion}-jre-noble`}
 
 # Node.js is required to run the headless entry point (the app itself, not the server).
-RUN apt-get update && apt-get install -y --no-install-recommends ${o.type === 'horizon' ? 'zip unzip ca-certificates' : 'nodejs npm zip unzip'} \
+RUN apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=5 update && apt-get -o Acquire::ForceIPv4=true -o Acquire::Retries=5 install -y --no-install-recommends ${o.type === 'horizon' ? 'zip unzip ca-certificates' : 'nodejs npm zip unzip'} \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

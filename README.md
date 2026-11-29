@@ -13,7 +13,7 @@ Create Java or Rust servers on your own PC, invite friends without touching rout
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache_2.0-blue?style=flat-square&logo=apache)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows_%7C_Linux-2ea44f?style=flat-square&logo=windows&logoColor=white)](https://github.com/Kag4286/ObserverLauncher/releases/latest)
 
-[Releases](https://github.com/Kag4286/ObserverLauncher/releases/latest) · [Release Notes](docs/release-9.1.1.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md)
+[Releases](https://github.com/Kag4286/ObserverLauncher/releases/latest) · [Release Notes](docs/release-10.0.0.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Architecture](docs/architecture.md)
 
 <br>
 
@@ -44,8 +44,8 @@ If you just want to host a Minecraft world on your Windows or Linux PC for frien
 ## Features for Players and Server Hosts
 
 ### Live Console, Server Doctor & Performance Telemetry
-- Filter live console logs (`INF`, `WRN`, `ERR`, `CMD`), search output, click any player name in the log to jump straight to their inspector, or export logs.
-- Monitor real-time **TPS**, **MSPT**, **CPU**, and **RAM** charts backed by a persistent **3-tier telemetry store** (`10s` raw samples for 24 hours, `1m` rollups for 7 days, and `1h` rollups for 30 days in `dataDir/metrics/*.jsonl`) with memory-leak and tick-drop diagnostics.
+- Full-featured **Server Console** with ANSI & Minecraft `§` color rendering, instant RCON command reply and error display, `Tab` command & player autocomplete, search match highlighting, **Auto-scroll / Paused** toggle with unread counter, **Wrap** and **Copy** controls, persistent 50-command history, engine-aware quick commands, clickable player names, and clean log export.
+- Monitor real-time **TPS**, **MSPT**, **CPU**, and **RAM** charts (across both JVM engines and **PumpkinMC**) backed by a persistent **3-tier telemetry store** (`10s` raw samples for 24 hours, `1m` rollups for 7 days, and `1h` rollups for 30 days in `dataDir/metrics/*.jsonl`) with memory-leak and tick-drop diagnostics.
 - Open **Server Doctor** straight from Overview to scan port conflicts, RAM pressure/leaks, crash loops, and missing mod dependencies, then apply individual **Suggest + Confirm** repairs (`change_port`, `install_dependency`, `tune_performance`, `restore_backup`).
 - When a server crashes, **Crash Doctor** reads the log and explains common causes such as wrong Java versions, missing dependencies, Mixin conflicts, or out-of-memory errors.
 
@@ -71,7 +71,7 @@ Personal settings also include 7 UI languages (`en`, `vi`, `es`, `pt-BR`, `de`, 
 
 ### Mods, Plugins, Modpacks, Datapacks & Configs
 - Browse and manage large servers comfortably with **25 items per page** pagination across plugins, mods, and datapacks, plus instant filtering and enable/disable toggles.
-- Search and install plugins, mods, datapacks, and modpacks directly from **Modrinth** (and **CurseForge** when you add your own API key in settings) with **SHA-256 / SHA-1 supply-chain hash verification**.
+- Search and install plugins, mods, datapacks, and modpacks directly from **Modrinth**, **Hangar**, **Spigot**, **Pumpkin Market** (`.wasm` plugins for PumpkinMC with `.deactivated` toggle support), and **CurseForge** (when you add your own API key in settings) with binary/hash verification.
 - **Automatic Content-Update Stability Rollback**: batch-update plugins and mods with automatic backups in `observerlauncher-content-backups/`, a **120-second stability timer** (`stability.json`) that automatically rolls back updates if the server crashes shortly after updating, plus manual one-click revert.
 - Detect duplicate mods, loader mismatches, client-only JARs, and missing dependencies before startup — and install missing dependencies with a **1-click confirmed Install button** straight from the conflict banner.
 - Import or export Modrinth `.mrpack` bundles (including headless export with automatic credential/secret stripping and blocked-executable protection on import).

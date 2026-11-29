@@ -33,6 +33,7 @@ function updatable(entry) {
 }
 
 function inspectJarVersion(folder, fileName) {
+  if (/\.(?:wasm|dll|so|dylib)(?:\.(?:disabled|deactivated))?$/i.test(String(fileName || ''))) return null;
   try {
     const { safeClassify } = require('./content-conflicts.js');
     const cls = safeClassify(folder, fileName);
@@ -262,6 +263,11 @@ async function applyUpdates(root, opts) {
       await download(dl.url, destNew, null, null, { maxBytes: 512 * 1024 * 1024 });
       const vh = verify(destNew, dl.hashes);
       if (!vh.ok) { try { fs.rmSync(destNew, { force: true }); } catch {} out.errors.push({ fileName: e.fileName, error: vh.error }); continue; }
+      if ((u.source === 'pumpkin' || /\.wasm$/i.test(newName)) && !require('./pumpkin-market.js').isWasmFile(destNew)) {
+        try { fs.rmSync(destNew, { force: true }); } catch {}
+        out.errors.push({ fileName: e.fileName, error: 'Downloaded file is not a valid WebAssembly (.wasm) plugin.' });
+        continue;
+      }
       if (newName !== e.fileName && oldPath && fs.existsSync(oldPath)) { try { fs.rmSync(oldPath, { force: true }); } catch {} }
       recordManifestEntry(root, { kind: u.kind, fileName: newName, sourceUrl: dl.url, source: u.source, title: e.title, env: e.env, projectId: u.projectId, versionId: String(dl.versionId), gameVersion: gameVersion || u.gameVersion, version: dl.versionNumber || undefined, installedAt: new Date().toISOString() });
       if (newName !== e.fileName) {

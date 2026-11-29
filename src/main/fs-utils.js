@@ -194,4 +194,17 @@ class FileTransaction {
   }
 }
 
-module.exports = { writeFileAtomic, resolveJsonPath, readJsonList, writeJsonList, fileHashes, verifyFileHash, findFileRecursive, safeTarget, recordManifestEntry, cleanOrphanTmp, FileTransaction };
+function hasFileMagic(filePath, expected) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const head = Buffer.alloc(expected.length);
+    const read = fs.readSync(fd, head, 0, expected.length, 0);
+    if (read < expected.length) return false;
+    for (let i = 0; i < expected.length; i++) if (head[i] !== expected[i]) return false;
+    return true;
+  } catch { return false; }
+  finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
+}
+
+module.exports = { writeFileAtomic, resolveJsonPath, readJsonList, writeJsonList, fileHashes, verifyFileHash, hasFileMagic, findFileRecursive, safeTarget, recordManifestEntry, cleanOrphanTmp, FileTransaction };

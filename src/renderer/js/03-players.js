@@ -25,6 +25,7 @@ function itemTooltip(x,label){
   for(const e of x.enchantments||[])lines.push(`✨ ${itemLabel(e.id)} ${romanNum(e.level)}`);
   for(const e of x.storedEnchantments||[])lines.push(`✨ ${itemLabel(e.id)} ${romanNum(e.level)}`);
   if(x.durability)lines.push(`Durability: ${x.durability.remaining} / ${x.durability.max}`);
+  if(Array.isArray(x.contents)&&x.contents.length)lines.push(t('pd.containerContents',{n:x.contents.length}));
   lines.push(`×${x.count} · ${x.id}`);
   return esc(lines.join('\n'));
 }
@@ -34,6 +35,9 @@ function itemTooltipSpec(x,label){
   const spec={title:String(label||''),count:x.count,id:x.id};
   if(x.customName&&x.customName!==label) spec.sub=itemLabel(x.id);
   if(enchs.length) spec.enchs=enchs;
+  if(Array.isArray(x.contents)&&x.contents.length){
+    spec.sub=(spec.sub?spec.sub+' · ':'')+t('pd.containerContents',{n:x.contents.length});
+  }
   if(x.durability){
     const pct=Math.round(x.durability.remaining/x.durability.max*100);
     spec.dur={remaining:x.durability.remaining,max:x.durability.max,pct,col:durColor(x.durability)};
@@ -331,14 +335,15 @@ function populateSlotCell(el, it, defaultLabel){
     if(it.durability){
       dur=`<span class="inv-dur" style="width:${Math.max(2,Math.round(it.durability.remaining/it.durability.max*100))}%;background:${durColor(it.durability)}"></span>`;
     }
+    const cBadge=(Array.isArray(it.contents)&&it.contents.length)?`<span class="inv-container-badge">${it.contents.length}</span>`:'';
     el.className=`inv-cell${enchCls}`;
     const iconRef=it.itemModel||it.id;
-    el.innerHTML=itemCellInner(itemIconUrl(iconRef),itemLabel(it.id),iconRef)+dur;
+    el.innerHTML=itemCellInner(itemIconUrl(iconRef),itemLabel(it.id),iconRef)+cBadge+dur;
     const tipSpec=itemTooltipSpec(it,itemLabel(it.id));
     const tip=itemTooltip(it,itemLabel(it.id));
     el.setAttribute('data-tip', tip);
     if(tipSpec) el.setAttribute('data-tip-spec', tipSpec); else el.removeAttribute('data-tip-spec');
-    el.onclick=()=>showInvItemDetail(it);
+    el.onclick=()=>{ pdSetTab('inventory'); showInvItemDetail(it); };
   } else {
     el.className='inv-cell empty';
     el.innerHTML='';
@@ -353,11 +358,11 @@ function resetInvItemDetail(){
   d.hidden=false;
   d.innerHTML=`<div class="inv-detail-placeholder">
     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
-    <span>Select any item slot above to inspect its enchantments, durability, and custom lore.</span>
+    <span>${esc(t('pd.itemDetailPlaceholder'))}</span>
   </div>`;
 }
 
-function showInvItemDetail(x){
+function showInvItemDetail(x, parentStack = []){
   const d=$('#invItemDetail');if(!d)return;
   const rawLabel=x.customName||itemLabel(x.id);
   const formattedLabel=parseMinecraftColors(rawLabel);
@@ -370,41 +375,128 @@ function showInvItemDetail(x){
   if(Array.isArray(x.lore)&&x.lore.length){
     loreHtml=`<div class="inv-item-lore">${x.lore.map(l=>`<div class="inv-lore-line">${parseMinecraftColors(l)}</div>`).join('')}</div>`;
   }
+  const backHtml=parentStack.length?`<button type="button" class="btn sm secondary inv-detail-back" data-inv-detail-back>${esc(t('pd.backToContainer',{name:parentStack[parentStack.length-1].customName||itemLabel(parentStack[parentStack.length-1].id)}))}</button>`:'';
+  let nestedHtml='';
+  if(Array.isArray(x.contents)&&x.contents.length){
+    const cells=x.contents.map((sub,idx)=>{
+      const subLabel=sub.customName||itemLabel(sub.id);
+      const subIconRef=sub.itemModel||sub.id;
+      const subEnch=(sub.enchantments?.length||sub.storedEnchantments?.length)?' enchanted':'';
+      const subDur=sub.durability?`<span class="inv-dur" style="width:${Math.max(2,Math.round(sub.durability.remaining/sub.durability.max*100))}%;background:${durColor(sub.durability)}"></span>`:'';
+      const subBadge=(Array.isArray(sub.contents)&&sub.contents.length)?`<span class="inv-container-badge">${sub.contents.length}</span>`:'';
+      return `<div class="inv-cell${subEnch}" data-nested-idx="${idx}" data-tip="${itemTooltip(sub,subLabel)}" data-tip-spec="${esc(itemTooltipSpec(sub,subLabel))}" tabindex="0">${itemCellInner(itemIconUrl(subIconRef),subLabel,subIconRef)}${subBadge}${subDur}<span class="inv-count">${sub.count>1?sub.count:''}</span></div>`;
+    }).join('');
+    nestedHtml=`<div class="inv-nested-wrap"><div class="inv-nested-head"><span class="inv-nested-title">${esc(t('pd.containerContents',{n:x.contents.length}))}</span></div><div class="inv-nested-grid">${cells}</div></div>`;
+  }
+  const slotMeta=x.slot!==undefined&&x.slot!==null?`<span>Slot ${esc(String(x.slot))}</span>`:'';
   d.hidden=false;
-  d.innerHTML=`<div class="inv-item-detail-icon">${itemCellInner(iconUrl,rawLabel,iconRef)}</div><div class="inv-item-detail-info"><div class="inv-item-detail-title"><b>${formattedLabel}</b> ${x.count>1?`<span class="inv-count-tag">×${x.count}</span>`:''}</div>${x.customName&&x.customName!==rawLabel?`<div class="tip-sub">${esc(itemLabel(x.id))}</div>`:''}${loreHtml}${enchHtml}${durHtml}<div class="inv-item-detail-meta"><span>Slot ${x.slot}</span><span>${esc(x.id)}</span></div></div><button type="button" class="btn sm secondary" data-inv-detail-clear aria-label="Clear selection">✕</button>`;
+  d.innerHTML=`${backHtml}<div class="inv-item-detail-icon">${itemCellInner(iconUrl,rawLabel,iconRef)}</div><div class="inv-item-detail-info"><div class="inv-item-detail-title"><b>${formattedLabel}</b> ${x.count>1?`<span class="inv-count-tag">×${x.count}</span>`:''}</div>${x.customName&&x.customName!==itemLabel(x.id)?`<div class="tip-sub">${esc(itemLabel(x.id))}</div>`:''}${loreHtml}${enchHtml}${durHtml}<div class="inv-item-detail-meta">${slotMeta}<span>${esc(x.id)}</span></div></div><button type="button" class="btn sm secondary" data-inv-detail-clear aria-label="Clear selection">✕</button>${nestedHtml}`;
   const clrBtn=d.querySelector('[data-inv-detail-clear]');
   if(clrBtn) clrBtn.onclick=()=>resetInvItemDetail();
+  const backBtn=d.querySelector('[data-inv-detail-back]');
+  if(backBtn&&parentStack.length){
+    backBtn.onclick=()=>showInvItemDetail(parentStack[parentStack.length-1],parentStack.slice(0,-1));
+  }
+  if(Array.isArray(x.contents)&&x.contents.length){
+    d.querySelectorAll('[data-nested-idx]').forEach(el=>{
+      el.onclick=e=>{
+        e.stopPropagation();
+        const sub=x.contents[Number(el.dataset.nestedIdx)];
+        if(sub) showInvItemDetail(sub,[...parentStack,x]);
+      };
+    });
+  }
   scanAndApplyIsoBlocks(d);
+}
+
+const LEGACY_STAT_MAP = {
+  'stat.playOneMinute': 'minecraft:play_one_minute',
+  'stat.timeSinceDeath': 'minecraft:time_since_death',
+  'stat.deaths': 'minecraft:deaths',
+  'stat.mobKills': 'minecraft:mob_kills',
+  'stat.playerKills': 'minecraft:player_kills',
+  'stat.damageDealt': 'minecraft:damage_dealt',
+  'stat.damageTaken': 'minecraft:damage_taken',
+  'stat.walkOneCm': 'minecraft:walk_one_cm',
+  'stat.sprintOneCm': 'minecraft:sprint_one_cm',
+  'stat.crouchOneCm': 'minecraft:crouch_one_cm',
+  'stat.flyOneCm': 'minecraft:fly_one_cm',
+  'stat.swimOneCm': 'minecraft:swim_one_cm',
+  'stat.climbOneCm': 'minecraft:climb_one_cm',
+  'stat.fallOneCm': 'minecraft:fall_one_cm',
+  'stat.boatOneCm': 'minecraft:boat_one_cm',
+  'stat.horseOneCm': 'minecraft:horse_one_cm',
+  'stat.aviateOneCm': 'minecraft:aviate_one_cm',
+  'stat.jump': 'minecraft:jump',
+  'stat.drop': 'minecraft:drop',
+  'stat.leaveGame': 'minecraft:leave_game',
+  'stat.sneakTime': 'minecraft:sneak_time',
+  'stat.chestOpened': 'minecraft:open_chest',
+  'stat.enderchestOpened': 'minecraft:open_enderchest',
+  'stat.craftingTableInteraction': 'minecraft:interact_with_crafting_table',
+  'stat.furnaceInteraction': 'minecraft:interact_with_furnace',
+  'stat.talkedToVillager': 'minecraft:talked_to_villager',
+  'stat.tradedWithVillager': 'minecraft:traded_with_villager',
+};
+function extractCustomStats(stats){
+  if(!stats || typeof stats !== 'object') return null;
+  const nested = stats.stats?.['minecraft:custom'];
+  if(nested && Object.keys(nested).length) return nested;
+  if(stats['minecraft:custom'] && Object.keys(stats['minecraft:custom']).length){
+    return stats['minecraft:custom'];
+  }
+  // Legacy MC 1.8–1.12.2 flat stats JSON: { "stat.playOneMinute": 1234, ... }
+  const out = {};
+  for(const [k, v] of Object.entries(stats)){
+    if(typeof v !== 'number') continue;
+    if(LEGACY_STAT_MAP[k]) out[LEGACY_STAT_MAP[k]] = v;
+    else if(k.startsWith('stat.')){
+      const snake = k.slice(5).replace(/([A-Z])/g, '_$1').toLowerCase();
+      out[`minecraft:${snake}`] = v;
+    }
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 function renderPdMiniStats(stats){
   const el=$('#pdStatsMiniGrid');if(!el)return;
-  const custom=(stats && (stats.stats?.['minecraft:custom'] || stats['minecraft:custom'] || stats.stats || stats)) || {};
-  const playtimeTicks=Number(custom['minecraft:play_time'] ?? custom['minecraft:play_one_minute'] ?? custom['minecraft:total_world_time'] ?? custom['stat.playOneMinute'] ?? 0);
-  const mobKills=Number(custom['minecraft:mob_kills'] ?? custom['stat.mobKills'] ?? 0);
-  const playerKills=Number(custom['minecraft:player_kills'] ?? custom['stat.playerKills'] ?? 0);
-  const totalKills=mobKills+playerKills;
-  const deaths=Number(custom['minecraft:deaths'] ?? custom['stat.deaths'] ?? 0);
-  const walkCm=Number(custom['minecraft:walk_one_cm'] ?? custom['stat.walkOneCm'] ?? 0);
-  const sprintCm=Number(custom['minecraft:sprint_one_cm'] ?? custom['stat.sprintOneCm'] ?? 0);
-  const crouchCm=Number(custom['minecraft:crouch_one_cm'] ?? custom['stat.crouchOneCm'] ?? 0);
-  const totalWalkCm=walkCm+sprintCm+crouchCm;
-  const totalWalkM=Math.round(totalWalkCm/100);
-  const dmgDealt=Number(custom['minecraft:damage_dealt'] ?? custom['stat.damageDealt'] ?? 0);
-  const jumps=Number(custom['minecraft:jump'] ?? custom['stat.jump'] ?? 0);
+  const custom=extractCustomStats(stats);
+  if(!custom){
+    el.innerHTML=[
+      `<div class="pd-mini-stat"><span class="pd-stat-label">${t('ply.colPlaytime')}</span><b class="pd-stat-num">—</b></div>`,
+      `<div class="pd-mini-stat"><span class="pd-stat-label">${t('ply.colMobs')}</span><b class="pd-stat-num">—</b></div>`,
+      `<div class="pd-mini-stat"><span class="pd-stat-label">${t('ply.colDeaths')} (K/D)</span><b class="pd-stat-num">—</b></div>`,
+      `<div class="pd-mini-stat"><span class="pd-stat-label">${t('pd.statDistance')}</span><b class="pd-stat-num">—</b></div>`,
+      `<div class="pd-mini-stat"><span class="pd-stat-label">${t('pd.statDamage')}</span><b class="pd-stat-num">—</b></div>`,
+      `<div class="pd-mini-stat"><span class="pd-stat-label">${t('pd.statJumps')}</span><b class="pd-stat-num">—</b></div>`,
+    ].join('');
+  } else {
+    const playtimeTicks=Number(custom['minecraft:play_time'] ?? custom['minecraft:play_one_minute'] ?? custom['minecraft:total_world_time'] ?? 0);
+    const mobKills=Number(custom['minecraft:mob_kills'] ?? 0);
+    const playerKills=Number(custom['minecraft:player_kills'] ?? 0);
+    const totalKills=mobKills+playerKills;
+    const deaths=Number(custom['minecraft:deaths'] ?? 0);
+    const walkCm=Number(custom['minecraft:walk_one_cm'] ?? 0);
+    const sprintCm=Number(custom['minecraft:sprint_one_cm'] ?? 0);
+    const crouchCm=Number(custom['minecraft:crouch_one_cm'] ?? 0);
+    const totalWalkCm=walkCm+sprintCm+crouchCm;
+    const totalWalkM=Math.round(totalWalkCm/100);
+    const dmgDealt=Number(custom['minecraft:damage_dealt'] ?? 0);
+    const jumps=Number(custom['minecraft:jump'] ?? 0);
 
-  const fmtPlay=typeof formatTicks==='function'?formatTicks(playtimeTicks):`${Math.round(playtimeTicks/20/60)}m`;
-  const fmtDist=typeof formatDistance==='function'?formatDistance(totalWalkCm):(totalWalkM>=1000?`${(totalWalkM/1000).toFixed(2)} km`:`${totalWalkM} m`);
-  const kd=deaths>0?(totalKills/deaths).toFixed(1):(totalKills>0?`${totalKills}.0`:'0.0');
+    const fmtPlay=typeof formatTicks==='function'?formatTicks(playtimeTicks):`${Math.round(playtimeTicks/20/60)}m`;
+    const fmtDist=typeof formatDistance==='function'?formatDistance(totalWalkCm):(totalWalkM>=1000?`${(totalWalkM/1000).toFixed(2)} km`:`${totalWalkM} m`);
+    const kd=deaths>0?(totalKills/deaths).toFixed(1):(totalKills>0?`${totalKills}.0`:'0.0');
 
-  el.innerHTML=[
-    `<div class="pd-mini-stat"><span class="pd-stat-label">${t('ply.colPlaytime')}</span><b class="pd-stat-num">${esc(fmtPlay)}</b></div>`,
-    `<div class="pd-mini-stat"><span class="pd-stat-label">${t('ply.colMobs')}</span><b class="pd-stat-num">${esc(mobKills.toLocaleString())}</b></div>`,
-    `<div class="pd-mini-stat"><span class="pd-stat-label">${t('ply.colDeaths')} (K/D)</span><b class="pd-stat-num">${esc(kd)} <small>(${deaths} d)</small></b></div>`,
-    `<div class="pd-mini-stat"><span class="pd-stat-label">${t('pd.statDistance')}</span><b class="pd-stat-num">${esc(fmtDist)}</b></div>`,
-    `<div class="pd-mini-stat"><span class="pd-stat-label">${t('pd.statDamage')}</span><b class="pd-stat-num">${esc(dmgDealt.toLocaleString())}</b></div>`,
-    `<div class="pd-mini-stat"><span class="pd-stat-label">${t('pd.statJumps')}</span><b class="pd-stat-num">${esc(jumps.toLocaleString())}</b></div>`,
-  ].join('');
+    el.innerHTML=[
+      `<div class="pd-mini-stat"><span class="pd-stat-label">${t('ply.colPlaytime')}</span><b class="pd-stat-num">${esc(fmtPlay)}</b></div>`,
+      `<div class="pd-mini-stat"><span class="pd-stat-label">${t('ply.colMobs')}</span><b class="pd-stat-num">${esc(mobKills.toLocaleString())}</b></div>`,
+      `<div class="pd-mini-stat"><span class="pd-stat-label">${t('ply.colDeaths')} (K/D)</span><b class="pd-stat-num">${esc(kd)} <small>(${deaths} d)</small></b></div>`,
+      `<div class="pd-mini-stat"><span class="pd-stat-label">${t('pd.statDistance')}</span><b class="pd-stat-num">${esc(fmtDist)}</b></div>`,
+      `<div class="pd-mini-stat"><span class="pd-stat-label">${t('pd.statDamage')}</span><b class="pd-stat-num">${esc(dmgDealt.toLocaleString())}</b></div>`,
+      `<div class="pd-mini-stat"><span class="pd-stat-label">${t('pd.statJumps')}</span><b class="pd-stat-num">${esc(jumps.toLocaleString())}</b></div>`,
+    ].join('');
+  }
   const viewAllBtn = $('#pdViewAllStatsBtn');
   if(viewAllBtn){
     viewAllBtn.onclick = () => {
@@ -413,9 +505,17 @@ function renderPdMiniStats(stats){
     };
   }
 }
+function itemMatchesQuery(x, q){
+  if(!x||x.empty) return false;
+  if(String(x.id||'').toLowerCase().includes(q)) return true;
+  if(x.customName && String(x.customName).toLowerCase().includes(q)) return true;
+  if(Array.isArray(x.contents)) return x.contents.some(sub=>itemMatchesQuery(sub, q));
+  return false;
+}
 function renderItemGrid(id,items){
   const n=$(id);if(!n)return;
   const cfg=GRID_CFG[id];if(!cfg)return;
+  const source=id==='#enderChestList'?'ender':'inv';
   const q=String(cfg.getQ()||'').trim().toLowerCase();
   const showEmpty=cfg.getShow();
   const sortBy=cfg.getSort();
@@ -439,12 +539,12 @@ function renderItemGrid(id,items){
     list=[];
     for(let s=cfg.base;s<cfg.base+totalSlots;s++){const it=bySlot.get(s);list.push(it||{slot:s,id:null,count:0,empty:true})}
   }else{list=[...raw]}
-  if(q) list=list.filter(x=>!x.empty && String(x.id).toLowerCase().includes(q));
+  if(q) list=list.filter(x=>itemMatchesQuery(x, q));
   if(sortBy==='name') list.sort((a,b)=>String(a.id||'').localeCompare(String(b.id||'')));
   else if(sortBy==='count') list.sort((a,b)=>(b.count||0)-(a.count||0));
   else list.sort((a,b)=>a.slot-b.slot);
   if(!list.length){n.innerHTML=`<div style="grid-column:1/-1" class="inv-empty"><b>${esc(t('pd.noMatch'))}</b><span>${esc(t('pd.noMatchSub'))}</span></div>`;return}
-  n.innerHTML=list.map((x,i)=>{
+  n.innerHTML=list.map((x)=>{
     if(x.empty) return `<div class="inv-cell empty" data-tip="Slot ${x.slot}"></div>`;
     const label=x.customName||itemLabel(x.id);
     const iconRef=x.itemModel||x.id;
@@ -453,7 +553,8 @@ function renderItemGrid(id,items){
     const tipSpec=itemTooltipSpec(x,label);
     const ench=x.enchantments?.length||x.storedEnchantments?.length?' enchanted':'';
     const dur=x.durability?`<span class="inv-dur" style="width:${Math.max(2,Math.round(x.durability.remaining/x.durability.max*100))}%;background:${durColor(x.durability)}"></span>`:'';
-    return `<div class="inv-cell${ench}" data-tip="${tip}" data-tip-spec="${esc(tipSpec)}" data-slot="${x.slot}" tabindex="0">${itemCellInner(iconUrl,label,iconRef)}${dur}<span class="inv-count">${x.count>1?x.count:''}</span></div>`;
+    const cBadge=(Array.isArray(x.contents)&&x.contents.length)?`<span class="inv-container-badge">${x.contents.length}</span>`:'';
+    return `<div class="inv-cell${ench}" data-tip="${tip}" data-tip-spec="${esc(tipSpec)}" data-source="${source}" data-slot="${x.slot}" tabindex="0">${itemCellInner(iconUrl,label,iconRef)}${cBadge}${dur}<span class="inv-count">${x.count>1?x.count:''}</span></div>`;
   }).join('');
   scanAndApplyIsoBlocks(n);
 }
@@ -684,7 +785,22 @@ function renderPlayers(){
 }
 async function togglePlayerOp(p,on){const bad=playerNameError(p.name);if(bad)return toast(bad);if(!p.uuid&&!state.running)return toast(t('toast.noUuid'));const r=await window.observer.playerOpToggle({uuid:p.uuid,name:p.name,op:on});if(!r.ok)return toast(r.error);state.files=r.files;refreshUI();toast(t(on?'toast.nowOp':'toast.noLongerOp',{n:p.name}))}
 async function togglePlayerWhitelist(p,add){const bad=playerNameError(p.name);if(bad)return toast(bad);if(!p.uuid&&!state.running)return toast(t('toast.noUuid'));const r=await window.observer.playerWhitelistToggle({uuid:p.uuid,name:p.name,add});if(!r.ok)return toast(r.error);state.files=r.files;refreshUI();toast(t(add?'toast.addedWl':'toast.removedWl',{n:p.name}))}
-async function togglePlayerBan(p,ban){const bad=playerNameError(p.name);if(bad)return toast(bad);if(!p.uuid&&!state.running)return toast(t('toast.noUuid'));const r=await window.observer.playerBanToggle({uuid:p.uuid,name:p.name,ban});if(!r.ok)return toast(r.error);state.files=r.files;refreshUI();toast(t(ban?'toast.banned':'toast.unbanned',{n:p.name}))}
+async function promptBanReason(name){
+  if(typeof promptDialog==='function'){
+    return promptDialog({
+      title:t('ply.ban'),
+      body:t('ply.confirmBan',{n:esc(name)}),
+      placeholder:t('ply.banReasonPh'),
+      ok:t('ply.ban'),
+      danger:true,
+      allowEmpty:true,
+      maxLength:190,
+    });
+  }
+  const ok=await confirmDialog({title:t('ply.ban'),body:t('ply.confirmBan',{n:esc(name)}),ok:t('ply.ban'),danger:true});
+  return ok?'':null;
+}
+async function togglePlayerBan(p,ban,reason){const bad=playerNameError(p.name);if(bad)return toast(bad);if(!p.uuid&&!state.running)return toast(t('toast.noUuid'));const payload={uuid:p.uuid,name:p.name,ban};if(ban&&reason)payload.reason=String(reason).trim();const r=await window.observer.playerBanToggle(payload);if(!r.ok)return toast(r.error);state.files=r.files;refreshUI();toast(t(ban?'toast.banned':'toast.unbanned',{n:p.name}))}
 function openPlayerInspectModal(){
   const m=$('#playerInspectModal'); if(m){ m.classList.remove('closing'); m.hidden=false; }
   const insp=$('#playerInspector');
@@ -1000,7 +1116,7 @@ function filterAndRenderStatsGrid() {
   const toolbar = $('#pdStatsToolbar');
   if (!g) return;
 
-  const custom = (currentPdStats && currentPdStats.stats && currentPdStats.stats['minecraft:custom']) || null;
+  const custom = extractCustomStats(currentPdStats);
   if (!custom || !Object.keys(custom).length) {
     if (toolbar) toolbar.hidden = true;
     g.innerHTML = `<div class="inv-empty"><b>${esc(t('pd.noStats'))}</b><span>${esc(t('pd.noStatsSub'))}</span></div>`;
@@ -1091,10 +1207,279 @@ function filterAndRenderStatsGrid() {
 
 function renderPdStats(stats) {
   currentPdStats = stats;
-  const custom = (stats && stats.stats && stats.stats['minecraft:custom']) || null;
+  const custom = extractCustomStats(stats);
   renderPdHeroKpis(custom);
   filterAndRenderStatsGrid();
 }
+
+// ---- Overview: Spawn Point & Last Death Location ----
+function renderPdLocations(d, hasDiskData) {
+  const sec = $('#pdLocationsSec');
+  const grid = $('#pdLocationsGrid');
+  if (!sec || !grid) return;
+  if (!hasDiskData && !d?.spawnPoint && !d?.lastDeathLocation) {
+    sec.hidden = true;
+    return;
+  }
+  sec.hidden = false;
+  const mapSvg = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>`;
+  const copySvg = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+  const buildCard = (kind, label, loc, emptyText) => {
+    if (!loc) {
+      return `<div class="pd-loc-item"><div class="pd-loc-body"><span class="pd-loc-label">${esc(label)}</span><span class="pd-loc-coords is-empty">${esc(emptyText)}</span></div></div>`;
+    }
+    const coords = `${Math.round(loc.x)} ${Math.round(loc.y)} ${Math.round(loc.z)}`;
+    const dim = loc.dimension || 'minecraft:overworld';
+    return `<div class="pd-loc-item" data-loc-kind="${kind}">` +
+      `<div class="pd-loc-body">` +
+        `<span class="pd-loc-label">${esc(label)}</span>` +
+        `<b class="pd-loc-coords">X ${Math.round(loc.x)}  Y ${Math.round(loc.y)}  Z ${Math.round(loc.z)}</b>` +
+        `<span class="pd-loc-dim">${esc(dim)}</span>` +
+      `</div>` +
+      `<div class="pd-loc-actions">` +
+        `<button type="button" class="btn icon-btn xs pd-map-jump-btn" data-loc-copy="${esc(coords)}" title="${esc(t('pd.copyCoords'))}" aria-label="${esc(t('pd.copyCoords'))}">${copySvg}</button>` +
+        `<button type="button" class="btn icon-btn xs pd-map-jump-btn" data-loc-map-x="${Math.round(loc.x)}" data-loc-map-z="${Math.round(loc.z)}" data-loc-map-dim="${esc(dim)}" title="View on map" aria-label="View on map">${mapSvg}</button>` +
+      `</div>` +
+    `</div>`;
+  };
+  grid.innerHTML =
+    buildCard('spawn', t('pd.spawnPoint'), d?.spawnPoint || null, t('pd.notSet')) +
+    buildCard('death', t('pd.lastDeath'), d?.lastDeathLocation || null, t('pd.noneRecorded'));
+}
+$('#pdLocationsGrid')?.addEventListener('click', async e => {
+  const copyBtn = e.target.closest('[data-loc-copy]');
+  if (copyBtn) {
+    const val = copyBtn.dataset.locCopy || '';
+    try { await navigator.clipboard.writeText(val); toast(t('pd.coordsCopied'), 'success'); } catch { toast(val); }
+    return;
+  }
+  const mapBtn = e.target.closest('[data-loc-map-x]');
+  if (mapBtn) {
+    jumpToPlayerMap(Number(mapBtn.dataset.locMapX), Number(mapBtn.dataset.locMapZ), mapBtn.dataset.locMapDim || 'minecraft:overworld');
+  }
+});
+
+// ---- Stats Tab: Advancements View ----
+let currentPdAdv = { total: 0, done: 0, entries: [] };
+let pdAdvCat = 'all';
+let pdAdvStatus = 'all';
+let pdAdvSearchQuery = '';
+
+function friendlyAdvancementName(id) {
+  const raw = String(id || '');
+  const slug = raw.includes('/') ? raw.slice(raw.lastIndexOf('/') + 1) : (raw.includes(':') ? raw.slice(raw.indexOf(':') + 1) : raw);
+  return slug.replace(/[_.-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) || raw;
+}
+function filterAndRenderAdvancements() {
+  const listEl = $('#pdAdvList');
+  const progRow = $('#pdAdvProgressRow');
+  const toolbar = $('#pdAdvToolbar');
+  if (!listEl) return;
+  const entries = Array.isArray(currentPdAdv?.entries) ? currentPdAdv.entries : [];
+  const total = entries.length;
+  const doneCount = entries.filter(e => e.done).length;
+  const pct = total ? Math.round((doneCount / total) * 100) : 0;
+  const tabCount = $('#pdAdvTabCount');
+  if (tabCount) tabCount.textContent = `${doneCount} / ${total}`;
+  const sumEl = $('#pdAdvSummary');
+  if (sumEl) sumEl.textContent = t('pd.advProgress', { done: doneCount, total, pct });
+  const barEl = $('#pdAdvBar');
+  if (barEl && barEl.style) barEl.style.width = `${pct}%`;
+
+  if (!total) {
+    if (progRow) progRow.hidden = true;
+    if (toolbar) toolbar.hidden = true;
+    listEl.innerHTML = `<div class="inv-empty"><b>${esc(t('pd.noAdvancements'))}</b><span>${esc(t('pd.noAdvancementsSub'))}</span></div>`;
+    return;
+  }
+  if (progRow) progRow.hidden = false;
+  if (toolbar) toolbar.hidden = false;
+
+  const counts = { all: total, story: 0, nether: 0, end: 0, adventure: 0, husbandry: 0, modded: 0 };
+  for (const e of entries) { if (counts[e.category] !== undefined) counts[e.category]++; }
+  const setCnt = (id, v) => { const el = $(id); if (el) el.textContent = String(v); };
+  setCnt('#pdAdvCountAll', counts.all);
+  setCnt('#pdAdvCountStory', counts.story);
+  setCnt('#pdAdvCountNether', counts.nether);
+  setCnt('#pdAdvCountEnd', counts.end);
+  setCnt('#pdAdvCountAdventure', counts.adventure);
+  setCnt('#pdAdvCountHusbandry', counts.husbandry);
+  setCnt('#pdAdvCountModded', counts.modded);
+
+  let filtered = entries;
+  if (pdAdvCat !== 'all') filtered = filtered.filter(e => e.category === pdAdvCat);
+  if (pdAdvStatus === 'done') filtered = filtered.filter(e => e.done);
+  else if (pdAdvStatus === 'progress') filtered = filtered.filter(e => !e.done);
+  if (pdAdvSearchQuery) {
+    filtered = filtered.filter(e => {
+      const title = friendlyAdvancementName(e.id).toLowerCase();
+      return title.includes(pdAdvSearchQuery) || String(e.id).toLowerCase().includes(pdAdvSearchQuery);
+    });
+  }
+  if (!filtered.length) {
+    listEl.innerHTML = `<div class="inv-empty"><b>${esc(t('pd.noAdvMatch'))}</b></div>`;
+    return;
+  }
+  listEl.innerHTML = filtered.map(e => {
+    const title = friendlyAdvancementName(e.id);
+    const dateStr = e.completedAt ? String(e.completedAt).slice(0, 10) : '';
+    const statusCls = e.done ? ' is-done' : '';
+    const statusTxt = e.done ? t('pd.advDone') : t('pd.advInProgress');
+    return `<div class="pd-adv-row">` +
+      `<div class="pd-adv-main">` +
+        `<span class="pd-adv-title">${esc(title)}</span>` +
+        `<span class="pd-adv-id">${esc(e.id)}</span>` +
+      `</div>` +
+      `<div class="pd-adv-meta">` +
+        `<span class="pd-adv-cat">${esc(e.category)}</span>` +
+        `${dateStr ? `<span class="pd-adv-date">${esc(dateStr)}</span>` : ''}` +
+        `<span class="pd-adv-status${statusCls}">${esc(statusTxt)}</span>` +
+      `</div>` +
+    `</div>`;
+  }).join('');
+}
+function renderPdAdvancements(adv) {
+  currentPdAdv = (adv && Array.isArray(adv.entries)) ? adv : { total: 0, done: 0, entries: [] };
+  filterAndRenderAdvancements();
+}
+function setStatsSubView(view) {
+  const isAdv = view === 'advancements';
+  $('#statsSwitchStats')?.classList.toggle('active', !isAdv);
+  $('#statsSwitchStats')?.setAttribute?.('aria-selected', String(!isAdv));
+  $('#statsSwitchAdv')?.classList.toggle('active', isAdv);
+  $('#statsSwitchAdv')?.setAttribute?.('aria-selected', String(isAdv));
+  const sv = $('#pdStatsView'); if (sv) sv.hidden = isAdv;
+  const av = $('#pdAdvView'); if (av) av.hidden = !isAdv;
+}
+$('#statsSwitchStats')?.addEventListener('click', () => setStatsSubView('stats'));
+$('#statsSwitchAdv')?.addEventListener('click', () => setStatsSubView('advancements'));
+$('#pdAdvChips')?.addEventListener('click', e => {
+  const chip = e.target.closest('[data-adv-cat]');
+  if (!chip) return;
+  pdAdvCat = chip.dataset.advCat || 'all';
+  $$('#pdAdvChips .pd-stat-chip').forEach(c => { const on = c === chip; c.classList.toggle('is-active', on); c.setAttribute('aria-pressed', String(on)); });
+  filterAndRenderAdvancements();
+});
+$('#pdAdvStatus')?.addEventListener('change', e => { pdAdvStatus = e.target.value || 'all'; filterAndRenderAdvancements(); });
+$('#pdAdvSearch')?.addEventListener('input', e => { pdAdvSearchQuery = (e.target.value || '').trim().toLowerCase(); filterAndRenderAdvancements(); });
+
+// ---- Live Actions: Vanilla Give Item Autocomplete & Multi-Target Teleport ----
+const VANILLA_GIVE_ITEMS = [
+  'minecraft:diamond', 'minecraft:emerald', 'minecraft:gold_ingot', 'minecraft:iron_ingot', 'minecraft:copper_ingot', 'minecraft:netherite_ingot', 'minecraft:netherite_scrap', 'minecraft:coal', 'minecraft:redstone', 'minecraft:lapis_lazuli', 'minecraft:quartz', 'minecraft:amethyst_shard',
+  'minecraft:diamond_sword', 'minecraft:diamond_pickaxe', 'minecraft:diamond_axe', 'minecraft:diamond_shovel', 'minecraft:diamond_hoe',
+  'minecraft:netherite_sword', 'minecraft:netherite_pickaxe', 'minecraft:netherite_axe', 'minecraft:netherite_shovel', 'minecraft:netherite_hoe',
+  'minecraft:diamond_helmet', 'minecraft:diamond_chestplate', 'minecraft:diamond_leggings', 'minecraft:diamond_boots',
+  'minecraft:netherite_helmet', 'minecraft:netherite_chestplate', 'minecraft:netherite_leggings', 'minecraft:netherite_boots',
+  'minecraft:bow', 'minecraft:crossbow', 'minecraft:arrow', 'minecraft:spectral_arrow', 'minecraft:trident', 'minecraft:mace', 'minecraft:shield',
+  'minecraft:elytra', 'minecraft:firework_rocket', 'minecraft:totem_of_undying', 'minecraft:ender_pearl', 'minecraft:ender_eye',
+  'minecraft:golden_apple', 'minecraft:enchanted_golden_apple', 'minecraft:golden_carrot', 'minecraft:cooked_beef', 'minecraft:bread', 'minecraft:chorus_fruit',
+  'minecraft:shulker_box', 'minecraft:ender_chest', 'minecraft:chest', 'minecraft:barrel', 'minecraft:bundle', 'minecraft:crafting_table', 'minecraft:furnace', 'minecraft:anvil', 'minecraft:enchanting_table', 'minecraft:beacon', 'minecraft:conduit',
+  'minecraft:oak_log', 'minecraft:spruce_log', 'minecraft:cobblestone', 'minecraft:stone', 'minecraft:obsidian', 'minecraft:crying_obsidian', 'minecraft:glowstone', 'minecraft:sea_lantern', 'minecraft:torch', 'minecraft:lantern', 'minecraft:tnt', 'minecraft:flint_and_steel',
+  'minecraft:water_bucket', 'minecraft:lava_bucket', 'minecraft:milk_bucket', 'minecraft:bucket', 'minecraft:compass', 'minecraft:recovery_compass', 'minecraft:clock', 'minecraft:spyglass', 'minecraft:lead', 'minecraft:name_tag', 'minecraft:saddle', 'minecraft:fishing_rod', 'minecraft:shears',
+  'minecraft:experience_bottle', 'minecraft:enchanted_book', 'minecraft:book', 'minecraft:nether_star', 'minecraft:dragon_egg', 'minecraft:heart_of_the_sea', 'minecraft:heavy_core', 'minecraft:wind_charge', 'minecraft:sponge', 'minecraft:scaffolding', 'minecraft:command_block'
+];
+const VANILLA_DIMENSIONS = ['minecraft:overworld', 'minecraft:the_nether', 'minecraft:the_end'];
+function attachArchitecturalAutocomplete(input, candidates) {
+  if (!input || typeof document === 'undefined' || typeof document.createElement !== 'function' || !document.body) return;
+  let panel = null;
+  let activeIdx = -1;
+  let currentList = [];
+
+  const close = () => {
+    if (panel) { panel.remove(); panel = null; }
+    activeIdx = -1;
+    currentList = [];
+  };
+  const selectVal = val => {
+    input.value = val;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    close();
+  };
+  const render = () => {
+    const q = String(input.value || '').trim().toLowerCase();
+    currentList = candidates.filter(c => !q || c.toLowerCase().includes(q)).slice(0, 14);
+    if (!currentList.length || (currentList.length === 1 && currentList[0] === q)) { close(); return; }
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.className = 'ol-ac-panel';
+      panel.setAttribute('role', 'listbox');
+      document.body.appendChild(panel);
+    }
+    const r = input.getBoundingClientRect();
+    panel.style.left = `${Math.max(8, r.left)}px`;
+    panel.style.width = `${Math.max(180, r.width)}px`;
+    const spaceBelow = window.innerHeight - r.bottom - 12;
+    panel.style.top = spaceBelow >= 140 ? `${r.bottom + 4}px` : `${Math.max(8, r.top - Math.min(220, currentList.length * 30 + 10) - 4)}px`;
+    panel.innerHTML = currentList.map((v, i) =>
+      `<button type="button" class="ol-ac-opt${i === activeIdx ? ' is-active' : ''}" role="option" data-ac-v="${esc(v)}">${esc(v)}</button>`
+    ).join('');
+    panel.querySelectorAll('.ol-ac-opt').forEach(btn => {
+      btn.addEventListener('mousedown', e => { e.preventDefault(); selectVal(btn.dataset.acV); });
+    });
+  };
+  input.addEventListener('focus', render);
+  input.addEventListener('input', () => { activeIdx = -1; render(); });
+  input.addEventListener('blur', () => setTimeout(close, 120));
+  input.addEventListener('keydown', e => {
+    if (!panel || !currentList.length) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); activeIdx = (activeIdx + 1) % currentList.length; render(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); activeIdx = activeIdx <= 0 ? currentList.length - 1 : activeIdx - 1; render(); }
+    else if (e.key === 'Enter' && activeIdx >= 0) { e.preventDefault(); selectVal(currentList[activeIdx]); }
+    else if (e.key === 'Escape') { e.preventDefault(); close(); }
+  });
+}
+try {
+  attachArchitecturalAutocomplete($('#liveGiveId'), VANILLA_GIVE_ITEMS);
+  attachArchitecturalAutocomplete($('#pdDimension'), VANILLA_DIMENSIONS);
+} catch {}
+
+function syncLiveTpControls() {
+  const modeSel = $('#liveTpMode');
+  const mode = modeSel ? (modeSel.value || 'coords') : 'coords';
+  const coordsInput = $('#liveTp');
+  const playerWrap = $('#liveTpPlayerWrap');
+  const playerSel = $('#liveTpPlayer');
+  const infoEl = $('#liveTpTargetInfo');
+  if (coordsInput) coordsInput.hidden = mode !== 'coords';
+  if (playerWrap) playerWrap.hidden = mode !== 'player';
+  if (infoEl) infoEl.hidden = mode !== 'spawn' && mode !== 'death';
+
+  if (mode === 'player' && playerSel) {
+    const others = buildPlayerRows().filter(p => p.online && String(p.name || '').toLowerCase() !== String(selectedPlayer?.name || '').toLowerCase());
+    if (others.length) {
+      playerSel.innerHTML = others.map(p => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('');
+    } else {
+      playerSel.innerHTML = `<option value="" disabled>${esc(t('pd.tpNoOtherPlayers'))}</option>`;
+    }
+  } else if (mode === 'spawn' && infoEl) {
+    const sp = lastInspectData?.spawnPoint;
+    if (sp) {
+      const dimNote = sp.dimension && sp.dimension !== lastInspectData?.dimension ? ` · ${t('pd.tpCrossDimNote', { dim: sp.dimension })}` : '';
+      infoEl.textContent = `X ${sp.x}  Y ${sp.y}  Z ${sp.z}${dimNote}`;
+    } else {
+      infoEl.textContent = t('pd.tpNoSpawn');
+    }
+  } else if (mode === 'death' && infoEl) {
+    const ld = lastInspectData?.lastDeathLocation;
+    if (ld) {
+      const dimNote = ld.dimension && ld.dimension !== lastInspectData?.dimension ? ` · ${t('pd.tpCrossDimNote', { dim: ld.dimension })}` : '';
+      infoEl.textContent = `X ${ld.x}  Y ${ld.y}  Z ${ld.z}${dimNote}`;
+    } else {
+      infoEl.textContent = t('pd.tpNoDeath');
+    }
+  }
+}
+$('#liveTpMode')?.addEventListener('change', syncLiveTpControls);
+
+function buildTeleportCmd(name, targetLoc, currentDim) {
+  const x = Math.round(targetLoc.x), y = Math.round(targetLoc.y), z = Math.round(targetLoc.z);
+  const dim = targetLoc.dimension;
+  if (dim && /^[a-z0-9_.-]+:[a-z0-9_./-]+$/i.test(dim) && dim !== currentDim) {
+    return `execute in ${dim} run tp ${name} ${x} ${y} ${z}`;
+  }
+  return `tp ${name} ${x} ${y} ${z}`;
+}
+
 async function pdLiveAction(action){
   const name=selectedPlayer?.name;if(!name)return;
   if(!state.running)return toast(t('pd.needServer'),'error');
@@ -1104,25 +1489,112 @@ async function pdLiveAction(action){
   else if(action==='give'){const id=String($('#liveGiveId').value||'').trim();if(!/^[a-z0-9_:.]+$/i.test(id))return toast(t('pd.badItem'),'error');const c=Math.max(1,Math.min(6400,Math.floor(Number($('#liveGiveCount').value)||1)));send(`give ${name} ${id} ${c}`)}
   else if(action==='heal'){send(`effect give ${name} minecraft:instant_health 1 10 true`)}
   else if(action==='feed'){send(`effect give ${name} minecraft:saturation 1 10 true`)}
+  else if(action==='effect-give'){
+    const eff=String($('#liveEffectId')?.value||'').trim();
+    if(!/^[a-z0-9_.:-]+$/i.test(eff))return toast(t('pd.badItem'),'error');
+    const dur=Math.max(1,Math.min(1000000,Math.floor(Number($('#liveEffectDur')?.value)||60)));
+    const lvl=Math.max(1,Math.min(255,Math.floor(Number($('#liveEffectAmp')?.value)||1)));
+    send(`effect give ${name} ${eff} ${dur} ${lvl-1}`);
+  }
+  else if(action==='effect-clear'){send(`effect clear ${name}`)}
   else if(action==='clear'){if(await confirmDialog({title:t('pd.clearInvBtn'),body:t('pd.confirmClear',{n:name}),ok:t('pd.clearInvBtn'),danger:true}))send(`clear ${name}`)}
   else if(action==='kick'){if(await confirmDialog({title:t('ply.kick'),body:t('ply.confirmKick',{n:name}),ok:t('ply.kick'),danger:true}))send(`kick ${name}`)}
-  else if(action==='tp'){const parts=String($('#liveTp').value||'').trim().split(/\s+/).map(Number);if(parts.length<3||parts.some(n=>!Number.isFinite(n)))return toast(t('pd.badCoords'),'error');send(`tp ${name} ${parts[0]} ${parts[1]} ${parts[2]}`)}
+  else if(action==='tp'){
+    const mode=$('#liveTpMode')?.value||'coords';
+    if(mode==='player'){
+      const target=String($('#liveTpPlayer')?.value||'').trim();
+      const bad=target?playerNameError(target):t('pd.tpNoOtherPlayers');
+      if(bad)return toast(bad,'error');
+      send(`tp ${name} ${target}`);
+    }else if(mode==='spawn'){
+      const sp=lastInspectData?.spawnPoint;
+      if(!sp)return toast(t('pd.tpNoSpawn'),'error');
+      send(buildTeleportCmd(name, sp, lastInspectData?.dimension));
+    }else if(mode==='death'){
+      const ld=lastInspectData?.lastDeathLocation;
+      if(!ld)return toast(t('pd.tpNoDeath'),'error');
+      send(buildTeleportCmd(name, ld, lastInspectData?.dimension));
+    }else{
+      const parts=String($('#liveTp').value||'').trim().split(/\s+/).map(Number);
+      if(parts.length<3||parts.some(n=>!Number.isFinite(n)))return toast(t('pd.badCoords'),'error');
+      send(`tp ${name} ${parts[0]} ${parts[1]} ${parts[2]}`);
+    }
+  }
 }
+
+// ---- Saved Data: .dat Backups History & 1-Click Restore ----
+function fmtBytesSimple(bytes) {
+  const b = Number(bytes) || 0;
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
+  return `${(b / (1024 * 1024)).toFixed(2)} MB`;
+}
+async function renderPlayerBackups(uuid, name) {
+  const listEl = $('#pdBackupsList');
+  const cntEl = $('#pdBackupsCount');
+  if (!listEl) return;
+  if (!window.observer || typeof window.observer.playerBackups !== 'function') {
+    listEl.innerHTML = `<div class="pd-backups-empty">${esc(t('pd.backupsEmpty'))}</div>`;
+    if (cntEl) cntEl.textContent = '0';
+    return;
+  }
+  let res;
+  try { res = await window.observer.playerBackups({ uuid: uuid || null, name }); } catch { res = { ok: false, backups: [] }; }
+  const rows = (res && res.ok && Array.isArray(res.backups)) ? res.backups : [];
+  if (cntEl) cntEl.textContent = String(rows.length);
+  if (!rows.length) {
+    listEl.innerHTML = `<div class="pd-backups-empty">${esc(t('pd.backupsEmpty'))}</div>`;
+    return;
+  }
+  listEl.innerHTML = rows.map(b => {
+    let timeStr = b.createdAt || b.name;
+    try { const dt = new Date(b.createdAt || b.mtime); if (!isNaN(dt.getTime())) timeStr = dt.toLocaleString(); } catch {}
+    return `<div class="pd-backup-row">` +
+      `<div class="pd-backup-info">` +
+        `<span class="pd-backup-time">${esc(timeStr)}</span>` +
+        `<span class="pd-backup-meta">${esc(b.name)} · ${esc(fmtBytesSimple(b.size))}</span>` +
+      `</div>` +
+      `<button type="button" class="btn secondary sm" data-pd-restore="${esc(b.name)}"${state.running ? ' disabled' : ''}>${esc(t('pd.restoreBtn'))}</button>` +
+    `</div>`;
+  }).join('');
+}
+$('#pdBackupsList')?.addEventListener('click', async e => {
+  const btn = e.target.closest('[data-pd-restore]');
+  if (!btn || btn.disabled || !selectedPlayer) return;
+  if (state.running) return toast(t('ply.stopBeforeEdit'), 'error');
+  const backupName = btn.dataset.pdRestore;
+  const ok = await confirmDialog({
+    title: t('pd.confirmRestoreTitle'),
+    body: t('pd.confirmRestoreBody', { name: esc(backupName), player: esc(selectedPlayer.name) }),
+    ok: t('pd.restoreBtn'),
+    danger: true,
+  });
+  if (!ok) return;
+  await withBusy(btn, async () => {
+    const r = await window.observer.playerRestoreBackup({ uuid: selectedPlayer.uuid, name: selectedPlayer.name, backupName });
+    if (!r || !r.ok) return toast(r?.error || 'Restore failed.', 'error');
+    toast(t('pd.restoredToast', { name: backupName }), 'success');
+    await openPlayerInspector(selectedPlayer.uuid, selectedPlayer.name, { preserveTab: true });
+    refreshUI();
+  });
+});
+
 $$('.inspect-tab').forEach(b=>b.onclick=()=>pdSetTab(b.dataset.pdTab));
 $('#pdPanelLive')?.addEventListener('click',e=>{const b=e.target.closest('[data-live-cmd]');if(b&&!b.disabled)pdLiveAction(b.dataset.liveCmd)});
 $('#pdPanelInventory')?.addEventListener('click',e=>{
   const cell=e.target.closest('.inv-cell');
   if(!cell||cell.classList.contains('empty')||cell.dataset.slot===undefined)return;
   const slotNum=Number(cell.dataset.slot);
-  const item=(lastInspectData?.inventory||[]).find(x=>x.slot===slotNum)||
-             (lastInspectData?.enderChest||[]).find(x=>x.slot===slotNum);
+  const src=cell.dataset.source||(cell.closest('#enderChestList')?'ender':'inv');
+  const pool=src==='ender'?(lastInspectData?.enderChest||[]):(lastInspectData?.inventory||[]);
+  const item=pool.find(x=>x.slot===slotNum);
   if(item)showInvItemDetail(item);
 });
 $('#pdStatsChips')?.addEventListener('click', e => {
   const chip = e.target.closest('.pd-stat-chip');
   if (!chip || !chip.dataset.cat) return;
   pdStatsCat = chip.dataset.cat;
-  $$('.pd-stat-chip').forEach(c => { const on = c === chip; c.classList.toggle('is-active', on); c.setAttribute('aria-pressed', String(on)); });
+  $$('#pdStatsChips .pd-stat-chip').forEach(c => { const on = c === chip; c.classList.toggle('is-active', on); c.setAttribute('aria-pressed', String(on)); });
   filterAndRenderStatsGrid();
 });
 $('#pdStatsSearch')?.addEventListener('input', e => {
@@ -1205,14 +1677,15 @@ async function renderPlayer3D(canvas,status,uuid,name,armor){
   }
   return null;
 }
-async function openPlayerInspector(uuid,name){
+async function openPlayerInspector(uuid,name,opts){
+  opts=opts||{};
   if (!name && uuid) {
     const p = (state.files?.knownPlayers || []).find(x => x.uuid === uuid);
     name = p?.name || (uuid.length >= 8 ? uuid.slice(0, 8) : uuid);
   }
   selectedPlayer={uuid:uuid||null,name};
   openPlayerInspectModal();
-  pdSetTab('overview');
+  if(!opts.preserveTab) pdSetTab('overview');
   $$('#playersList .player-row').forEach(r => {
     const isThis = r.dataset.player === name || (uuid && r.dataset.uuid === uuid);
     r.classList.toggle('is-selected', isThis);
@@ -1227,13 +1700,19 @@ async function openPlayerInspector(uuid,name){
   const offHint=$('#pdOfflineHint');
   if(saveBtn){saveBtn.disabled=state.running;if(state.running)saveBtn.setAttribute('data-tip',t('ply.stopBeforeEdit'));else saveBtn.removeAttribute('data-tip')}
   if(offHint)offHint.textContent=state.running?t('pd.stopToEdit'):'';
-  $('#playerDataForm').hidden=true;$('#playerDataEmpty').hidden=false;$('#playerDataError').textContent=t('ply.loadingData');
+  if(!opts.preserveTab){
+    $('#playerDataForm').hidden=true;$('#playerDataEmpty').hidden=false;$('#playerDataError').textContent=t('ply.loadingData');
+  }
 
   // Header quick action toolbar bindings
   const f = state.files || {};
   const pName = String(name || '').toLowerCase();
   const isOp = pName ? (f.ops || []).some(x => String(typeof x==='string'?x:x?.name||'').toLowerCase() === pName) : false;
   const isWl = pName ? (f.whitelist || []).some(x => String(typeof x==='string'?x:x?.name||'').toLowerCase() === pName) : false;
+  const refreshBtn = $('#inspectHeaderRefreshBtn');
+  if (refreshBtn) {
+    refreshBtn.onclick = () => withBusy(refreshBtn, () => openPlayerInspector(uuid, name, { preserveTab: true }));
+  }
   const opBtn = $('#inspectHeaderOpBtn');
   if (opBtn) {
     opBtn.textContent = isOp ? t('ply.removeOp') : t('ply.makeOp');
@@ -1245,12 +1724,6 @@ async function openPlayerInspector(uuid,name){
     wlBtn.textContent = isWl ? t('ply.unwhitelist') : t('ply.whitelist');
     wlBtn.classList.toggle('active', isWl);
     wlBtn.onclick = () => withBusy(wlBtn, () => togglePlayerWhitelist({ uuid, name }, !isWl));
-  }
-  const tpBtn = $('#inspectHeaderTpBtn');
-  if (tpBtn) {
-    tpBtn.disabled = !state.running || !isOnline;
-    tpBtn.setAttribute('data-tip', isOnline ? `/tp @s ${name}` : t('ply.kickHint'));
-    tpBtn.onclick = () => { if (state.running && isOnline) command(`tp @s ${name}`); };
   }
   const kickBtn = $('#inspectHeaderKickBtn');
   if (kickBtn) {
@@ -1272,8 +1745,12 @@ async function openPlayerInspector(uuid,name){
     banBtn.onclick = () => withBusy(banBtn, async () => {
       const bad = playerNameError(name);
       if (bad) return toast(bad);
-      if (!isBanned && !await confirmDialog({ title: t('ply.ban'), body: t('ply.confirmBan', { n: name }), ok: t('ply.ban'), danger: true })) return;
-      togglePlayerBan({ uuid, name }, !isBanned);
+      if (!isBanned) {
+        const reason = await promptBanReason(name);
+        if (reason === null) return;
+        return togglePlayerBan({ uuid, name }, true, reason);
+      }
+      return togglePlayerBan({ uuid, name }, false);
     });
   }
   const closeBtn = $('#playerInspectClose');
@@ -1309,28 +1786,40 @@ async function openPlayerInspector(uuid,name){
     xpTotal: 0,
     gameType: 0,
     pos: livePos,
+    spawnPoint: null,
+    lastDeathLocation: null,
     armor: [],
     offhand: null,
     inventory: [],
     enderChest: [],
     effects: [],
-    stats: {}
+    stats: {},
+    advancements: { total: 0, done: 0, entries: [] }
   };
   if (!hasDiskData) {
     if (saveBtn) { saveBtn.disabled = true; saveBtn.setAttribute('data-tip', t('ply.noDataHint')); }
     if (offHint && !state.running) offHint.textContent = t('ply.noDataHint');
   }
 
-  invSearchQuery='';ecSearchQuery='';invShowEmpty=true;ecShowEmpty=true;invSortBy='slot';ecSortBy='slot';
-  pdStatsCat='all';pdStatsSearchQuery='';
-  const invS=$('#invSearch');if(invS)invS.value='';const ecS=$('#ecSearch');if(ecS)ecS.value='';
-  const pdS=$('#pdStatsSearch');if(pdS)pdS.value='';
-  $$('.pd-stat-chip').forEach(c=>{const on=c.dataset.cat==='all';c.classList.toggle('is-active',on);c.setAttribute('aria-pressed',String(on));});
-  const invCb=$('#invShowEmpty');if(invCb)invCb.checked=true;const ecCb=$('#ecShowEmpty');if(ecCb)ecCb.checked=true;
-  const invSel=$('#invSort');if(invSel)invSel.value='slot';const ecSel=$('#ecSort');if(ecSel)ecSel.value='slot';
+  if (!opts.preserveTab) {
+    invSearchQuery='';ecSearchQuery='';invShowEmpty=true;ecShowEmpty=true;invSortBy='slot';ecSortBy='slot';
+    pdStatsCat='all';pdStatsSearchQuery='';
+    pdAdvCat='all';pdAdvStatus='all';pdAdvSearchQuery='';
+    const invS=$('#invSearch');if(invS)invS.value='';const ecS=$('#ecSearch');if(ecS)ecS.value='';
+    const pdS=$('#pdStatsSearch');if(pdS)pdS.value='';
+    const advS=$('#pdAdvSearch');if(advS)advS.value='';
+    const advSt=$('#pdAdvStatus');if(advSt)advSt.value='all';
+    $$('#pdStatsChips .pd-stat-chip').forEach(c=>{const on=c.dataset.cat==='all';c.classList.toggle('is-active',on);c.setAttribute('aria-pressed',String(on));});
+    $$('#pdAdvChips .pd-stat-chip').forEach(c=>{const on=c.dataset.advCat==='all';c.classList.toggle('is-active',on);c.setAttribute('aria-pressed',String(on));});
+    const invCb=$('#invShowEmpty');if(invCb)invCb.checked=true;const ecCb=$('#ecShowEmpty');if(ecCb)ecCb.checked=true;
+    const invSel=$('#invSort');if(invSel)invSel.value='slot';const ecSel=$('#ecSort');if(ecSel)ecSel.value='slot';
+    setStatsSubView('stats');
+  }
   $('#playerDataEmpty').hidden=true;$('#playerDataForm').hidden=false;
-  $('#invSwitchInv')?.classList.add('active');$('#invSwitchInv')?.setAttribute('aria-selected','true');$('#invSwitchEnder')?.classList.remove('active');$('#invSwitchEnder')?.setAttribute('aria-selected','false');
-  const _vm=$('#invViewMain');if(_vm)_vm.hidden=false;const _ve=$('#invViewEnder');if(_ve)_ve.hidden=true;
+  if (!opts.preserveTab) {
+    $('#invSwitchInv')?.classList.add('active');$('#invSwitchInv')?.setAttribute('aria-selected','true');$('#invSwitchEnder')?.classList.remove('active');$('#invSwitchEnder')?.setAttribute('aria-selected','false');
+    const _vm=$('#invViewMain');if(_vm)_vm.hidden=false;const _ve=$('#invViewEnder');if(_ve)_ve.hidden=true;
+  }
   // BUGFIX: the header avatar used an external mc-heads.net URL, which shows a broken image when
   // offline or when that request is slow. Reuse the 8x8 face we already cached for the roster, then
   // the full skin data URI, then the local placeholder, so the header never shows a broken image.
@@ -1349,6 +1838,13 @@ async function openPlayerInspector(uuid,name){
   }
   $('#inspectName').textContent=name;$('#inspectDim').textContent=d.dimension||t('ply.unknownDim');
   renderPdBadges(name);
+  const updEl=$('#inspectUpdatedAt');
+  if(updEl){
+    const now=new Date();
+    const hh=String(now.getHours()).padStart(2,'0'),mm=String(now.getMinutes()).padStart(2,'0'),ss=String(now.getSeconds()).padStart(2,'0');
+    updEl.textContent=t('pd.updatedAt',{t:`${hh}:${mm}:${ss}`});
+    updEl.hidden=false;
+  }
   const posEl=$('#inspectPos');
   const mapJump=$('#inspectMapJumpBtn');
   const p=d.pos||[];
@@ -1360,6 +1856,7 @@ async function openPlayerInspector(uuid,name){
     if(mapJump)mapJump.hidden=true;
   }
   renderPdReadout(d,isOnline);
+  renderPdLocations(d,hasDiskData);
   renderPdMiniStats(d.stats);
   resetInvItemDetail();
   const uuidEl=$('#inspectUuid');
@@ -1368,7 +1865,7 @@ async function openPlayerInspector(uuid,name){
       uuidEl.hidden=false;
       uuidEl.textContent=t('ply.uuidLabel',{v:uuid});
       uuidEl.setAttribute('data-tip', `${uuid} — ${t('ply.copyUuidHint')}`);
-      uuidEl.onclick=async()=>{ try{ await navigator.clipboard.writeText(uuid); uuidEl.classList.add('copied'); const prev=uuidEl.textContent; uuidEl.textContent=t('toast.uuidCopied'); toast(t('toast.uuidCopied'),'success'); setTimeout(()=>{ uuidEl.textContent=t('ply.uuidLabel',{v:uuid}); uuidEl.classList.remove('copied'); }, 1200); }catch{ toast(uuid)} };
+      uuidEl.onclick=async()=>{ try{ await navigator.clipboard.writeText(uuid); uuidEl.classList.add('copied'); uuidEl.textContent=t('toast.uuidCopied'); toast(t('toast.uuidCopied'),'success'); setTimeout(()=>{ uuidEl.textContent=t('ply.uuidLabel',{v:uuid}); uuidEl.classList.remove('copied'); }, 1200); }catch{ toast(uuid)} };
     } else {
       uuidEl.hidden=false;
       uuidEl.textContent=t('ply.uuidUnknown');
@@ -1377,14 +1874,22 @@ async function openPlayerInspector(uuid,name){
     }
   }
   $('#pdHealth').value=d.health!=null&&Number.isFinite(Number(d.health))?fmtNum(d.health,''):(d.health??'');$('#pdFood').value=d.food??'';$('#pdSaturation').value=d.saturation!=null&&Number.isFinite(Number(d.saturation))?fmtNum(d.saturation,''):(d.saturation??'');$('#pdXpLevel').value=d.xpLevel??0;$('#pdXpTotal').value=d.xpTotal??0;$('#pdGameType').value=d.gameType??0;$('#pdClearInventory').checked=false;
+  const pxEl=$('#pdPosX'),pyEl=$('#pdPosY'),pzEl=$('#pdPosZ'),dimEl=$('#pdDimension');
+  if(pxEl)pxEl.value=p.length>=3&&Number.isFinite(Number(p[0]))?fmtNum(p[0],''):'';
+  if(pyEl)pyEl.value=p.length>=3&&Number.isFinite(Number(p[1]))?fmtNum(p[1],''):'';
+  if(pzEl)pzEl.value=p.length>=3&&Number.isFinite(Number(p[2]))?fmtNum(p[2],''):'';
+  if(dimEl)dimEl.value=d.dimension||'minecraft:overworld';
   iconEpoch++;
   const selSlot=d.selectedItemSlot??0;
   const mainhand=(d.inventory||[]).find(x=>x.slot===selSlot)||null;
-  lastInspectData={armor:d.armor,offhand:d.offhand,inventory:d.inventory,enderChest:d.enderChest,mainhand};
+  lastInspectData={armor:d.armor,offhand:d.offhand,inventory:d.inventory,enderChest:d.enderChest,mainhand,spawnPoint:d.spawnPoint||null,lastDeathLocation:d.lastDeathLocation||null,dimension:d.dimension||'minecraft:overworld',pos:p,advancements:d.advancements||{total:0,done:0,entries:[]}};
   renderEquipment(d.armor,d.offhand,mainhand);
   renderItemGrid('#hotbarList',d.inventory);renderItemGrid('#inventoryList',d.inventory);renderItemGrid('#enderChestList',d.enderChest);
   renderPdEffects(d.effects);
   renderPdStats(d.stats);
+  renderPdAdvancements(d.advancements);
+  syncLiveTpControls();
+  renderPlayerBackups(uuid,name);
 
   // v6.0.0 Track B: Render 3D Player non-blockingly so slow skin fetches never stall data inspection
   renderPlayer3D($('#pd3dCanvas'),$('#pd3dStatus'),uuid,name,d.armor).then(uri => {
@@ -1452,7 +1957,14 @@ $('#playersList').addEventListener('click',async e=>{
     // cannot fire op/whitelist/ban/kick twice against the server files or the console.
     if(action==='op')return withBusy(btn,()=>togglePlayerOp(p,btn.dataset.value==='on'));
     if(action==='whitelist')return withBusy(btn,()=>togglePlayerWhitelist(p,btn.dataset.value==='on'));
-    if(action==='ban')return withBusy(btn,async()=>{if(btn.dataset.value==='on'&&!await confirmDialog({title:t('ply.ban'),body:t('ply.confirmBan',{n:name}),ok:t('ply.ban'),danger:true}))return;return togglePlayerBan(p,btn.dataset.value==='on')});
+    if(action==='ban')return withBusy(btn,async()=>{
+      if(btn.dataset.value==='on'){
+        const reason=await promptBanReason(name);
+        if(reason===null)return;
+        return togglePlayerBan(p,true,reason);
+      }
+      return togglePlayerBan(p,false);
+    });
     if(action==='kick')return withBusy(btn,async()=>{const bad=playerNameError(name);if(bad)return toast(bad);if(await confirmDialog({title:t('ply.kick'),body:t('ply.confirmKick',{n:name}),ok:t('ply.kick'),danger:true}))command(`kick ${name}`)});
     if(action==='inspect')return openPlayerInspector(uuid,name);
   }
@@ -1552,4 +2064,4 @@ window.observer.onIconsUpdate(()=>{
   }, 120);
 });
 
-try{ window.deselectPlayer=deselectPlayer; window.closePlayerInspectModal=closePlayerInspectModal; window.openPlayerInspector=openPlayerInspector; window.buildPlayerRows=buildPlayerRows; window.resetPlayersSig=()=>{ lastPlayersSig=''; }; window.resetUserSelectedFilter=()=>{ userSelectedFilter=false; }; }catch{}
+try{ window.deselectPlayer=deselectPlayer; window.closePlayerInspectModal=closePlayerInspectModal; window.openPlayerInspector=openPlayerInspector; window.buildPlayerRows=buildPlayerRows; window.promptBanReason=promptBanReason; window.resetPlayersSig=()=>{ lastPlayersSig=''; }; window.resetUserSelectedFilter=()=>{ userSelectedFilter=false; }; }catch{}

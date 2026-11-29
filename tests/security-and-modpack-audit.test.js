@@ -109,7 +109,7 @@ function ok(name, cond) {
 
   // 5. Redirect SSRF guard in http.js + Modpack & UI wiring checks
   const httpSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'http.js'), 'utf8');
-  ok('http.js tracks enforcePublicRedirect across redirect hops', httpSrc.includes('enforcePublicRedirect') && httpSrc.includes('Refused: download redirected to a non-public or unsafe host.'));
+  ok('http.js enforces fail-closed redirect validation across hops', httpSrc.includes('validateHop') && httpSrc.includes("redirect: 'manual'") && httpSrc.includes('Refused: download redirected to a non-public or unsafe host.'));
 
   const marketUiSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'js', '05-marketplace.js'), 'utf8');
   ok('05-marketplace.js preserves modpack kind in openInstallModal', marketUiSrc.includes("if(item.kind==='modpack')"));

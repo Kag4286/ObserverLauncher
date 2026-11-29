@@ -56,11 +56,13 @@ function renderPerfDiagnostics(){
   const jar=String(state.files?.jar||'');
   const proxy=/velocity|bungee|waterfall/i.test(jar);
   const paperLike=/paper|purpur|leaf|folia/i.test(jar)||!!state.files?.hasSpigotConfig;
-  const isNat = (state.files?.engineType === 'native') || !!state.files?.nativeBinary || (state.files?.target && state.files?.target.software === 'horizon');
+  const isPumpkin = (state.files?.target && state.files.target.software === 'pumpkin') || /pumpkin/i.test(state.files?.nativeBinary || '') || !!state.files?.hasPumpkinConfig;
+  const isNat = (state.files?.engineType === 'native') || !!state.files?.nativeBinary || (state.files?.target && (state.files.target.software === 'horizon' || state.files.target.software === 'pumpkin')) || isPumpkin;
   if(isNat){
-    n.innerHTML = `<div class="diag-head"><span class="diag-icon ok">✓</span><div><b>${t('perf.diagNativeTitle')}</b><p>${t('perf.diagNativeBody')}</p></div><span class="diag-badge ok">Native</span></div>
+    n.innerHTML = `<div class="diag-head"><span class="diag-icon ok">✓</span><div><b>${t('perf.diagNativeTitle')}</b><p>${t('perf.diagNativeBody')}</p></div><span class="diag-badge ok">${isPumpkin?'Pumpkin':'Native'}</span></div>
     <div class="diag-actions">
       <button class="btn secondary sm" data-command="list">${t('perf.diagListBtn')}</button>
+      ${isPumpkin?`<button class="btn secondary sm" data-command="tps">tps</button>`:''}
     </div>`;
     n.querySelectorAll('[data-command]').forEach(b=>b.onclick=()=>command(b.dataset.command));
     return;
@@ -182,6 +184,7 @@ $('#javaAutoInstall').hidden=isNatSetting||!!(j.ok&&sPathSet&&!mismatch&&!tooNew
   const er=$('#edRunning');if(er&&!$('#fileEditor').hidden)er.hidden=!state.running;
   // console live dot
   const cd=$('#consoleLiveDot'), cl=$('#consoleLiveLabel'); if(cd&&cl){ cd.className='live-dot'+(state.status==='running'?' on':state.status==='starting'||state.status==='stopping'?' busy':''); cl.textContent={starting:t('top.starting'),running:t('con.live'),stopping:t('top.stopping'),stopped:t('top.offline')}[state.status||'stopped']||t('top.offline'); }
+  if(typeof refreshConsoleChrome==='function')refreshConsoleChrome();
   // P0.1: disable Start when no folder / no runnable jar, highlight welcome card
   const isNat=f.engineType==='native'||!!f.nativeBinary||(f.target&&(f.target.software==='horizon'||f.target.software==='pumpkin'));
   const isPumpkin=(f.target&&f.target.software==='pumpkin')||(f.nativeBinary&&/pumpkin/i.test(f.nativeBinary))||f.hasPumpkinConfig;

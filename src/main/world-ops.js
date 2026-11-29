@@ -36,6 +36,10 @@ function parseBigIntSeed(raw) {
   return (h > 0x7FFFFFFFFFFFFFFFn) ? h - 0x10000000000000000n : h;
 }
 
+function isSymlinkPath(p) {
+  try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; }
+}
+
 async function renameWorld(root, currentName, newName) {
   if (!root) return { ok: false, error: 'No server directory specified.' };
   const safeCurr = sanitizeWorldName(currentName);
@@ -46,6 +50,7 @@ async function renameWorld(root, currentName, newName) {
   const srcDir = path.join(root, safeCurr);
   const dstDir = path.join(root, safeNew);
   if (!fs.existsSync(srcDir)) return { ok: false, error: `World folder "${safeCurr}" does not exist.` };
+  if (isSymlinkPath(srcDir)) return { ok: false, error: 'Refused: world folder is a symbolic link.' };
   if (fs.existsSync(dstDir) && safeCurr.toLowerCase() !== safeNew.toLowerCase()) {
     return { ok: false, error: `Destination world folder "${safeNew}" already exists.` };
   }
@@ -182,6 +187,7 @@ async function deleteDimension(root, worldName, dim) {
   try {
     for (let i = 0; i < targets.length; i++) {
       const target = targets[i];
+      if (isSymlinkPath(target)) return { ok: false, error: 'Refused: dimension folder is a symbolic link.' };
       const dest = targets.length > 1 ? `${backupBase}_${i}` : backupBase;
       fs.cpSync(target, dest, { recursive: true });
       fs.rmSync(target, { recursive: true, force: true });
@@ -216,6 +222,7 @@ async function cloneWorld(sourceRoot, worldName, targetRoot, targetWorldName, op
   const srcDir = path.join(resolvedSrcRoot, safeSrc);
   const dstDir = path.join(resolvedDestRoot, safeDst);
   if (!fs.existsSync(srcDir)) return { ok: false, error: `Source world "${safeSrc}" does not exist.` };
+  if (isSymlinkPath(srcDir)) return { ok: false, error: 'Refused: source world folder is a symbolic link.' };
   if (fs.existsSync(dstDir)) return { ok: false, error: `Destination world "${safeDst}" already exists.` };
 
   const copyFilter = s => path.basename(s) !== 'session.lock';

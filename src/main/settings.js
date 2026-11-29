@@ -501,4 +501,14 @@ function saveSettingsFor(instanceId, flat) {
   writeFileAtomic(settingsPath(), JSON.stringify(encrypted, null, 2), { mode: 0o600 });
 }
 
-module.exports = { settingsPath, backupPathV3, defaultMemoryGB, defaultGlobal, loadSettings, loadSettingsFor, loadSettingsStore, saveSettings, saveSettingsFor, flattenActive, nestInstances, getActiveInstanceId, resolveInstanceId, listInstances, addInstance, switchInstance, renameInstance, setInstanceStyle, setInstanceGroup, INSTANCE_ACCENTS, removeInstance, relinkInstance, sanitizeInstanceName, sanitizeGroup, INSTANCE_NAME_MAX, INSTANCE_GROUP_MAX, isSamePath, sanitizeStoreInstances };
+// Strip backend-only secrets before sending settings over IPC to the renderer.
+// `remoteToken` is fetched on demand via `remote:token`; `rconPassword` is main-process-only.
+function redactSettingsForRenderer(settings) {
+  const out = { ...(settings || {}) };
+  out.hasRemoteToken = Boolean(out.remoteToken);
+  delete out.remoteToken;
+  delete out.rconPassword;
+  return out;
+}
+
+module.exports = { settingsPath, backupPathV3, defaultMemoryGB, defaultGlobal, loadSettings, loadSettingsFor, loadSettingsStore, saveSettings, saveSettingsFor, flattenActive, nestInstances, getActiveInstanceId, resolveInstanceId, listInstances, addInstance, switchInstance, renameInstance, setInstanceStyle, setInstanceGroup, INSTANCE_ACCENTS, removeInstance, relinkInstance, sanitizeInstanceName, sanitizeGroup, INSTANCE_NAME_MAX, INSTANCE_GROUP_MAX, isSamePath, sanitizeStoreInstances, redactSettingsForRenderer };

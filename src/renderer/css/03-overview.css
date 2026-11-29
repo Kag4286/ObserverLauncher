@@ -333,22 +333,25 @@
 .log-autoscroll.active{background:var(--brand-soft);border-color:var(--brand);color:var(--brand)}
 .log-hint{font:400 11.5px var(--font-mono);color:var(--text-4);margin-left:auto}
 
-.log-wrap{position:relative;flex:1 1 auto;min-height:280px;display:flex;flex-direction:column}
+.log-wrap{position:relative;flex:1 1 auto;min-height:280px;display:flex;flex-direction:column;overflow:hidden}
 .log-output{
   flex:1 1 auto;overflow-y:auto;padding:var(--space-3) var(--space-4);
   font:400 12.5px/1.6 var(--font-mono);color:var(--text-2);background:var(--field);
 }
+.log-output.nowrap{overflow-x:auto}
+.log-output.nowrap .log-line{white-space:pre;word-break:normal}
 .log-empty{
-  height:100%;min-height:220px;display:flex;flex-direction:column;align-items:center;justify-content:center;
-  gap:4px;text-align:center;color:var(--text-3);
+  position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:4px;padding:var(--space-4);text-align:center;color:var(--text-3);pointer-events:none;
 }
+.log-empty[hidden]{display:none}
 .log-empty b{font:600 13.5px var(--font-ui);color:var(--text-2)}
 .log-empty span{font:400 12px var(--font-ui);color:var(--text-3)}
-.log-output.has-content .log-empty{display:none}
 
-.log-line{position:relative;padding:1px 4px;white-space:pre-wrap;word-break:break-word;border-radius:2px}
-.log-line .time{color:var(--text-4);margin-right:8px}
-.log-line .lvl{font-weight:600;margin-right:6px}
+.log-line{position:relative;padding:1px 28px 1px 6px;white-space:pre-wrap;word-break:break-word;border-radius:2px}
+.log-line:hover{background:rgba(255,255,255,.025)}
+.log-line .time{color:var(--text-4);margin-right:8px;user-select:none}
+.log-line .lvl{font-weight:600;margin-right:6px;user-select:none}
 .log-line[data-level="info"]{color:var(--text-2)}
 .log-line[data-level="warn"]{color:var(--warning);background:rgba(255,200,87,.05)}
 .log-line[data-level="warn"] .lvl{color:var(--warning)}
@@ -363,6 +366,27 @@
   text-underline-offset:2px;cursor:pointer;background:transparent;border:0;padding:0;font:inherit;
 }
 .log-line .log-player:hover,.log-line .log-player:focus-visible{color:var(--brand);text-decoration-color:var(--brand)}
+.log-line-copy{
+  position:absolute;right:4px;top:1px;opacity:0;padding:1px 5px;border:0;border-radius:var(--r-xs);
+  background:var(--bg-elev);color:var(--text-3);font:400 11px var(--font-mono);cursor:pointer;
+  transition:opacity var(--dur-micro) var(--ease-snap),color var(--dur-micro) var(--ease-snap);
+}
+.log-line:hover .log-line-copy,.log-line-copy:focus-visible{opacity:1}
+.log-line-copy:hover{color:var(--brand)}
+.log-hit{background:var(--brand-soft);color:var(--text);border-radius:2px;padding:0 1px}
+.ansi-gray{color:var(--text-3)}
+.ansi-red{color:var(--danger)}
+.ansi-green{color:var(--brand)}
+.ansi-yellow{color:var(--warning)}
+.ansi-blue{color:var(--info)}
+.ansi-magenta{color:#c084fc}
+.ansi-cyan{color:#22d3ee}
+.ansi-white{color:var(--text)}
+.ansi-bold{font-weight:700}
+.ansi-italic{font-style:italic}
+.ansi-underline{text-decoration:underline}
+.ansi-strike{text-decoration:line-through}
+.terminal-actions .text-btn.active{color:var(--brand)}
 
 .log-line.sweep::before{
   content:'';position:absolute;left:0;top:2px;bottom:2px;width:2px;background:var(--brand);
@@ -379,11 +403,26 @@
 }
 .log-jump:hover{border-color:var(--brand);color:var(--brand)}
 
+.command-input-wrap{position:relative}
+.cmd-suggest{
+  position:absolute;left:12px;right:12px;bottom:100%;margin-bottom:4px;z-index:20;
+  display:flex;flex-direction:column;gap:2px;padding:4px;max-height:220px;overflow-y:auto;
+  border-radius:var(--r-sm);border:1px solid var(--border-strong);background:var(--bg-elev);
+  box-shadow:var(--shadow-md);
+}
+.cmd-suggest[hidden]{display:none}
+.cmd-suggest-item{
+  display:block;width:100%;padding:6px 10px;border:0;border-radius:var(--r-xs);
+  background:transparent;color:var(--text-2);font:500 12.5px var(--font-mono);text-align:left;cursor:pointer;
+}
+.cmd-suggest-item:hover,.cmd-suggest-item.active{background:var(--brand-soft);color:var(--brand)}
+
 .command-row{
   display:flex;align-items:center;gap:var(--space-2);padding:var(--space-2) var(--space-3);
   border-top:1px solid var(--border);background:var(--bg);
 }
 .command-row .prompt{font:700 15px var(--font-mono);color:var(--brand);padding-left:4px}
+.command-row.is-offline .prompt{color:var(--text-4)}
 .command-row input{
   flex:1;min-width:0;background:transparent;border:0;outline:0;padding:6px 4px;
   color:var(--text);font:500 13px var(--font-mono);

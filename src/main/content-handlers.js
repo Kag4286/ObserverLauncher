@@ -312,20 +312,25 @@ function registerContent(ipcMain, ctx) {
   });
 
   ipcMain.handle('content:import', async (_, kind) => {
-    const levelName = serverFiles(ctx.currentServerPath).properties['level-name'] || 'world';
+    const sf = serverFiles(ctx.currentServerPath);
+    const levelName = sf.properties['level-name'] || 'world';
+    const isPumpkin = sf.target?.software === 'pumpkin' || sf.hasPumpkinConfig || /pumpkin/i.test(sf.nativeBinary || '');
     const folders = { plugin: 'plugins', mod: 'mods', datapack: path.join(levelName, 'datapacks') };
     const folder = folders[kind];
     if (!folder || !ctx.currentServerPath) return { ok: false, error: 'Choose a server folder first.' };
     const { dialog } = require('electron'); // GUI-only: the file-picker below
-    const r = await dialog.showOpenDialog(ctx.win, { title: `Import ${kind}`, properties: ['openFile', 'multiSelections'], filters: [{ name: kind === 'datapack' ? 'Datapacks' : 'Java archives', extensions: kind === 'datapack' ? ['zip', 'jar'] : ['jar'] }] });
+    const pickerFilters = kind === 'datapack'
+      ? [{ name: 'Datapacks', extensions: ['zip', 'jar'] }]
+      : (isPumpkin && kind === 'plugin')
+        ? [{ name: 'Pumpkin plugins (.wasm, native, PatchBukkit)', extensions: ['wasm', 'dll', 'so', 'dylib', 'jar'] }]
+        : [{ name: 'Java archives', extensions: ['jar'] }];
+    const r = await dialog.showOpenDialog(ctx.win, { title: `Import ${kind}`, properties: ['openFile', 'multiSelections'], filters: pickerFilters });
     if (r.canceled) return { ok: false, cancelled: true };
     const target = safeTarget(ctx.currentServerPath, folder);
-    // Defensive: safeTarget returns null when the path escapes the server root (e.g. a weird
-    // level-name). Without this guard, fs.mkdirSync(null) would throw inside the handler and
-    // reject the IPC. The folder is a fixed literal today, but the level-name is user-controlled.
     if (!target) return { ok: false, error: 'Could not resolve the destination folder inside the server.' };
     fs.mkdirSync(target, { recursive: true });
     const MAX_IMPORT_BYTES = 500 * 1024 * 1024;
+    const allowedPluginExts = isPumpkin ? ['.wasm', '.dll', '.so', '.dylib', '.jar'] : ['.jar'];
     for (const file of r.filePaths) {
       let stat;
       try { stat = fs.statSync(file); } catch { return { ok: false, error: `${path.basename(file)} could not be read.` }; }
@@ -333,7 +338,8 @@ function registerContent(ipcMain, ctx) {
       if (stat.size === 0) return { ok: false, error: `${path.basename(file)} is empty.` };
       const ext = path.extname(file).toLowerCase();
       if (kind === 'datapack' && !['.zip', '.jar'].includes(ext)) return { ok: false, error: `${path.basename(file)} is not a .zip/.jar datapack.` };
-      if (kind !== 'datapack' && ext !== '.jar') return { ok: false, error: `${path.basename(file)} is not a .jar file.` };
+      if (kind === 'plugin' && !allowedPluginExts.includes(ext)) return { ok: false, error: `${path.basename(file)} is not a supported plugin file (${allowedPluginExts.join(', ')}).` };
+      if (kind === 'mod' && ext !== '.jar') return { ok: false, error: `${path.basename(file)} is not a .jar file.` };
     }
     // BUGFIX (#8): a running server can lock an existing jar of the same name, so
     // copyFileSync may fail (EBUSY/EPERM). Report which file failed instead of
@@ -442,7 +448,13 @@ function registerContent(ipcMain, ctx) {
     } catch { return { active: null, info: null }; }
   });
   ipcMain.handle('resourcepack:set', async (_, zipPath) => {
-    if (!zipPath || typeof zipPath !== 'string') return { ok: false, error: 'Invalid file path.' };
+    const { isSafeExecPath } = require('./validate.js');
+    if (!zipPath || typeof zipPath !== 'string' || !isSafeExecPath(zipPath)) return { ok: false, error: 'Invalid file path.' };
+    if (!/\.(zip|jar)$/i.test(zipPath.trim())) return { ok: false, error: 'Resource pack must be a .zip or .jar archive.' };
+    let st;
+    try { st = fs.lstatSync(zipPath); } catch { return { ok: false, error: 'Resource pack file not found.' }; }
+    if (st.isSymbolicLink() || !st.isFile()) return { ok: false, error: 'Resource pack must be a regular archive file.' };
+    if (st.size > 512 * 1024 * 1024) return { ok: false, error: 'Resource pack exceeds the 512 MB limit.' };
     const info = resourcePack.inspectResourcePack(zipPath);
     if (!info.ok) return info;
     const { loadSettings, saveSettings } = require('./settings.js');

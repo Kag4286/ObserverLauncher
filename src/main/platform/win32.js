@@ -15,14 +15,26 @@ async function runPS(script, timeoutMs) {
   return runPowerShell(script, timeoutMs);
 }
 
-// Find the real java.exe descendant of a root pid (handles cmd.exe -> java.exe via run.bat, and shim cases)
+// Find the real java.exe descendant of a root pid (handles cmd.exe -> java.exe via run.bat, and shim cases).
+// When `filterPattern` is empty (native engine mode via findServerDescendant), never mistake Windows
+// console helper children (`conhost.exe`, `OpenConsole.exe`, `csrss.exe`, `werfault.exe`) for the
+// server process — and if `$root` itself is already a non-shell executable (e.g. `pumpkin.exe`,
+// `horizon-server.exe`), return `$root` immediately.
+const WIN_HELPER_PROCS_RE = '^(conhost|openconsole|windowsterminal|wt|csrss|werfault)(\\.exe)?$';
+const WIN_SHELL_PROCS_RE = '^(cmd|powershell|pwsh|bash|sh)$';
+
 function findJavaDescendant(rootPid, filterPattern = '^java(w)?\\.exe$') {
-  // 2.4.0 (perf + correctness): walk the process tree ONE LEVEL AT A TIME (children of the current
-  // frontier) instead of enumerating EVERY process each call. Cheaper AND more reliable for a
-  // run.bat server (cmd.exe -> java.exe). Returns the java pid, or empty.
+  const root = Number(rootPid);
+  if (!Number.isInteger(root) || root <= 0) return Promise.resolve(null);
   const script = `
-$root=${Number(rootPid)}
-$pat='${filterPattern || ""}'
+$root=${root}
+$pat=${psQuote(filterPattern || '')}
+$helperPat=${psQuote(WIN_HELPER_PROCS_RE)}
+$shellPat=${psQuote(WIN_SHELL_PROCS_RE)}
+if(-not $pat){
+  $r0=Get-Process -Id $root -ErrorAction SilentlyContinue
+  if($r0 -and $r0.ProcessName -notmatch $shellPat){ "$root"; return }
+}
 $frontier=@($root); $visited=New-Object System.Collections.Generic.HashSet[int]; $best=0; $bestWs=-1
 $guard=0
 while($frontier.Count -gt 0 -and $guard -lt 32){
@@ -33,7 +45,12 @@ while($frontier.Count -gt 0 -and $guard -lt 32){
     $kids=Get-CimInstance Win32_Process -Filter "ParentProcessId=$cur" -ErrorAction SilentlyContinue
     if(-not $kids){ $kids=Get-WmiObject Win32_Process -Filter "ParentProcessId=$cur" -ErrorAction SilentlyContinue }
     foreach($k in $kids){
-      if(-not $pat -or $k.Name -match $pat){ $ws=0; try{ $ws=[int64]$k.WorkingSetSize }catch{}; if($ws -gt $bestWs){ $bestWs=$ws; $best=[int]$k.ProcessId } }
+      $kName=[string]$k.Name
+      $isHelper=(-not $pat) -and ($kName -match $helperPat)
+      if((-not $isHelper) -and (-not $pat -or $kName -match $pat)){
+        $ws=0; try{ $ws=[int64]$k.WorkingSetSize }catch{}
+        if($ws -gt $bestWs){ $bestWs=$ws; $best=[int]$k.ProcessId }
+      }
       $next += [int]$k.ProcessId
     }
   }
@@ -45,7 +62,7 @@ else { $r=Get-Process -Id $root -ErrorAction SilentlyContinue; if(-not $pat -or 
   return runPS(script).then(r => {
     const id = parseInt(String(r.stdout).trim(), 10);
     return Number.isFinite(id) ? id : null;
-  }).catch(()=>null);
+  }).catch(() => null);
 }
 
 function findServerDescendant(rootPid) {
@@ -72,19 +89,21 @@ if($p){ "$($p.Name)|$(([DateTimeOffset]$p.CreationDate).ToUnixTimeMilliseconds()
 }
 
 async function getProcessMetrics(pid) {
+  const n = Number(pid);
+  if (!Number.isInteger(n) || n <= 0) return null;
   // BUGFIX: PowerShell string output uses the CURRENT CULTURE — on a
   // vi-VN / de-DE / pt-BR system, TotalSeconds prints "45,6712" (comma).
   // Number("45,6712")===NaN, which poisoned the CPU calc into a permanent
   // 0% (previousCpu never updates). Force InvariantCulture so decimals are
   // always "." regardless of the user's Windows language.
   const script = `[System.Threading.Thread]::CurrentThread.CurrentCulture=[cultureinfo]::InvariantCulture;
-$p=Get-Process -Id ${Number(pid)} -ErrorAction SilentlyContinue;if(-not $p){ return };$c=0;try{$c=$p.TotalProcessorTime.TotalSeconds}catch{try{$c=$p.CPU}catch{}};try{ $ws=$p.WorkingSet64 }catch{ $ws=0 }; if($ws -eq 0){ try{ $ws=(Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}" -ErrorAction SilentlyContinue).WorkingSetSize }catch{} }; "$([math]::Round($ws/1MB,2))|$([math]::Round($c,3))"`;
+$p=Get-Process -Id ${n} -ErrorAction SilentlyContinue;if(-not $p){ return };$c=0;try{$c=$p.TotalProcessorTime.TotalSeconds}catch{try{$c=$p.CPU}catch{}};try{ $ws=$p.WorkingSet64 }catch{ $ws=0 }; if($ws -eq 0){ try{ $ws=(Get-CimInstance Win32_Process -Filter "ProcessId=${n}" -ErrorAction SilentlyContinue).WorkingSetSize }catch{} }; "$([math]::Round($ws/1MB,2))|$([math]::Round($c,3))"`;
   const r = await runPS(script);
   if (!r.stdout || !r.stdout.trim()) {
     // Fallback via wmic/tasklist if PowerShell Get-Process failed (e.g., 32/64-bit mismatch or policy)
     try{
       const { execFile } = require('child_process');
-      const wmic = await new Promise(res=> execFile('wmic', ['process','where',`ProcessId=${Number(pid)}`,'get','WorkingSetSize','/value'], {windowsHide:true, timeout:4000}, (e,stdout)=> res(stdout||'')));
+      const wmic = await new Promise(res=> execFile('wmic', ['process','where',`ProcessId=${n}`,'get','WorkingSetSize','/value'], {windowsHide:true, timeout:4000}, (e,stdout)=> res(stdout||'')));
       const m=wmic.match(/WorkingSetSize=(\d+)/); if(m){ const mb=Math.round(Number(m[1])/1024/1024); return { memoryMB: mb, cpuTime: 0 }; }
     }catch{}
     return null;
@@ -161,9 +180,10 @@ async function extractArchive(archivePath, destDir) {
   return r.ok ? { ok: true } : { ok: false, error: r.error || 'Could not extract the archive.' };
 }
 async function createArchive(srcPath, destArchive) {
-  // PARITY with Linux: archive the CONTENTS of srcPath, not the folder itself. Linux runs the tool
-  // with cwd=srcPath and `.`; on Windows we append \* so a .mrpack has files at its root (Modrinth
-  // format), not wrapped in a folder named after the staging dir.
-  const r = await runPowerShell(`Compress-Archive -Path ${psQuote(srcPath + '\\*')} -DestinationPath ${psQuote(destArchive)} -Force`, 300000);
+  // PARITY with Linux: archive the CONTENTS of srcPath, not the folder itself. Use -LiteralPath
+  // (never -Path, which treats `[` `]` in folder names as wildcards) via .NET ZipFile for exact
+  // cross-platform root layout even when srcPath contains special characters.
+  const script = `Add-Type -AssemblyName System.IO.Compression.FileSystem; $d=${psQuote(destArchive)}; if(Test-Path -LiteralPath $d){ Remove-Item -LiteralPath $d -Force }; [System.IO.Compression.ZipFile]::CreateFromDirectory(${psQuote(srcPath)}, $d, [System.IO.Compression.CompressionLevel]::Optimal, $false)`;
+  const r = await runPowerShell(script, 300000);
   return r.ok ? { ok: true } : { ok: false, error: r.error || 'Could not create the archive.' };
 }

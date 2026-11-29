@@ -34,7 +34,8 @@ function applyLocale(){
   // from the active nav item here so it updates immediately.
   if (typeof syncTopbarHeader === 'function') syncTopbarHeader();
   if (typeof updateMarketServerBanner === 'function') updateMarketServerBanner();
-  const f = (window.state && window.state.files) || {};
+  if (typeof refreshConsoleChrome === 'function') refreshConsoleChrome();
+  const f = (state && state.files) || {};
   const isPumpkin = (f.target && f.target.software === 'pumpkin') || (f.nativeBinary && /pumpkin/i.test(f.nativeBinary)) || f.hasPumpkinConfig;
   const netTitle = document.getElementById('setNativeEngineTitle');
   if (netTitle) netTitle.textContent = isPumpkin ? t('set.nativeEnginePumpkinT') : t('set.nativeEngineT');
@@ -69,7 +70,7 @@ document.querySelectorAll('.kpi-help').forEach(h=>{
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeKpiTip()});
 window.addEventListener('resize',closeKpiTip);
 let state = { settings:{serverPath:'',javaPath:'',memoryMin:2,memoryMax:6,autoEula:true}, files:{plugins:[],mods:[],datapacks:[],worlds:[],backups:[],properties:{}}, running:false, live:{players:[]} };
-try { window.state = state; window.getState = () => state; } catch {}
+try { Object.defineProperty(window, 'state', { get: () => state, set: v => { state = v; }, configurable: true }); window.getState = () => state; } catch {}
 let samples = Array.from({length:38},()=>({tps:null,mspt:null,cpu:null,ram:null}));
 // v5.3.0: Performance range selector. `samples` stays the 38-point ring that feeds the sparkline and
 // the 15m view. `samplesLong` is a client-side 10s-resolution ring (seeded from state.metricsLong) so
@@ -314,14 +315,22 @@ function promptDialog(opts){
   const m=$('#promptModal');
   if(!m) return Promise.resolve(null);
   $('#pmTitle').textContent=opts.title||'Enter a value';
+  const pmBody=$('#pmBody');
+  if(pmBody){
+    if(opts.body){ pmBody.innerHTML=opts.body; pmBody.hidden=false; }
+    else { pmBody.innerHTML=''; pmBody.hidden=true; }
+  }
   const input=$('#pmInput');
   input.value=opts.value||'';
+  input.maxLength=opts.maxLength||60;
   // v6.0.0 E3: some prompts need to accept an EMPTY submit as a real value (clearing an instance
   // group). Default behaviour treats an empty OK as 'cancel' (null), which is right for a rename but
   // wrong for a set-or-clear field. Opt into '' explicitly.
   m.dataset.allowEmpty = opts.allowEmpty ? '1' : '';
   if(opts.placeholder) input.placeholder=opts.placeholder; else input.removeAttribute('placeholder');
-  $('#pmOk').textContent=opts.ok||t('cf.ok');
+  const pmOk=$('#pmOk');
+  pmOk.textContent=opts.ok||t('cf.ok');
+  pmOk.className='btn '+(opts.danger?'danger':'primary');
   $('#pmCancel').textContent=opts.cancel||t('cf.cancel');
   const ico=$('#pmIco');if(ico)ico.className='confirm-ico'+(opts.danger?' danger':'');
   m.hidden=false;void m.offsetWidth;m.classList.add('show');

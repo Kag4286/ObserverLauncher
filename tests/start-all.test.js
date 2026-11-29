@@ -85,7 +85,7 @@ const mk = (m) => (id) => m[id];
 {
   const fs = require('fs');
   const path = require('path');
-  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'settings-handlers.js'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'instances-handlers.js'), 'utf8');
   ok('start-all unwraps listInstances().instances', /planStartAll\(listInstances\(\)\.instances\b/.test(src));
   ok('stop-all unwraps listInstances().instances', /planStopAll\(listInstances\(\)\.instances\b/.test(src));
   ok('start-all does NOT pass the wrapper object', !/planStartAll\(listInstances\(\)\s*,/.test(src));

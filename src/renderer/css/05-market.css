@@ -540,7 +540,9 @@ html.motion-lite #fileBrowser:not([hidden]),html.motion-lite #fileEditor:not([hi
 .wm-toolbar .spacer{flex:1}
 .wm-slice-ctrl{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--field)}
 .wm-slice-badge{font:600 11px var(--font-mono);color:var(--text-2)}
-.wm-slice-slider{width:84px;accent-color:var(--brand)}
+.wm-slice-slider{-webkit-appearance:none;appearance:none;width:84px;height:4px;border-radius:999px;background:var(--surface-3);border:1px solid var(--border);outline:none;cursor:pointer}
+.wm-slice-slider::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:12px;height:12px;border-radius:50%;background:var(--brand);border:1.5px solid var(--bg);cursor:pointer;transition:transform var(--dur-micro) var(--ease-snap)}
+.wm-slice-slider::-webkit-slider-thumb:hover{transform:scale(1.12)}
 .wm-goto{display:inline-flex;align-items:center;gap:4px}
 .wm-goto-input{
   width:92px;padding:4px 8px;border-radius:var(--r-sm);border:1px solid var(--border);

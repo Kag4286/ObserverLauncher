@@ -241,6 +241,13 @@ function startMcpServer(ctx) {
   const rateLimited = (client, name) => limitBucket(client + '::' + name);
   const resourceRateLimited = client => resourceBucket(client + '::resource');
   const metaRateLimited = client => metaBucket(client + '::meta');
+  const MCP_JSON_HEADERS = {
+    'content-type': 'application/json',
+    'x-content-type-options': 'nosniff',
+    'cache-control': 'no-store',
+  };
+  const sendJson = (res, status, obj) => { res.writeHead(status, MCP_JSON_HEADERS); return res.end(JSON.stringify(obj)); };
+  const MAX_PROMPT_ARGS_B64 = 12000; // ~9 KB decoded cap (well inside Node's 16 KB HTTP header limit)
   const server = http.createServer((req, res) => {
     // SECURITY (v9.0.3): verify peer socket is actually loopback (fail-closed defense in depth).
     if (!ipIsLoopback(req)) { res.writeHead(403); return res.end('forbidden'); }
@@ -257,15 +264,18 @@ function startMcpServer(ctx) {
     if (!host || (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1')) {
       res.writeHead(403); return res.end('forbidden');
     }
+    let reqUrl;
+    try { reqUrl = new URL(req.url || '/', 'http://127.0.0.1'); }
+    catch { return sendJson(res, 400, { ok: false, error: 'Bad request.' }); }
+    const pathname = reqUrl.pathname;
     // C2 (v3.0.0): UNAUTHENTICATED /health for container/orchestrator healthchecks (Docker 3.1.0).
     // The per-launch token is unreadable to a healthcheck, so it cannot be gated. It exposes only
     // liveness + version (NO tool access, NO server state) and stays behind the same loopback +
     // Origin/Host guards above, so it is still not reachable off-host.
-    if (req.method === 'GET' && req.url === '/health') {
+    if (req.method === 'GET' && pathname === '/health') {
       let version = 'dev';
       try { version = require('electron').app.getVersion(); } catch { try { version = require('../../package.json').version; } catch {} }
-      res.writeHead(200, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ ok: true, uptime: Math.round(process.uptime()), version }));
+      return sendJson(res, 200, { ok: true, uptime: Math.round(process.uptime()), version });
     }
     const auth = req.headers['authorization'] || '';
     // 5.0.0 (fail-closed): an empty/absent configured token rejects everything below (mirrors
@@ -274,8 +284,7 @@ function startMcpServer(ctx) {
     const peerIp = String(req.socket?.remoteAddress || '127.0.0.1').replace(/^::ffff:/, '');
     const checkAuth = () => {
       if (authLimiter.isLimited(peerIp)) {
-        res.writeHead(429, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ ok: false, error: 'Too many failed auth attempts — try again later.' }));
+        sendJson(res, 429, { ok: false, error: 'Too many failed auth attempts — try again later.' });
         return false;
       }
       if (!tokenEquals(bearerToken(auth), token)) {
@@ -288,13 +297,10 @@ function startMcpServer(ctx) {
       return true;
     };
     const client = String(req.headers['x-ob-client'] || 'local').replace(/[^\w.-]/g, '').slice(0, 32) || 'local';
-    const rejectMetaRateLimit = () => {
-      res.writeHead(429, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ ok: false, error: 'Rate limit exceeded (120/min) - slow down and retry.' }));
-    };
+    const rejectMetaRateLimit = () => sendJson(res, 429, { ok: false, error: 'Rate limit exceeded (120/min) - slow down and retry.' });
     // GET /tools returns the real tool list (name/description/inputSchema) so the bridge can
     // advertise exact schemas instead of shipping a stale hardcoded copy. Auth required.
-    if (req.method === 'GET' && req.url === '/tools') {
+    if (req.method === 'GET' && pathname === '/tools') {
       if (!checkAuth()) return;
       if (metaRateLimited(client)) return rejectMetaRateLimit();
       announceClient();
@@ -309,116 +315,109 @@ function startMcpServer(ctx) {
         // 5.5.0 MCP Apps (SEP-1865): _meta carries ui.resourceUri for tools that render a UI.
         ...(t._meta ? { _meta: t._meta } : {}),
       }));
-      res.writeHead(200, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ tools }));
+      return sendJson(res, 200, { tools });
     }
     // v5.0.0: GET /prompts returns the prompt list (name/title/description/arguments) so the bridge
     // can advertise workflow templates. GET /prompt?name=..&args=<base64 json> returns the BUILT
     // message list for one prompt. Both auth-gated (loopback + token).
-    if (req.method === 'GET' && req.url === '/prompts') {
+    if (req.method === 'GET' && pathname === '/prompts') {
       if (!checkAuth()) return;
       if (metaRateLimited(client)) return rejectMetaRateLimit();
       announceClient();
       const { promptList } = require('./prompts.js');
-      res.writeHead(200, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ prompts: promptList() }));
+      return sendJson(res, 200, { prompts: promptList() });
     }
-    if (req.method === 'GET' && req.url.startsWith('/prompt')) {
+    if (req.method === 'GET' && pathname === '/prompt') {
       if (!checkAuth()) return;
       if (metaRateLimited(client)) return rejectMetaRateLimit();
-      let name = '', args = {};
-      try {
-        const u = new URL(req.url, 'http://127.0.0.1');
-        name = u.searchParams.get('name') || '';
-        const raw = u.searchParams.get('args');
-        if (raw) { try { args = JSON.parse(Buffer.from(raw, 'base64').toString('utf8')) || {}; } catch {} }
-      } catch {}
+      const name = reqUrl.searchParams.get('name') || '';
+      const raw = reqUrl.searchParams.get('args');
+      if (raw && raw.length > MAX_PROMPT_ARGS_B64) {
+        return sendJson(res, 413, { ok: false, error: 'Prompt arguments too large.' });
+      }
+      let args = {};
+      if (raw) { try { args = JSON.parse(Buffer.from(raw, 'base64').toString('utf8')) || {}; } catch {} }
       const { getPrompt } = require('./prompts.js');
       const p = getPrompt(name);
-      if (!p) { res.writeHead(404, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: false, error: 'Unknown prompt: ' + name })); }
+      if (!p) return sendJson(res, 404, { ok: false, error: 'Unknown prompt: ' + name });
       let messages;
-      try { messages = p.build(args); } catch (e) { res.writeHead(500, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: false, error: e?.message || String(e) })); }
-      res.writeHead(200, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ ok: true, description: p.description, messages }));
+      try { messages = p.build(args); } catch (e) { return sendJson(res, 500, { ok: false, error: e?.message || String(e) }); }
+      return sendJson(res, 200, { ok: true, description: p.description, messages });
     }
     // GET /resource?uri=... returns one resource body as JSON. Auth required (loopback + token).
     // v5.0.0: GET /resource-templates returns the RFC 6570 templates so a client can build concrete
     // instance/file URIs. Auth-gated.
     // v5.0.0: GET /resources returns the static resource list (single source: resources.js) so the
     // bridge does not carry a duplicate copy. Auth-gated.
-    if (req.method === 'GET' && req.url === '/resources') {
+    if (req.method === 'GET' && pathname === '/resources') {
       if (!checkAuth()) return;
       if (metaRateLimited(client)) return rejectMetaRateLimit();
       announceClient();
       const { STATIC_RESOURCES, UI_RESOURCES } = require('./resources.js');
-      res.writeHead(200, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ resources: STATIC_RESOURCES.concat(UI_RESOURCES) }));
+      return sendJson(res, 200, { resources: STATIC_RESOURCES.concat(UI_RESOURCES) });
     }
-    if (req.method === 'GET' && req.url === '/resource-templates') {
+    if (req.method === 'GET' && pathname === '/resource-templates') {
       if (!checkAuth()) return;
       if (metaRateLimited(client)) return rejectMetaRateLimit();
       announceClient();
       const { RESOURCE_TEMPLATES } = require('./resources.js');
       const tpl = RESOURCE_TEMPLATES.map(t => ({ uriTemplate: t.uriTemplate, name: t.name, description: t.description, mimeType: t.mimeType }));
-      res.writeHead(200, { 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ resourceTemplates: tpl }));
+      return sendJson(res, 200, { resourceTemplates: tpl });
     }
-    if (req.method === 'GET' && req.url.startsWith('/resource')) {
+    if (req.method === 'GET' && pathname === '/resource') {
       if (!checkAuth()) return;
       // 5.0.0: /resource previously bypassed the rate limiter AND the per-instance ALS scope
       // (it called the handler directly). Both now apply, so an instance template reads the RIGHT
       // instance and a leaked token cannot spam the expensive diagnosis resource.
       if (resourceRateLimited(client)) {
-        res.writeHead(429, { 'content-type': 'application/json' });
-        return res.end(JSON.stringify({ ok: false, error: 'Rate limit exceeded (180/min) - slow down and retry.' }));
+        return sendJson(res, 429, { ok: false, error: 'Rate limit exceeded (180/min) - slow down and retry.' });
       }
-      let uri = '';
-      try { uri = new URL(req.url, 'http://127.0.0.1').searchParams.get('uri') || ''; } catch {}
+      const uri = reqUrl.searchParams.get('uri') || '';
       // 5.1.0: ui:// resources (MCP Apps spike) are served directly (no backing tool).
       const { resolveUiResource, resolveStaticDataResource } = require('./resources.js');
       const ui = resolveUiResource(uri);
-      if (ui) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, text: ui.text, mimeType: ui.mimeType })); }
+      if (ui) return sendJson(res, 200, { ok: true, text: ui.text, mimeType: ui.mimeType });
       const staticRes = resolveStaticDataResource(uri);
-      if (staticRes) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ ok: true, text: staticRes.text, mimeType: staticRes.mimeType })); }
+      if (staticRes) return sendJson(res, 200, { ok: true, text: staticRes.text, mimeType: staticRes.mimeType });
       const { resolveResource } = require('./resources.js');
       const hit = resolveResource(uri);
       let runId = ctx.activeInstanceId;
       if (hit && hit.args && hit.args.instance) {
         const { resolveInstanceId } = require('../main/settings.js');
         const resolved = resolveInstanceId(String(hit.args.instance));
-        if (!resolved) {
-          res.writeHead(404, { 'content-type': 'application/json' });
-          return res.end(JSON.stringify({ ok: false, error: `Unknown instance "${hit.args.instance}".` }));
-        }
+        if (!resolved) return sendJson(res, 404, { ok: false, error: `Unknown instance "${hit.args.instance}".` });
         runId = resolved;
       }
       Promise.resolve().then(() => (typeof ctx.runInInstance === 'function' ? ctx.runInInstance(runId, () => resourceForUri(ctx, uri)) : resourceForUri(ctx, uri))).then(result => {
         const ok = result && result.ok !== false;
-        res.writeHead(ok ? 200 : 404, { 'content-type': 'application/json' });
-        res.end(JSON.stringify(ok ? { ok: true, data: result.result ?? result } : { ok: false, error: (result && result.error) || 'not available' }));
-      }).catch(e => { res.writeHead(500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: false, error: e?.message || String(e) })); });
+        sendJson(res, ok ? 200 : 404, ok ? { ok: true, data: result.result ?? result } : { ok: false, error: (result && result.error) || 'not available' });
+      }).catch(e => {
+        try { require('../main/logger.js').error('mcp', 'resource error', e); } catch {}
+        sendJson(res, 500, { ok: false, error: e?.message || String(e) });
+      });
       return;
     }
     // Only POST /rpc is served beyond that. Anything else → 404.
-    if (req.method !== 'POST' || req.url !== '/rpc') { res.writeHead(404); return res.end(); }
+    if (req.method !== 'POST' || pathname !== '/rpc') { res.writeHead(404); return res.end(); }
     if (!checkAuth()) return;
     announceClient();
     const chunks = [];
     let receivedBytes = 0;
     let tooBig = false;
+    req.on('error', () => { tooBig = true; });
     req.on('data', c => {
       if (tooBig) return;
       chunks.push(c);
       receivedBytes += c.length;
       if (receivedBytes > MAX_BODY) {
         tooBig = true;
-        res.writeHead(413, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ ok: false, error: 'Request too large (max 4 MB).' }));
-        req.destroy();
+        req.pause();
+        res.writeHead(413, { ...MCP_JSON_HEADERS, connection: 'close' });
+        res.end(JSON.stringify({ ok: false, error: 'Request too large (max 4 MB).' }), () => { try { req.destroy(); } catch {} });
       }
     });
     req.on('end', async () => {
-      if (tooBig) return; // 413 already sent
+      if (tooBig) return; // 413 already sent or stream errored
       let payload;
       try {
         const body = Buffer.concat(chunks).toString('utf8');
@@ -428,17 +427,17 @@ function startMcpServer(ctx) {
       const cfg = { autoAllowWrite: !!settings.mcpAutoAllowWrite, readOnly: !!settings.mcpReadOnly };
       const client = String(req.headers['x-ob-client'] || 'local').replace(/[^\w.-]/g, '').slice(0, 32) || 'local';
       if (rateLimited(client, String(payload.tool || ''))) {
-        res.writeHead(429, { 'content-type': 'application/json' });
-        return res.end(JSON.stringify({ ok: false, error: 'Rate limit exceeded (60/min per tool) - slow down and retry.' }));
+        return sendJson(res, 429, { ok: false, error: 'Rate limit exceeded (60/min per tool) - slow down and retry.' });
       }
       const result = await callTool(ctx, payload.tool, payload.args, cfg);
-      const out = JSON.stringify(result);
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(out);
+      return sendJson(res, 200, result);
     });
   });
   server.requestTimeout = 15000;
-  server.on('error', err => { try { ctx.appendLog(`MCP server error: ${err?.message || err}`, 'error'); } catch {} });
+  server.on('error', err => {
+    try { require('../main/logger.js').error('mcp', 'server error', err); } catch {}
+    try { ctx.appendLog(`MCP server error: ${err?.message || err}`, 'error'); } catch {}
+  });
   server.listen(0, '127.0.0.1', () => {
     const port = server.address().port;
     ctx.mcpServer = server;
@@ -458,7 +457,12 @@ function startMcpServer(ctx) {
 }
 
 function stopMcpServer(ctx) {
-  try { if (ctx.mcpServer) ctx.mcpServer.close(); } catch {}
+  try {
+    if (ctx.mcpServer) {
+      ctx.mcpServer.close();
+      if (typeof ctx.mcpServer.closeAllConnections === 'function') ctx.mcpServer.closeAllConnections();
+    }
+  } catch {}
   ctx.mcpServer = null;
   ctx.mcpToken = null;
   ctx.mcpPort = null;

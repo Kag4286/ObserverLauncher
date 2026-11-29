@@ -189,14 +189,41 @@ async function rollbackLastContentUpdate(sessionId){
   refreshUI();
   toast(t('toast.rollbackSuccess',{n:r.rolledBackCount||1}),'success');
 }
+function contentEngineFlags(){
+  const f=((typeof state!=='undefined'?state:window.state)?.files)||{};
+  const isPumpkin=(f.target&&f.target.software==='pumpkin')||(f.nativeBinary&&/pumpkin/i.test(f.nativeBinary))||!!f.hasPumpkinConfig;
+  const isNat=f.engineType==='native'||!!f.nativeBinary||isPumpkin||(f.target&&f.target.software==='horizon');
+  return {f,isNat,isPumpkin,isHorizon:isNat&&!isPumpkin};
+}
+function syncContentImportButtons(kind){
+  const {isPumpkin,isHorizon}=contentEngineFlags();
+  const imp=$('#contentImport'),open=$('#contentOpen'),mkt=$('#contentMarket');
+  if(imp){
+    if(isHorizon&&kind==='plugin'){
+      imp.textContent=t('cnt.openPluginsFolder')+' ↗';
+      imp.onclick=()=>window.observer.openFiles('plugins');
+    }else{
+      imp.onclick=null;
+      imp.dataset.import=kind;
+      imp.textContent=kind==='datapack'?t('cnt.importZip'):(isPumpkin&&kind==='plugin'?t('cnt.importPlugin'):t('cnt.importJar'));
+    }
+  }
+  if(open&&CONTENT_META[kind])open.dataset.open=CONTENT_META[kind].folder;
+  if(mkt){
+    mkt.dataset.marketJump=kind;
+    mkt.hidden=isHorizon&&kind==='plugin';
+  }
+}
 function jumpToMarket(kind,initialQuery){
   switchTab('marketplace');
+  const {isPumpkin}=contentEngineFlags();
   const tLdr=state.files?.target?.loader;
   const modLoader=(tLdr&&['fabric','quilt','neoforge','forge'].includes(tLdr))
     ?tLdr
     :(/neoforge/i.test(state.files?.jar||'')?'neoforge':/forge/i.test(state.files?.jar||'')?'forge':/quilt/i.test(state.files?.jar||'')?'quilt':/fabric/i.test(state.files?.jar||'')?'fabric':'mod');
   const map={plugin:'plugin',datapack:'datapack',mod:modLoader,modpack:'modpack'};
   if(map[kind]&&$('#marketKind'))$('#marketKind').value=map[kind];
+  if(isPumpkin&&kind==='plugin'&&typeof setMarketSource==='function')setMarketSource('pumpkin');
   if(typeof syncMarketUiFromKind==='function')syncMarketUiFromKind();
   $('#marketQuery').value=initialQuery||'';
   runMarketSearch(1);
@@ -204,30 +231,14 @@ function jumpToMarket(kind,initialQuery){
 }
 // Show only the list for `kind`, re-point the toolbar import/open/market buttons, and re-apply filter.
 function setContentKind(kind){
-  const f = (window.state && window.state.files) || {};
-  const isNat = f.engineType === 'native' || !!f.nativeBinary || (f.target && (f.target.software === 'horizon' || f.target.software === 'pumpkin'));
+  const {isNat}=contentEngineFlags();
   if (isNat && kind === 'mod') kind = 'plugin';
   contentKind=kind;
   $$('#contentSeg .seg').forEach(b=>{const on=b.dataset.ckind===kind;b.classList.toggle('active',on);b.setAttribute('aria-selected',String(on));});
   $('#pluginsList').hidden=kind!=='plugin';
   $('#modsList').hidden=kind!=='mod';
   $('#datapacksList').hidden=kind!=='datapack';
-  const imp=$('#contentImport'),open=$('#contentOpen'),mkt=$('#contentMarket');
-  if(imp){
-    if(isNat && kind === 'plugin'){
-      imp.textContent=t('cnt.openPluginsFolder')+' ↗';
-      imp.onclick=()=>window.observer.openFiles('plugins');
-    } else {
-      imp.onclick=null;
-      imp.dataset.import=kind;
-      imp.textContent=t(kind==='datapack'?'cnt.importZip':'cnt.importJar');
-    }
-  }
-  if(open)open.dataset.open=CONTENT_META[kind].folder;
-  if(mkt){
-    mkt.dataset.marketJump=kind;
-    mkt.hidden = isNat && kind === 'plugin';
-  }
+  syncContentImportButtons(kind);
   // v6.0.0 C5c: the load-order panel is datapack-only. Hide it elsewhere so it cannot be confused
   // with the mod/plugin lists.
   const dpBox=$('#dpOrderBox'); if(dpBox) dpBox.hidden=kind!=='datapack';
@@ -296,8 +307,8 @@ function cleanModTitle(fileName, metaName) {
     return metaName.trim();
   }
   let s = String(fileName || '')
-    .replace(/\.disabled$/i, '')
-    .replace(/\.(jar|zip)$/i, '');
+    .replace(/\.(disabled|deactivated)$/i, '')
+    .replace(/\.(jar|zip|wasm|dll|so|dylib)$/i, '');
   s = s.replace(/[-_+]\s*(?:forge|fabric|neoforge|quilt|bukkit|spigot|paper)\b/gi, ' ');
   s = s.replace(/\b(?:forge|fabric|neoforge|quilt|bukkit|spigot|paper)\b/gi, ' ');
   s = s.replace(/\+(?:mc)?\d+[\d.\-_+a-z]*/gi, ' ');
@@ -312,8 +323,7 @@ function cleanModTitle(fileName, metaName) {
 }
 
 function syncContentKindAuto() {
-  const f = state.files || {};
-  const isNat = f.engineType === 'native' || !!f.nativeBinary || (f.target && (f.target.software === 'horizon' || f.target.software === 'pumpkin'));
+  const { f, isNat } = contentEngineFlags();
   if (isNat) {
     if (contentKind === 'mod') setContentKind('plugin');
     return;
@@ -356,7 +366,7 @@ async function jumpToModConfig(fileName, kind) {
   try {
     const meta = (state.contentConflicts && state.contentConflicts.metadata && state.contentConflicts.metadata[fileName]) || {};
     const modId = (meta.modId || '').toLowerCase();
-    const rawBase = fileName.replace(/\.disabled$/i, '').replace(/\.(jar|zip)$/i, '');
+    const rawBase = fileName.replace(/\.(disabled|deactivated)$/i, '').replace(/\.(jar|zip|wasm|dll|so|dylib)$/i, '');
     const clean = rawBase.replace(/[-_+](?:forge|fabric|neoforge|quilt|bukkit|spigot|paper)[-_+]?/gi, '')
                          .replace(/[-_+](?:mc)?1\.\d+(\.\d+)?/gi, '')
                          .replace(/[-_+](?:v|r)?\d+[\d.\-_+a-z]*$/i, '')
@@ -409,9 +419,7 @@ async function jumpToModConfig(fileName, kind) {
 }
 
 function updateContentToolbarState() {
-  const f = state.files || {};
-  const isNat = f.engineType === 'native' || !!f.nativeBinary || (f.target && (f.target.software === 'horizon' || f.target.software === 'pumpkin'));
-  const isPumpkin = (f.target && f.target.software === 'pumpkin') || (f.nativeBinary && /pumpkin/i.test(f.nativeBinary)) || f.hasPumpkinConfig;
+  const { f, isNat, isPumpkin } = contentEngineFlags();
 
   const modSegBtn = $('[data-ckind="mod"]');
   if (modSegBtn) modSegBtn.hidden = isNat;
@@ -426,11 +434,11 @@ function updateContentToolbarState() {
   const kind = contentKind || 'plugin';
   const files = (kind === 'plugin' ? f.plugins : kind === 'mod' ? f.mods : f.datapacks) || [];
   const total = files.length;
-  const enabled = files.filter(x => !/\.disabled$/i.test(x)).length;
+  const enabled = files.filter(x => !/\.(disabled|deactivated)$/i.test(x)).length;
   const disabled = total - enabled;
 
   const upd = (state.contentUpdates && state.contentUpdates.byFile) || {};
-  const updates = files.filter(x => upd[x] && upd[x].status === 'update' && !/\.disabled$/i.test(x)).length;
+  const updates = files.filter(x => upd[x] && upd[x].status === 'update' && !/\.(disabled|deactivated)$/i.test(x)).length;
 
   const conflictList = (state.contentConflicts && state.contentConflicts.issues) || [];
   const issues = files.filter(x => conflictList.some(iss => String(iss.fileName || iss.neededBy).toLowerCase() === String(x).toLowerCase())).length;
@@ -465,21 +473,7 @@ function updateContentToolbarState() {
     }
   }
 
-  const imp = $('#contentImport'), mkt = $('#contentMarket');
-  if (isNat && kind === 'plugin') {
-    if (imp) {
-      imp.textContent = t('cnt.openPluginsFolder') + ' ↗';
-      imp.onclick = () => window.observer.openFiles('plugins');
-    }
-    if (mkt) mkt.hidden = true;
-  } else {
-    if (imp) {
-      imp.onclick = null;
-      imp.dataset.import = kind;
-      imp.textContent = t(kind === 'datapack' ? 'cnt.importZip' : 'cnt.importJar');
-    }
-    if (mkt) mkt.hidden = false;
-  }
+  syncContentImportButtons(kind);
 }
 
 const CONTENT_PAGE_SIZE = 25;
@@ -563,22 +557,18 @@ function renderFiles(id, files, kind) {
   if (!node) return;
   if (!files.length) {
     node._renderedHtml = '';
-    const f = state.files || {};
-    const isNat = f.engineType === 'native' || !!f.nativeBinary || (f.target && (f.target.software === 'horizon' || f.target.software === 'pumpkin'));
-    const isPumpkin = (f.target && f.target.software === 'pumpkin') || (f.nativeBinary && /pumpkin/i.test(f.nativeBinary)) || f.hasPumpkinConfig;
+    const { isPumpkin, isHorizon } = contentEngineFlags();
 
-    if (isNat && kind === 'plugin') {
-      const tk = 'cnt.emptyNativePT';
-      const sk = isPumpkin ? 'cnt.emptyPumpkinPS' : 'cnt.emptyHorizonPS';
-      node.innerHTML = `<li class="empty"><div><b>${esc(t(tk))}</b><span>${esc(t(sk))}</span></div><div class="empty-actions"><button type="button" class="btn sm secondary" data-open="plugins">${esc(t('cnt.openPluginsFolder'))} ↗</button></div></li>`;
+    if (isHorizon && kind === 'plugin') {
+      node.innerHTML = `<li class="empty"><div><b>${esc(t('cnt.emptyNativePT'))}</b><span>${esc(t('cnt.emptyHorizonPS'))}</span></div><div class="empty-actions"><button type="button" class="btn sm secondary" data-open="plugins">${esc(t('cnt.openPluginsFolder'))} ↗</button></div></li>`;
       node.querySelectorAll('[data-open="plugins"]').forEach(b => b.onclick = () => window.observer.openFiles('plugins'));
     } else {
-      const [tk, sk] = CONTENT_HINTS[kind] || ['cnt.emptyPT', 'cnt.emptyPS'];
-      const importLabel = kind === 'datapack' ? t('cnt.importZip') : t('cnt.importJar');
+      const [tk, sk] = (isPumpkin && kind === 'plugin') ? ['cnt.emptyNativePT', 'cnt.emptyPumpkinPS'] : (CONTENT_HINTS[kind] || ['cnt.emptyPT', 'cnt.emptyPS']);
+      const importLabel = kind === 'datapack' ? t('cnt.importZip') : (isPumpkin && kind === 'plugin' ? t('cnt.importPlugin') : t('cnt.importJar'));
       node.innerHTML = `<li class="empty"><div><b>${esc(t(tk))}</b><span>${esc(t(sk))}</span></div><div class="empty-actions"><button class="btn sm primary" data-empty-import="${esc(kind)}">${esc(importLabel)}</button><button class="text-btn" data-market-jump="${esc(kind)}">${esc(t('cnt.market'))}</button></div></li>`;
       if (kind) {
         node.querySelectorAll('[data-empty-import]').forEach(b => b.onclick = async () => {
-          if (state.running && !await confirmDialog({ title: t('cnt.importJar'), body: t('cnt.confirmRunningImport'), ok: t('cnt.import') })) return;
+          if (state.running && !await confirmDialog({ title: importLabel, body: t('cnt.confirmRunningImport'), ok: t('cnt.import') })) return;
           window.observer.importContent(kind).then(r => {
             if (r.ok) {
               state.files = r.files;
@@ -599,18 +589,22 @@ function renderFiles(id, files, kind) {
   const metaMap = (state.contentConflicts && state.contentConflicts.metadata) || {};
 
   const html = files.map(x => {
-    const off = /\.disabled$/i.test(x);
+    const off = /\.(disabled|deactivated)$/i.test(x);
     const info = upd[x] || null;
     const fileMeta = metaMap[x] || null;
     const cleanTitle = cleanModTitle(x, fileMeta && fileMeta.name);
     const glyph = glyphProps(cleanTitle);
 
     let loaderName = (fileMeta && fileMeta.loader) || '';
+    if (!loaderName && kind === 'plugin') {
+      if (/\.wasm(?:\.(?:disabled|deactivated))?$/i.test(x)) loaderName = 'WASM';
+      else if (/\.(?:dll|so|dylib)(?:\.(?:disabled|deactivated))?$/i.test(x)) loaderName = 'Native';
+    }
     if (!loaderName && kind === 'mod') {
       loaderName = (state.files?.target?.loader) || (state.contentConflicts?.server?.loader) || '';
       if (loaderName === 'unknown') loaderName = '';
     }
-    if (loaderName) {
+    if (loaderName && loaderName !== 'WASM') {
       loaderName = loaderName.toLowerCase() === 'neoforge' ? 'NeoForge' : (loaderName[0].toUpperCase() + loaderName.slice(1).toLowerCase());
     }
     const loaderClass = loaderName ? 'loader-' + loaderName.toLowerCase() : '';

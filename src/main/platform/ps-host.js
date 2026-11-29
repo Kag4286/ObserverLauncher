@@ -9,6 +9,7 @@
 // down after IDLE_TTL_MS (15s) of inactivity or immediately via idleStop() when all servers stop,
 // while transparently respawning on the next run() call.
 const { spawn } = require('child_process');
+const crypto = require('crypto');
 
 const IS_WIN = process.platform === 'win32';
 const IDLE_TTL_MS = 15000;
@@ -60,6 +61,21 @@ function start() {
   return child;
 }
 
+// Kill and detach the current child when a command times out so late stdout from the stuck
+// script can never bleed into the next queued command and corrupt framing.
+function recycleHost() {
+  clearIdleTimer();
+  const c = child;
+  child = null;
+  pending = null;
+  buf = '';
+  if (c) {
+    try { c.removeAllListeners(); } catch {}
+    try { if (c.stdin) c.stdin.end(); } catch {}
+    try { c.kill(); } catch {}
+  }
+}
+
 // Send the next queued command to the host (called when pending clears).
 function pump() {
   if (pending || !queue.length || disposed) {
@@ -72,11 +88,15 @@ function pump() {
   pending = item;
   clearTimeout(item.queueTimer);
   item.timer = setTimeout(() => {
-    if (pending && pending.marker === item.marker) { pending = null; try { item.reject(new Error('ps-host timeout')); } catch {} pump(); }
+    if (pending && pending.marker === item.marker) {
+      recycleHost();
+      try { item.reject(new Error('ps-host timeout')); } catch {}
+      pump();
+    }
   }, item.timeoutMs || 8000);
   const b64 = Buffer.from(JSON.stringify({ s: item.script, m: item.marker }), 'utf8').toString('base64');
   try { c.stdin.write(b64 + '\n'); }
-  catch (e) { clearTimeout(item.timer); pending = null; try { item.reject(e); } catch {} pump(); }
+  catch (e) { clearTimeout(item.timer); recycleHost(); try { item.reject(e); } catch {} pump(); }
 }
 
 function onData(chunk) {
@@ -104,7 +124,7 @@ function run(script, timeoutMs = 8000) {
   if (disposed || !IS_WIN) return Promise.reject(new Error('ps-host unavailable'));
   clearIdleTimer();
   return new Promise((resolve, reject) => {
-    const marker = `__OL_PS_${process.pid}_${Date.now()}_${seq++}__`;
+    const marker = `__OL_PS_${process.pid}_${crypto.randomBytes(8).toString('hex')}_${seq++}__`;
     const item = { script, marker, resolve, reject, timer: null, queueTimer: null, timeoutMs, out: '' };
     queue.push(item);
     // If it stays queued longer than timeoutMs, fail it (host busy / dead).

@@ -116,7 +116,7 @@ function createPartWriter(partPath, append) {
 // One resumable download attempt. `partPath` is a STABLE path (not per-attempt) so bytes that
 // already arrived survive a retry: we send `Range: bytes=<have>-` and append from there. Servers
 // that don't support ranges reply 200 (full body) instead of 206 — then we restart that file.
-async function downloadAttempt(url, partPath, onProgress, stallMs, externalSignal, maxBytes) {
+async function downloadAttempt(url, partPath, onProgress, stallMs, externalSignal, maxBytes, opts) {
   let have = 0;
   try { have = fs.statSync(partPath).size; } catch { have = 0; }
   // Disk-fill guard: a resumed part that is already past the cap is refused up front.
@@ -135,29 +135,37 @@ async function downloadAttempt(url, partPath, onProgress, stallMs, externalSigna
     const headers = { 'User-Agent': 'ObserverLauncher/0.2' };
     if (have > 0) headers['Range'] = `bytes=${have}-`;
     bump();
-    const { isSafeDownloadUrl, assertPublicHost } = require('./validate.js');
-    const enforcePublicRedirect = isSafeDownloadUrl(url);
+    // SECURITY (fail-closed SSRF defense): always validate public http(s) + DNS resolution and
+    // verify every redirect hop manually. Only an explicit test flag (`opts.allowLocalhost === true`)
+    // permits loopback targets (127.0.0.1 / ::1 / localhost); RFC1918 & metadata IPs remain blocked.
+    const { isSafeDownloadUrl, assertPublicHost, isLoopbackUrl } = require('./validate.js');
+    const allowLocalhost = !!(opts && opts.allowLocalhost === true);
+    const lookupOpt = opts && typeof opts.lookupFn === 'function' ? { lookupFn: opts.lookupFn } : undefined;
+    const validateHop = async (targetUrl, isRedirect) => {
+      if (allowLocalhost && isLoopbackUrl(targetUrl)) return;
+      if (!isSafeDownloadUrl(targetUrl)) {
+        const err = new Error(isRedirect
+          ? 'Refused: download redirected to a non-public or unsafe host.'
+          : 'Refused: download URL is not a safe public http(s) host.');
+        err.status = 403;
+        throw err;
+      }
+      const dnsOk = await assertPublicHost(targetUrl, lookupOpt);
+      if (!dnsOk.ok) {
+        const err = new Error(dnsOk.error || 'Refused: download target resolved to a non-public host.');
+        err.status = 403;
+        throw err;
+      }
+    };
     let curUrl = url;
     let r;
     for (let hop = 0; hop < 8; hop++) {
-      if (enforcePublicRedirect) {
-        const dnsOk = await assertPublicHost(curUrl);
-        if (!dnsOk.ok) {
-          const err = new Error(dnsOk.error || 'Refused: download target resolved to a non-public host.');
-          err.status = 403;
-          throw err;
-        }
-      }
-      r = await fetch(curUrl, { redirect: enforcePublicRedirect ? 'manual' : 'follow', signal: controller.signal, headers });
-      if (enforcePublicRedirect && r.status >= 300 && r.status < 400) {
+      await validateHop(curUrl, hop > 0);
+      r = await fetch(curUrl, { redirect: 'manual', signal: controller.signal, headers });
+      if (r.status >= 300 && r.status < 400) {
         const loc = r.headers.get('location');
         if (!loc) break;
         const nextUrl = new URL(loc, curUrl).href;
-        if (!isSafeDownloadUrl(nextUrl)) {
-          const err = new Error('Refused: download redirected to a non-public or unsafe host.');
-          err.status = 403;
-          throw err;
-        }
         try { if (r.body && typeof r.body.cancel === 'function') await r.body.cancel(); } catch {}
         curUrl = nextUrl;
         bump();
@@ -186,6 +194,10 @@ async function downloadAttempt(url, partPath, onProgress, stallMs, externalSigna
     const clHeader = r.headers.get('content-length');
     const contentLengthKnown = clHeader != null && Number.isFinite(Number(clHeader));
     const total = (contentLengthKnown ? Number(clHeader) : 0) + have;
+    if (contentLengthKnown && maxBytes && total > maxBytes) {
+      try { if (r.body && typeof r.body.cancel === 'function') await r.body.cancel(); } catch {}
+      throw new Error(`Download exceeds the ${Math.round(maxBytes / 1024 / 1024)} MB limit.`);
+    }
     let received = have;
     const writer = createPartWriter(partPath, resumed);
     let reader = null;
@@ -265,7 +277,7 @@ async function download(url, destination, onProgress, externalSignal, opts) {
   try {
     for (let attempt = 1; attempt <= attempts; attempt++) {
       try {
-        await downloadAttempt(url, partPath, onProgress, stallMs, externalSignal, maxBytes);
+        await downloadAttempt(url, partPath, onProgress, stallMs, externalSignal, maxBytes, opts);
         // Success — move the finished part into place.
         try { fs.rmSync(destination, { force: true }); } catch {}
         fs.renameSync(partPath, destination);

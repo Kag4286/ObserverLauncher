@@ -11,7 +11,7 @@ const IM_MC_COMPAT_GROUPS=[
 ];
 const imNormMc=v=>String(v||'').trim().replace(/^(\d+\.\d+)\.0$/,'$1');
 function imMcStatus(serverMc,gameVersions){
-  if(!serverMc||!Array.isArray(gameVersions)||!gameVersions.length)return{ok:true,exact:false,peer:null};
+  if(!serverMc||serverMc==='latest'||!Array.isArray(gameVersions)||!gameVersions.length)return{ok:true,exact:false,peer:null};
   const sNorm=imNormMc(serverMc);
   const clean=gameVersions.map(x=>imNormMc(x));
   if(clean.includes(sNorm)||gameVersions.includes(serverMc))return{ok:true,exact:true,peer:serverMc};
@@ -29,7 +29,8 @@ function imFormatMcSpan(mcList){
   if(list.length<=2)return list.join(', ');
   return `${list[0]} … ${list[list.length-1]}`;
 }
-function imKindLabel(kind){
+function imKindLabel(kind,source){
+  if(source==='pumpkin')return t('mkt.pumpkinType');
   switch(kind){
     case 'plugin':return t('mkt.pluginType');
     case 'forge':return t('mkt.forgeType');
@@ -49,8 +50,10 @@ function imIsInstalled(item){
   const files=[...(state.files?.plugins||[]),...(state.files?.mods||[]),...(state.files?.datapacks||[])];
   const meta=state.contentConflicts?.metadata||{};
   return files.some(fn=>{
-    const fLow=String(fn).toLowerCase().replace(/\.disabled$/i,'').replace(/[^a-z0-9]/g,'');
+    const base=String(fn).toLowerCase().replace(/\.(disabled|deactivated)$/i,'').replace(/\.(wasm|dll|so|dylib|jar|zip)$/i,'');
+    const fLow=base.replace(/[^a-z0-9]/g,'');
     if(slug&&slug.length>=3&&fLow.includes(slug))return true;
+    if(item.source==='pumpkin'&&title&&title.length>=3&&fLow===title)return true;
     const m=meta[fn];
     const mId=String(m?.modId||'').toLowerCase().replace(/[^a-z0-9]/g,'');
     const mName=String(m?.name||'').toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -73,8 +76,11 @@ function renderMarket(items){
     const kind=x.kind||'plugin';
     const blocked=!!x.blocked;
     const installed=imIsInstalled(x);
-    const action=blocked?`<button type="button" class="btn secondary sm" data-market-open="${i}">${esc(t('mkt.cfOpenPage'))}</button>`:`<button type="button" class="btn ${installed?'secondary':'primary'} sm" data-market-install="${i}">${esc(installed?t('mkt.installedTag'):t('mkt.install'))}</button>`;
-    const badge=blocked?`<span class="mi-badge warn">${esc(t('mkt.cfBlocked'))}</span>`:'';
+    const isPumpkinSrc=x.source==='pumpkin';
+    const blockedBtnText=isPumpkinSrc?t('mkt.pumpkinOpenPage'):t('mkt.cfOpenPage');
+    const blockedBadgeText=isPumpkinSrc?(x.priceLabel||t('mkt.pumpkinPaid')):t('mkt.cfBlocked');
+    const action=blocked?`<button type="button" class="btn secondary sm" data-market-open="${i}">${esc(blockedBtnText)}</button>`:`<button type="button" class="btn ${installed?'secondary':'primary'} sm" data-market-install="${i}">${esc(installed?t('mkt.installedTag'):t('mkt.install'))}</button>`;
+    const badge=blocked?`<span class="mi-badge warn">${esc(blockedBadgeText)}</span>`:'';
     const itemLoaders=Array.isArray(x.loaders)?x.loaders:(x.loader?[x.loader]:[]);
     let isCompat=true;
     let compatBadge='';
@@ -107,7 +113,7 @@ function renderMarket(items){
     }
     const envBadge=(!isDatapack&&x.env?.normalized==='client-only')?`<span class="mi-badge compat-warn">${esc(t('mkt.clientOnlyTag'))}</span>`:'';
     const instBadge=installed?`<span class="mi-badge installed">${esc(t('mkt.installedTag'))}</span>`:'';
-    const kindLabel=imKindLabel(kind);
+    const kindLabel=imKindLabel(kind,x.source);
     return `<article class="market-item${isCompat?'':' incompatible'}" data-mid="${esc(x.id)}"><div class="market-icon">${x.icon?`<img src="${esc(x.icon)}" alt="" loading="lazy">`:'<svg viewBox="0 0 24 24"><path d="M4 7l8-4 8 4-8 4-8-4z"/><path d="M4 7v10l8 4 8-4V7"/></svg>'}</div><div class="mi-body"><div class="mi-top"><h3>${esc(x.title)}</h3><span class="mi-author">${esc(x.author||t('mkt.unknownAuthor'))}</span></div><div class="mi-badges"><span class="mi-badge src">${esc(x.source)}</span><span class="mi-badge kind-${esc(kind)}">${esc(kindLabel)}</span>${compatBadge}${envBadge}${instBadge}${badge}</div><p>${esc(x.description||t('mkt.noDescription'))}</p><div class="mi-foot"><small class="mono">${Number(x.downloads||0).toLocaleString()} dl</small>${action}</div></div></article>`;
   }).join('');
   $$('[data-market-install]').forEach(b=>b.onclick=()=>{
@@ -150,6 +156,9 @@ function imDetectServer(){
       loader: state.files.target.loader,
       software: state.files.target.software || state.files.target.loader
     };
+  }
+  if(state.files?.hasPumpkinConfig || /pumpkin/i.test(String(state.files?.nativeBinary||''))){
+    return {mc:'latest',loader:'pumpkin',software:'pumpkin'};
   }
   const jar=String(state.files?.jar||'');
   const mc=(jar.match(/\b(1\.\d{1,2}(?:\.\d{1,2})?|26\.\d{1,2})\b/)||[])[1]||null;
@@ -210,11 +219,16 @@ function imRenderCompat(){
     const loaderOk=srv.loader==='unknown'?null:(ld.length?imLoaderMatches(ld,srv.loader):null);
     cells.push(`<div class="im-compat-cell"><small>LOADER</small>${imBadge(ld.length?(loaderOk===null?null:loaderOk):null,ld.length?esc(ld.join(' / ')):'vanilla',loaderOk===false)}</div>`);
   } else {
-    const buildMc=(chosen&&chosen.gameVersions||[]).filter(Boolean);
-    const buildMcLabel=esc(buildMc.length?imFormatMcSpan(buildMc):(gameV||t('mkt.allVersionsShort')));
-    const buildMcTitle=buildMc.length?buildMc.join(', '):(gameV||'');
-    const mcMatches=!(chosen&&gameV&&buildMc.length&&!imMcStatus(gameV,buildMc).ok);
-    cells.push(`<div class="im-compat-cell im-compat-mc"${buildMcTitle?` title="${esc(buildMcTitle)}"`:''}><small>MINECRAFT</small>${imBadge(mcMatches,buildMcLabel,!mcMatches)}${(!mcMatches&&gameV)?`<small class="im-sub">${esc(t('mkt.serverShort',{v:gameV}))}</small>`:''}</div>`);
+    if(item.source==='pumpkin'){
+      const apiVer=chosen?.apiVersion||detail?.apiVersion||item.apiVersion||'WASM';
+      cells.push(`<div class="im-compat-cell im-compat-mc"><small>PUMPKIN API</small>${imBadge(true,esc(apiVer))}</div>`);
+    } else {
+      const buildMc=(chosen&&chosen.gameVersions||[]).filter(Boolean);
+      const buildMcLabel=esc(buildMc.length?imFormatMcSpan(buildMc):(gameV||t('mkt.allVersionsShort')));
+      const buildMcTitle=buildMc.length?buildMc.join(', '):(gameV||'');
+      const mcMatches=!(chosen&&gameV&&buildMc.length&&!imMcStatus(gameV,buildMc).ok);
+      cells.push(`<div class="im-compat-cell im-compat-mc"${buildMcTitle?` title="${esc(buildMcTitle)}"`:''}><small>MINECRAFT</small>${imBadge(mcMatches,buildMcLabel,!mcMatches)}${(!mcMatches&&gameV)?`<small class="im-sub">${esc(t('mkt.serverShort',{v:gameV}))}</small>`:''}</div>`);
+    }
     const chosenLds=(chosen&&chosen.loaders&&chosen.loaders.length)?chosen.loaders:(item.loaders||[]);
     let match=null;
     if(item.kind==='datapack'||chosenLds.map(l=>String(l).toLowerCase()).includes('datapack')){
@@ -268,7 +282,7 @@ function imSyncCompatAlert(){
   }
   alertEl.hidden=false;
   const lStr=srv.loader!=='unknown'?srv.loader:(chosenLds.length?chosenLds.join('/'):'Minecraft');
-  const vStr=srv.mc||(chosen.gameVersions?.length?chosen.gameVersions[0]:'any');
+  const vStr=(srv.mc&&srv.mc!=='latest')?srv.mc:(chosen.gameVersions?.length?chosen.gameVersions[0]:'latest');
   const buildLdr=chosenLds.length?chosenLds.join('/'):'unknown';
   const slStr=srv.software!=='unknown'?srv.software:(srv.loader!=='unknown'?srv.loader:'unknown');
   if(isCompat){
@@ -304,10 +318,10 @@ function imRenderWarns(){
     if(!isDatapack && envSrv==='unsupported')warns.push(t('im.warnClientOnly'));
     if(!isDatapack && envSrv==='optional')warns.push(t('im.warnOptional'));
     if(chosen&&gameV&&!imMcStatus(gameV,chosen.gameVersions||[]).ok)warns.push(t('im.warnMc',{v:esc((chosen.gameVersions||[]).slice(-1)[0]||'?'),s:esc(gameV)}));
-    const itemLoaders=item.loaders||[];
-    const groupMap={plugin:['paper','spigot','purpur','folia','bukkit'],forge:['forge','neoforge'],fabric:['fabric','quilt']};
-    const wanted=groupMap[item.kind];
-    if(wanted&&itemLoaders.length&&srv.loader!=='unknown'&&!itemLoaders.some(l=>wanted.includes(srv.loader)&&wanted.includes(l))&&!wanted.includes(srv.loader))warns.push(t('im.warnLoader',{l:esc(itemLoaders.join('/')),s:esc(srv.loader)}));
+    const itemLoaders=(chosen?.loaders&&chosen.loaders.length)?chosen.loaders:(item.loaders||[]);
+    if(!isDatapack&&itemLoaders.length&&srv.loader!=='unknown'&&imLoaderMatches(itemLoaders,srv.loader)===false){
+      warns.push(t('im.warnLoader',{l:esc(itemLoaders.join('/')),s:esc(srv.loader)}));
+    }
     warns.push(t('mkt.installsInto',{p:esc(item.kind==='datapack'?(state.files?.datapackFolder||'world/datapacks'):item.kind==='plugin'?'plugins':'mods')}));
   }
   el.innerHTML=warns.map(w=>`<li>${w}</li>`).join('');
@@ -344,7 +358,7 @@ function imDepCandidates(dep){
 function imDepInstalled(dep){
   const cands=imDepCandidates(dep);
   if(!cands.length)return false;
-  const active=[...(state.files?.plugins||[]),...(state.files?.mods||[]),...(state.files?.datapacks||[])].filter(f=>!/\.disabled$/i.test(f));
+  const active=[...(state.files?.plugins||[]),...(state.files?.mods||[]),...(state.files?.datapacks||[])].filter(f=>!/\.(disabled|deactivated)$/i.test(f));
   if(active.some(f=>{
     const fNorm=String(f).toLowerCase().replace(/[^a-z0-9]/g,'');
     return cands.some(c=>c.length>=3&&fNorm.includes(c));
@@ -409,7 +423,8 @@ function imVersionBits(v){
   const mc=mcList.length?(mcList.length>2?`${mcList[0]} – ${mcList[mcList.length-1]}`:mcList.join(', ')):'—';
   const bits=[new Date(v.date).toLocaleDateString()];
   if(v.size)bits.push(imFmtBytes(v.size));
-  bits.push(`Minecraft ${mc}`);
+  if(installState.item?.source==='pumpkin')bits.push('Pumpkin WASM');
+  else bits.push(`Minecraft ${mc}`);
   if(v.blocked)bits.push(t('mkt.cfBlocked'));
   return bits;
 }
@@ -442,6 +457,7 @@ function imRenderVersionPicker(){
   if(!allVs||!allVs.length){sec.hidden=true;if(list)list.hidden=true;if(cards)cards.hidden=true;if(controls)controls.hidden=true;return}
   sec.hidden=false;
   if(installState.detail.versionPickable===false){
+    if(!installState.versionId&&allVs[0])installState.versionId=allVs[0].id;
     sel.innerHTML='';
     const dd=sel.closest('.ol-dd');if(dd&&dd._olSync)dd._olSync();else sel.hidden=true;
     if(cards)cards.hidden=true;
@@ -704,11 +720,11 @@ function openInstallModal(item){
   trapFocus(m);
   $('#imTitle').textContent=item.title||'—';
   $('#imMeta').textContent=`${item.author||t('mkt.unknownAuthor')} · ${item.source} · ${t('mkt.downloads',{n:Number(item.downloads||0).toLocaleString()})}`;
-  $('#imKind').textContent=item.kind;
+  $('#imKind').textContent=item.source==='pumpkin'?'pumpkin':item.kind;
   const tp=$('#imTargetPill');
   if(tp){
     const sName=srv.software!=='unknown'?srv.software:srv.loader!=='unknown'?srv.loader:'auto';
-    tp.textContent=t('im.targetServer',{s:sName,v:srv.mc||'?'});
+    tp.textContent=t('im.targetServer',{s:sName,v:(srv.mc&&srv.mc!=='latest')?srv.mc:''}).trim();
   }
   const alt=$('#imCompatAlert');if(alt)alt.hidden=true;
   $('#imDesc').textContent=item.description||'';

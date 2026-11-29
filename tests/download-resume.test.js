@@ -35,7 +35,7 @@ function startServer({ supportRange, failFirst }) {
   {
     const { server, port } = await startServer({ supportRange: true, failFirst: false });
     const dest = path.join(tmp, 'a.bin');
-    await download(`http://127.0.0.1:${port}/a`, dest, () => {});
+    await download(`http://127.0.0.1:${port}/a`, dest, () => {}, null, { allowLocalhost: true });
     ck('clean download size', fs.statSync(dest).size === PAYLOAD.length);
     ck('clean download bytes', fs.readFileSync(dest).equals(PAYLOAD));
     server.close();
@@ -45,7 +45,7 @@ function startServer({ supportRange, failFirst }) {
   {
     const { server, port, count } = await startServer({ supportRange: true, failFirst: true });
     const dest = path.join(tmp, 'b.bin');
-    await download(`http://127.0.0.1:${port}/b`, dest, () => {});
+    await download(`http://127.0.0.1:${port}/b`, dest, () => {}, null, { allowLocalhost: true });
     ck('resumed download size', fs.statSync(dest).size === PAYLOAD.length);
     ck('resumed download bytes', fs.readFileSync(dest).equals(PAYLOAD));
     ck('resume used >1 request', count() >= 2);
@@ -57,7 +57,7 @@ function startServer({ supportRange, failFirst }) {
   {
     const { server, port } = await startServer({ supportRange: false, failFirst: true });
     const dest = path.join(tmp, 'c.bin');
-    await download(`http://127.0.0.1:${port}/c`, dest, () => {});
+    await download(`http://127.0.0.1:${port}/c`, dest, () => {}, null, { allowLocalhost: true });
     ck('non-range retry size', fs.statSync(dest).size === PAYLOAD.length);
     ck('non-range retry bytes', fs.readFileSync(dest).equals(PAYLOAD));
     server.close();

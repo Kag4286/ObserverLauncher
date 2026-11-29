@@ -19,10 +19,11 @@ Please include:
 
 The parts of this project that handle untrusted input or hold secrets are the most useful to look at:
 
-- The MCP server and its stdio bridge (token handling, the `/rpc` and `/resource` endpoints).
-- Remote access (the loopback HTTP server, its token, and its IP allowlist).
-- Anything that writes to disk or resolves a path (the `safeTarget` guard, downloads, archive extraction).
-- Secrets at rest (the launcher's encrypted store).
+- The MCP server and its stdio bridge (token handling, loopback/Host/Origin checks, the `/rpc` and `/resource` endpoints).
+- Remote access (the loopback HTTP server, its token, lockout-safe rate limiting, and IP allowlist).
+- Network downloads, webhooks, and skin fetchers (fail-closed SSRF / DNS-rebinding guards in `validate.js` and `http.js`).
+- Anything that writes to disk, spawns processes, or resolves paths (`safeTarget`, `ipc-guard.js`, JVM/executable path validation, archive extraction).
+- Secrets at rest and in transit (the launcher's encrypted store, `redactSettingsForRenderer`, and `logger.js` secret scrubbing).
 
 The app runs locally and has no server-side component and no user accounts, so issues that require an
 attacker to already have full control of the machine are out of scope.
@@ -37,7 +38,7 @@ be credited in the changelog unless you ask to stay anonymous.
 
 | Version | Supported |
 |---|---|
-| 8.0.x | :white_check_mark: Current release |
-| < 8.0 | :x: End of life |
+| 10.0.x | :white_check_mark: Current release |
+| < 10.0 | :x: End of life |
 
 Only the latest release receives security fixes. Users should always update to the newest version.

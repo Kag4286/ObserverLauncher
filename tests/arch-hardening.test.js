@@ -43,7 +43,6 @@ const WHITELIST = new Set([
   'server-files.js',    // writeEula: a tiny fixed-content file, rewriting is harmless
   'textures.js',        // texture buffer (binary, fully overwritten)
   'modpacks.js',        // staging dir write before an atomic move
-  'settings-handlers.js', // user-chosen export path (console export) + dialog target
 ]);
 const offenders = [];
 for (const f of fs.readdirSync(mainDir)) {

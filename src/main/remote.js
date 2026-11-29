@@ -105,14 +105,34 @@ function createRemoteServer(opts) {
   const readOnly = o.readOnly !== false;
   const h = o.handlers || {};
   const MAX = 64 * 1024;
-  const send = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
-  // Read + size-cap + JSON-parse a POST body, then hand the payload to cb. Shared by /command and
-  // /action so the boilerplate lives once (gotcha #20). Sends 413/400 itself and returns.
+  const SEC_HEADERS = {
+    'content-type': 'application/json',
+    'x-content-type-options': 'nosniff',
+    'cache-control': 'no-store',
+    'referrer-policy': 'no-referrer',
+    'x-frame-options': 'DENY',
+  };
+  const send = (res, code, obj) => { res.writeHead(code, SEC_HEADERS); res.end(JSON.stringify(obj)); };
+  // Read + byte-accurate size-cap + JSON-parse a POST body, then hand the payload to cb.
   const readJson = (req, res, cb) => {
-    let body = ''; let big = false;
-    req.on('data', c => { if (big) return; body += c; if (body.length > MAX) { big = true; send(res, 413, { ok: false, error: 'Request too large.' }); req.destroy(); } });
+    const chunks = []; let bytes = 0; let aborted = false;
+    req.on('error', () => { aborted = true; });
+    req.on('data', c => {
+      if (aborted) return;
+      const buf = Buffer.isBuffer(c) ? c : Buffer.from(c);
+      bytes += buf.length;
+      if (bytes > MAX) {
+        aborted = true;
+        req.pause();
+        res.writeHead(413, { ...SEC_HEADERS, connection: 'close' });
+        res.end(JSON.stringify({ ok: false, error: 'Request too large.' }), () => { try { req.destroy(); } catch {} });
+        return;
+      }
+      chunks.push(buf);
+    });
     req.on('end', () => {
-      if (big) return;
+      if (aborted) return;
+      const body = Buffer.concat(chunks).toString('utf8');
       let payload; try { payload = JSON.parse(body || '{}'); } catch { return send(res, 400, { ok: false, error: 'bad json' }); }
       cb(payload || {});
     });
@@ -139,6 +159,7 @@ function createRemoteServer(opts) {
   const allowedHosts = Array.isArray(o.allowedHosts) ? o.allowedHosts : parseAllowedHosts(o.allowedHosts);
   const sseClients = new Set();
   const MAX_SSE_CLIENTS = 10;
+  const MAX_SSE_PER_IP = 3;
   const sseHeartbeat = setInterval(() => {
     for (const c of sseClients) { try { c.res.write(': ping\n\n'); } catch { sseClients.delete(c); } }
   }, 20000);
@@ -177,7 +198,8 @@ function createRemoteServer(opts) {
         'cache-control': 'no-cache',
         'x-content-type-options': 'nosniff',
         'x-frame-options': 'DENY',
-        'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'",
+        'referrer-policy': 'no-referrer',
+        'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
       });
       return res.end(a.body);
     }
@@ -192,20 +214,30 @@ function createRemoteServer(opts) {
     authLimited.reset(ip);
     if (rateLimited(ip)) return send(res, 429, { ok: false, error: 'Too many requests.' });
     const inst = url.searchParams.get('instance') || '';
-    const run = async fn => { try { const r = await fn(); send(res, 200, { ok: true, data: r }); } catch (e) { try { if (typeof o.onError === 'function') o.onError(e); } catch {} send(res, 500, { ok: false, error: 'Internal error.' }); } };
+    const run = async fn => {
+      try { const r = await fn(); send(res, 200, { ok: true, data: r }); }
+      catch (e) {
+        try { if (typeof o.onError === 'function') o.onError(e); else require('./logger.js').error('remote', url.pathname, e); } catch {}
+        send(res, 500, { ok: false, error: 'Internal error.' });
+      }
+    };
     if (req.method === 'GET' && url.pathname === '/ui/config') return send(res, 200, { ok: true, data: { readOnly } });
     if (req.method === 'GET' && url.pathname === '/events') {
       if (sseClients.size >= MAX_SSE_CLIENTS) return send(res, 503, { ok: false, error: 'Too many live stream clients.' });
+      let perIp = 0;
+      for (const c of sseClients) { if (c.ip === ip) perIp++; }
+      if (perIp >= MAX_SSE_PER_IP) return send(res, 429, { ok: false, error: 'Too many live stream connections from this IP.' });
       if (typeof req.setTimeout === 'function') req.setTimeout(0);
       if (typeof res.setTimeout === 'function') res.setTimeout(0);
       res.writeHead(200, {
         'content-type': 'text/event-stream; charset=utf-8',
         'cache-control': 'no-cache, no-transform',
+        'x-content-type-options': 'nosniff',
         'connection': 'keep-alive',
         'x-accel-buffering': 'no',
       });
       res.write('retry: 3000\n: connected\n\n');
-      const client = { res, inst };
+      const client = { res, inst, ip };
       sseClients.add(client);
       const drop = () => { sseClients.delete(client); };
       req.on('close', drop);

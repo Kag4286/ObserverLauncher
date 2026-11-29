@@ -19,7 +19,7 @@ function serve(handler) {
     const { server, port, count } = await serve((req, res) => { res.writeHead(404); res.end('nope'); });
     const dest = path.join(tmp, 'a.bin');
     let threw = false;
-    try { await download(`http://127.0.0.1:${port}/a`, dest, () => {}); } catch { threw = true; }
+    try { await download(`http://127.0.0.1:${port}/a`, dest, () => {}, null, { allowLocalhost: true }); } catch { threw = true; }
     ck('404 -> throws', threw);
     ck('404 -> only 1 request (no retry)', count() === 1);
     ck('404 -> no .part leftover', !fs.existsSync(dest + '.part'));
@@ -34,7 +34,7 @@ function serve(handler) {
       res.writeHead(200, { 'content-length': PAY.length }); res.end(PAY);
     });
     const dest = path.join(tmp, 'b.bin');
-    const size = await download(`http://127.0.0.1:${port}/b`, dest, () => {});
+    const size = await download(`http://127.0.0.1:${port}/b`, dest, () => {}, null, { allowLocalhost: true });
     ck('503 -> retried then ok', size === PAY.length && fs.readFileSync(dest).equals(PAY));
     ck('503 -> used >1 request', count() >= 2);
     server.close();
@@ -48,7 +48,7 @@ function serve(handler) {
       res.writeHead(200, { 'content-length': PAY.length }); res.end(PAY);
     });
     const dest = path.join(tmp, 'c.bin');
-    const size = await download(`http://127.0.0.1:${port}/c`, dest, () => {});
+    const size = await download(`http://127.0.0.1:${port}/c`, dest, () => {}, null, { allowLocalhost: true });
     ck('short body -> retried to full size', size === PAY.length && fs.readFileSync(dest).equals(PAY));
     ck('short body -> used >1 request', count() >= 2);
     server.close();

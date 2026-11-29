@@ -6,20 +6,21 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const nbt = require('prismarine-nbt');
-const { serverFiles, readPlayerData, offlineUUID } = require('./server-files.js');
-const { readJsonList, writeJsonList, safeTarget } = require('./fs-utils.js');
+const { serverFiles, readPlayerData, findPlayerDataFile, offlineUUID } = require('./server-files.js');
+const { readJsonList, writeJsonList, safeTarget, writeFileAtomic } = require('./fs-utils.js');
 const { marketplaceError } = require('./http.js');
 const { isSafePlayerName, isSafeReason, isSafeUuid, isSafeIp } = require('./validate.js');
+const { sendConsoleCommand } = require('./server-lifecycle.js');
 
-// WARNING FIX: serverProcess can exit between the `if (ctx.serverProcess)` check and the write,
-// and a pipe that just closed makes stdin.write throw — which rejected the IPC and left the UI
-// with no toast. Returns false instead so the caller can surface a clear message.
-function writeCmd(ctx, cmd) {
+const PLAYER_BACKUP_RE = /^playerdata-([0-9a-f-]+)-(\d{4}-\d{2}-\d{2}T[\d-]+Z)\.dat$/i;
+const SAFE_DIMENSION_RE = /^[a-z0-9_.-]+:[a-z0-9_./-]+$/i;
+
+// Route online player commands through sendConsoleCommand (RCON-first, stdin fallback)
+// so op/whitelist/ban/save-all flush work on adopted servers and RCON-attached servers alike.
+async function writeCmd(ctx, cmd) {
   try {
-    if (!ctx.serverProcess || !ctx.serverProcess.stdin || !ctx.serverProcess.stdin.writable) return false;
-    ctx.serverProcess.stdin.write(cmd + '\r\n');
-    ctx.appendLog(`> ${cmd}`, 'command');
-    return true;
+    const r = await sendConsoleCommand(ctx, cmd);
+    return !!(r && r.ok);
   } catch { return false; }
 }
 function checkPlayerInput({ name, reason, uuid }) {
@@ -50,7 +51,7 @@ async function ensurePlayerDataFresh(ctx) {
   _lastSaveAll = Date.now();
   _saveAllBusy = true;
   try {
-    writeCmd(ctx, 'save-all flush');
+    await writeCmd(ctx, 'save-all flush');
     await new Promise(r => setTimeout(r, 500));
   } finally { _saveAllBusy = false; }
 }
@@ -79,7 +80,7 @@ async function whitelistToggle(ctx, { uuid, name, add }) {
   const bad = checkPlayerInput({ name, uuid });
   if (bad) return { ok: false, error: bad };
   if (ctx.serverProcess) {
-    if (!writeCmd(ctx, `whitelist ${add ? 'add' : 'remove'} ${name}`)) return { ok: false, error: 'The server just stopped — could not send the command.' };
+    if (!(await writeCmd(ctx, `whitelist ${add ? 'add' : 'remove'} ${name}`))) return { ok: false, error: 'The server just stopped — could not send the command.' };
   } else {
     const resolvedUuid = uuid || offlineUUID(name);
     let list = readJsonList(ctx.currentServerPath, 'whitelist.json').filter(x => !matchPlayerEntry(x, resolvedUuid, name));
@@ -100,7 +101,7 @@ async function banToggle(ctx, { uuid, name, ban, reason, ip }) {
     let cmd;
     if (byIp) cmd = ban ? `ban-ip ${String(ip).trim()}${reason ? ' ' + reason : ''}` : `pardon-ip ${String(ip).trim()}`;
     else cmd = ban ? `ban ${name} ${reason || ''}`.trim() : `pardon ${name}`;
-    if (!writeCmd(ctx, cmd)) return { ok: false, error: 'The server just stopped — could not send the command.' };
+    if (!(await writeCmd(ctx, cmd))) return { ok: false, error: 'The server just stopped — could not send the command.' };
   } else if (byIp) {
     // Offline IP ban: edit banned-ips.json directly (same shape the server writes).
     let list = readJsonList(ctx.currentServerPath, 'banned-ips.json').filter(x => x.ip !== String(ip).trim());
@@ -124,7 +125,7 @@ async function opToggle(ctx, { uuid, name, op, level }) {
   if (ctx.serverProcess) {
     // NOTE: vanilla `/op <name>` always grants level 4 — the server has no level argument online.
     const cmd = op ? `op ${name}` : `deop ${name}`;
-    if (!writeCmd(ctx, cmd)) return { ok: false, error: 'The server just stopped — could not send the command.' };
+    if (!(await writeCmd(ctx, cmd))) return { ok: false, error: 'The server just stopped — could not send the command.' };
   } else {
     const resolvedUuid = uuid || offlineUUID(name);
     let list = readJsonList(ctx.currentServerPath, 'ops.json').filter(x => !matchPlayerEntry(x, resolvedUuid, name));
@@ -141,30 +142,62 @@ function registerPlayers(ipcMain, ctx) {
   ipcMain.handle('player:op-toggle', async (_, args) => opToggle(ctx, args));
 
   ipcMain.handle('player:save', async (_, args) => savePlayer(ctx, args));
+  ipcMain.handle('player:backups', async (_, args) => listPlayerBackups(ctx, args || {}));
+  ipcMain.handle('player:restore-backup', async (_, args) => restorePlayerBackup(ctx, args || {}));
 }
 
 // Pure: apply validated edits to a player's .dat (backup first). Shared by IPC + MCP.
-async function savePlayer(ctx, { uuid, changes, clearInventory }) {
+async function savePlayer(ctx, { uuid, name, changes, clearInventory }) {
     try {
       if (ctx.serverProcess) return { ok: false, error: 'Stop the server before editing player data.' };
+      if (!ctx.currentServerPath) return { ok: false, error: 'Choose a server folder first.' };
       // SECURITY: uuid is joined into the player .dat path — reject non-UUID input up front.
-      if (!isSafeUuid(uuid)) return { ok: false, error: 'Invalid player UUID.' };
+      const hasUuid = isSafeUuid(uuid);
+      const hasName = typeof name === 'string' && name.length >= 1 && name.length <= 16;
+      if (uuid && !hasUuid) return { ok: false, error: 'Invalid player UUID.' };
+      if (!hasUuid && !hasName) return { ok: false, error: 'Invalid player UUID.' };
+      const ch = changes && typeof changes === 'object' ? changes : {};
       const clampedFields = [['health', 0, 20], ['food', 0, 20], ['saturation', 0, 20], ['xpLevel', 0, 2000000000], ['xpTotal', 0, 2000000000]];
       const v = {};
       for (const [key, min, max] of clampedFields) {
-        const raw = changes[key];
+        const raw = ch[key];
         if (raw === undefined || raw === null || raw === '') continue;
         const n = Number(raw);
         if (!Number.isFinite(n)) return { ok: false, error: `"${raw}" is not a valid number for ${key}.` };
         if (n < min || n > max) return { ok: false, error: `${key} must be between ${min} and ${max} (got ${n}).` };
         v[key] = n;
       }
-      if (changes.gameType !== undefined && changes.gameType !== null && changes.gameType !== '') {
-        const gt = Number(changes.gameType);
+      if (ch.gameType !== undefined && ch.gameType !== null && ch.gameType !== '') {
+        const gt = Number(ch.gameType);
         if (!Number.isInteger(gt) || gt < 0 || gt > 3) return { ok: false, error: 'Game mode must be 0 (Survival), 1 (Creative), 2 (Adventure), or 3 (Spectator).' };
         v.gameType = gt;
       }
-      const player = await readPlayerData(ctx.currentServerPath, uuid);
+      // Offline Position (X/Y/Z) rescue — rescues players trapped in corrupt chunks or void loops.
+      let newPos = null;
+      if (ch.pos !== undefined && ch.pos !== null) {
+        const coords = Array.isArray(ch.pos) ? ch.pos : [ch.pos.x, ch.pos.y, ch.pos.z];
+        const allEmpty = coords.every(c => c === undefined || c === null || c === '');
+        if (!allEmpty) {
+          const nums = coords.map(Number);
+          if (nums.length !== 3 || nums.some(n => !Number.isFinite(n))) {
+            return { ok: false, error: 'Position requires three valid numbers (X, Y, Z).' };
+          }
+          if (Math.abs(nums[0]) > 30000000 || Math.abs(nums[2]) > 30000000 || nums[1] < -2048 || nums[1] > 4096) {
+            return { ok: false, error: 'Position is outside valid world bounds (|X|,|Z| <= 30,000,000; Y between -2048 and 4096).' };
+          }
+          newPos = nums;
+        }
+      }
+      // Offline Dimension rescue.
+      let newDim = null;
+      if (ch.dimension !== undefined && ch.dimension !== null && String(ch.dimension).trim() !== '') {
+        const dim = String(ch.dimension).trim();
+        if (dim.length > 128 || !SAFE_DIMENSION_RE.test(dim)) {
+          return { ok: false, error: 'Invalid dimension identifier (expected e.g. minecraft:overworld).' };
+        }
+        newDim = dim;
+      }
+      const player = await readPlayerData(ctx.currentServerPath, hasUuid ? uuid : null, hasName ? name : undefined);
       const root = player.parsed.parsed.value;
       const set = (key, type, value) => { if (value !== undefined) root[key] = { type, value }; };
       set('Health', 'float', v.health);
@@ -173,6 +206,15 @@ async function savePlayer(ctx, { uuid, changes, clearInventory }) {
       set('XpLevel', 'int', v.xpLevel);
       set('XpTotal', 'int', v.xpTotal);
       set('playerGameType', 'int', v.gameType);
+      if (newPos) {
+        root.Pos = { type: 'list', value: { type: 'double', value: newPos } };
+        // Zero motion & fall distance so a player rescued from the void does not die on join.
+        root.Motion = { type: 'list', value: { type: 'double', value: [0, 0, 0] } };
+        root.FallDistance = { type: 'float', value: 0 };
+      }
+      if (newDim) {
+        root.Dimension = { type: 'string', value: newDim };
+      }
       // BUGFIX: on 1.21.5+/26.x servers the worn armor and off-hand item live in the
       // top-level `equipment` compound, NOT in Inventory — so clearing only Inventory
       // left armor + offhand untouched (the button's label promised otherwise).
@@ -183,14 +225,106 @@ async function savePlayer(ctx, { uuid, changes, clearInventory }) {
       }
       const backupDir = safeTarget(ctx.currentServerPath, 'observerlauncher-backups');
       fs.mkdirSync(backupDir, { recursive: true });
-      const backup = path.join(backupDir, `playerdata-${uuid}-${new Date().toISOString().replace(/[:.]/g, '-')}.dat`);
+      const backupId = hasUuid ? uuid : path.basename(player.file, '.dat');
+      const backup = path.join(backupDir, `playerdata-${backupId}-${new Date().toISOString().replace(/[:.]/g, '-')}.dat`);
       fs.copyFileSync(player.file, backup);
       // ATOMIC: a plain writeFileSync can leave a truncated .dat if the app is killed mid-write —
       // the file being written is the one that breaks. writeFileAtomic writes a temp then renames.
-      const { writeFileAtomic } = require('./fs-utils.js');
       writeFileAtomic(player.file, zlib.gzipSync(nbt.writeUncompressed(player.parsed.parsed, player.type)));
-      return { ok: true, backup: path.basename(backup), data: (await readPlayerData(ctx.currentServerPath, uuid)).data };
+      return { ok: true, backup: path.basename(backup), data: (await readPlayerData(ctx.currentServerPath, hasUuid ? uuid : null, hasName ? name : undefined)).data };
     } catch (error) { return marketplaceError(error); }
 }
 
-module.exports = { registerPlayers, readPlayer, whitelistToggle, banToggle, opToggle, savePlayer, checkPlayerInput };
+function collectPlayerBackupIds(root, uuid, name) {
+  const ids = new Set();
+  const addId = val => {
+    if (!val) return;
+    const low = String(val).toLowerCase();
+    ids.add(low);
+    ids.add(low.replace(/-/g, ''));
+  };
+  if (isSafeUuid(uuid)) addId(uuid);
+  if (typeof name === 'string' && name.length >= 1 && name.length <= 16) addId(offlineUUID(name));
+  try {
+    const files = serverFiles(root);
+    const liveFile = findPlayerDataFile(root, files.properties, isSafeUuid(uuid) ? uuid : null, name);
+    if (liveFile) addId(path.basename(liveFile, '.dat'));
+  } catch {}
+  return ids;
+}
+
+async function listPlayerBackups(ctx, { uuid, name } = {}) {
+  try {
+    if (!ctx.currentServerPath) return { ok: false, error: 'Choose a server folder first.' };
+    if (uuid && !isSafeUuid(uuid)) return { ok: false, error: 'Invalid player UUID.' };
+    const ids = collectPlayerBackupIds(ctx.currentServerPath, uuid, name);
+    if (!ids.size) return { ok: false, error: 'Provide a valid player UUID or name.' };
+    const backupDir = safeTarget(ctx.currentServerPath, 'observerlauncher-backups');
+    if (!backupDir || !fs.existsSync(backupDir)) return { ok: true, backups: [] };
+    const entries = fs.readdirSync(backupDir, { withFileTypes: true });
+    const out = [];
+    for (const ent of entries) {
+      if (!ent.isFile()) continue;
+      const m = ent.name.match(PLAYER_BACKUP_RE);
+      if (!m) continue;
+      const fileUuid = m[1].toLowerCase();
+      if (!ids.has(fileUuid) && !ids.has(fileUuid.replace(/-/g, ''))) continue;
+      const full = path.join(backupDir, ent.name);
+      try {
+        const st = fs.statSync(full);
+        // Convert filename stamp `2026-11-28T14-05-12-123Z` back to ISO timestamp for display.
+        const tsIso = m[2].replace(/T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, 'T$1:$2:$3.$4Z');
+        out.push({ name: ent.name, size: st.size, mtime: st.mtimeMs, createdAt: tsIso });
+      } catch {}
+    }
+    out.sort((a, b) => (b.mtime || 0) - (a.mtime || 0) || b.name.localeCompare(a.name));
+    return { ok: true, backups: out };
+  } catch (error) { return marketplaceError(error); }
+}
+
+async function restorePlayerBackup(ctx, { uuid, name, backupName } = {}) {
+  try {
+    if (ctx.serverProcess) return { ok: false, error: 'Stop the server before restoring player data.' };
+    if (!ctx.currentServerPath) return { ok: false, error: 'Choose a server folder first.' };
+    if (uuid && !isSafeUuid(uuid)) return { ok: false, error: 'Invalid player UUID.' };
+    const rawName = String(backupName || '').trim();
+    const m = rawName.match(PLAYER_BACKUP_RE);
+    if (!m || rawName.includes('/') || rawName.includes('\\') || rawName.includes('..')) {
+      return { ok: false, error: 'Invalid player backup file name.' };
+    }
+    const backupDir = safeTarget(ctx.currentServerPath, 'observerlauncher-backups');
+    const src = safeTarget(backupDir, rawName);
+    if (!src || !fs.existsSync(src)) return { ok: false, error: 'Backup file not found.' };
+
+    // Verify ownership: the backup UUID must belong to this player (prevents cross-player overwrite).
+    const allowedIds = collectPlayerBackupIds(ctx.currentServerPath, uuid, name);
+    const backupUuid = m[1].toLowerCase();
+    if (allowedIds.size && !allowedIds.has(backupUuid) && !allowedIds.has(backupUuid.replace(/-/g, ''))) {
+      return { ok: false, error: 'Selected backup does not belong to this player.' };
+    }
+
+    // Validate the backup file is actually readable NBT before touching the live player .dat.
+    const buf = fs.readFileSync(src);
+    try { await nbt.parse(buf); } catch {
+      return { ok: false, error: 'Backup file is corrupted or not valid NBT.' };
+    }
+
+    const files = serverFiles(ctx.currentServerPath);
+    const target = findPlayerDataFile(ctx.currentServerPath, files.properties, isSafeUuid(uuid) ? uuid : backupUuid, name);
+    if (!target) return { ok: false, error: 'Target player data file not found in world folder.' };
+
+    // Take a safety snapshot of the current .dat before overwriting so restore is always reversible.
+    const safetyId = isSafeUuid(uuid) ? uuid : path.basename(target, '.dat');
+    const safetyName = `playerdata-${safetyId}-${new Date().toISOString().replace(/[:.]/g, '-')}.dat`;
+    const safetyPath = path.join(backupDir, safetyName);
+    if (fs.existsSync(target) && path.resolve(safetyPath) !== path.resolve(src)) {
+      fs.copyFileSync(target, safetyPath);
+    }
+
+    writeFileAtomic(target, buf);
+    const refreshed = await readPlayerData(ctx.currentServerPath, isSafeUuid(uuid) ? uuid : backupUuid, name);
+    return { ok: true, restored: rawName, safetyBackup: safetyName, data: refreshed.data };
+  } catch (error) { return marketplaceError(error); }
+}
+
+module.exports = { registerPlayers, readPlayer, whitelistToggle, banToggle, opToggle, savePlayer, listPlayerBackups, restorePlayerBackup, checkPlayerInput };

@@ -10,7 +10,7 @@ let pass = 0, fail = 0;
 const ck = (n, c) => c ? (pass++, console.log('PASS', n)) : (fail++, console.log('FAIL', n));
 
 const src = p => fs.readFileSync(path.join(__dirname, '..', 'src', ...p.split('/')), 'utf8');
-const toolsSrc = src('mcp/tools.js');
+const toolsSrc = src('mcp/tools.js') + '\n' + src('mcp/tools-content.js');
 const mpSrc = src('main/marketplace.js');
 
 (async () => {

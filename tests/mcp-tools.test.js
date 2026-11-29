@@ -101,8 +101,8 @@ check('plan_modpack is read', getTool('plan_modpack')?.risk === 'read');
 check('plan_modpack requires items', (getTool('plan_modpack').inputSchema.required || []).includes('items'));
 // REGRESSION (review): normalizePlanItem must accept 'curseforge', else CF items are silently
 // coerced to Modrinth and resolve the wrong project. Parse the source allowlist from tools.js.
-const toolsSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'mcp', 'tools.js'), 'utf8');
-check('normalizePlanItem allows curseforge', /\['modrinth', 'hangar', 'spigot', 'curseforge'\]/.test(toolsSrc));
+const toolsSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'mcp', 'tools-content.js'), 'utf8');
+check('normalizePlanItem allows curseforge', /\['modrinth', 'hangar', 'spigot', 'curseforge'/.test(toolsSrc));
 check('tool exists: assemble_modpack', !!getTool('assemble_modpack'));
 check('assemble_modpack is write', getTool('assemble_modpack')?.risk === 'write');
 check('assemble_modpack requires items', (getTool('assemble_modpack').inputSchema.required || []).includes('items'));

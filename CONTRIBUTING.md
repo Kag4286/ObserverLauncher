@@ -14,7 +14,7 @@ Thanks for taking a look. This project is small, so the process is intentionally
 ```bash
 npm install
 npm start        # launch the app in development mode
-npm test         # unit/regression suite (node tests/run.js — 191 test files)
+npm test         # unit/regression suite (node tests/run.js — 197 test files)
 npm run test:e2e # Playwright smoke tests against the real Electron app
 ```
 
@@ -26,11 +26,13 @@ plus a window-less entry point that reuses the exact same backend:
   `src/main/`:
   - Feature modules (stateful, take `ipcMain` + `ctx`): `context.js`, `server-lifecycle.js`,
     `backups.js`, `players.js`, `marketplace.js`, `modpacks.js`, `wizard.js`, `settings-handlers.js`,
+    `instances-handlers.js`, `integrations-handlers.js`, `java-installer.js`,
     `content-handlers.js`, `app-lifecycle.js`, `scheduler.js`, `tunnel.js`, `orphan.js`,
     `orphan-prompt.js`, `rcon.js`, `runtime-state.js`, `tunnel-manager.js`, `remote.js`,
     `pinggy-tunnel.js` (per-instance ssh child for the Bedrock UDP tunnel), `bulk-instances.js`
     (pure start-all/stop-all planners), `prometheus.js` (the loopback `/metrics` endpoint).
   - Plain helpers (testable without an Electron window): `settings.js`, `fs-utils.js`, `http.js`,
+    `ipc-guard.js`, `logger.js`, `pumpkin-market.js` (Pumpkin Market `.wasm` catalog & binary magic verification),
     `java.js`, `server-files.js`, `network.js`, `editor.js`, `worldmap.js` (chunk decompression, biomes, relief and clearBiomeCaches), `textures.js`,
     `validate.js` (IPC & SSRF guards covering IPv4/IPv6 loopback, link-local, ULA, multicast, and private ranges),
     `migrations.js`, `kill.js`, `server-metrics.js`, `server-poll.js`, `curseforge.js`
@@ -76,7 +78,7 @@ plus a window-less entry point that reuses the exact same backend:
   command (`status`, `start`, `stop`, `logs`, `backup`, `doctor`, `templates`, `docker create`, …) and
   is `bin.observer`. Both must stay Electron-free (see the guard test above).
 
-- **MCP** (`src/mcp/`) — local-only AI integration. `tools.js` is the tool registry (name, risk tier, schema, annotations, outputSchema, handler): read tools run freely, write tools ask in-app, destructive always ask — EXCEPT that `mcpAutoAllowWrite` also auto-allows the lifecycle actions (start/stop/restart/force-stop). `server.js` is a loopback HTTP server (127.0.0.1, random port, fresh token) started when enabled; `bridge.js` is a dependency-free stdio MCP server a client launches that forwards calls to the app (runs on the app's own binary via `ELECTRON_RUN_AS_NODE=1`, no system Node needed). **The bridge is extracted standalone (it cannot `require()` app modules), so every surface is served by `server.js` over HTTP and fetched by the bridge**: `/tools`, `/prompts` (+`/prompt`), `/resources`, `/resource-templates`, `/resource`, `/rpc`, `/health`. `prompts.js` (pure) defines the workflow prompts; `resources.js` is the SINGLE SOURCE for the static resource list + RFC 6570 templates + resolver. `confirm.js` bridges write/destroy calls to the in-app dialog. `doctor.js` holds the Server-Doctor diagnostics — pure, testable helpers (console-log analysis, crash summarising, `server.properties` validation, bytecode class version checking for Java mismatches, composite health check). `repair.js` holds the Autonomous Doctor logic (crash-loop / RAM-pressure detection, the `propose_fix` repair planner, and marketplace mod-name matching); `modpack-plan.js` resolves candidate projects into an install plan with versions + required dependencies. Security: token is constant-time compared + fail-closed, `/resource` goes through the rate limiter and the per-instance ALS scope, `safeTarget` is fail-CLOSED.
+- **MCP** (`src/mcp/`) — local-only AI integration. `tools.js` is the facade/registry over domain modules (`tools-common.js`, `tools-status.js`, `tools-files.js`, `tools-content.js`, `tools-players.js`, `tools-lifecycle.js`, `tools-instances.js`, `tools-diagnostics.js`) defining each tool's name, risk tier, schema, annotations, outputSchema, and handler: read tools run freely, write tools ask in-app, destructive always ask — EXCEPT that `mcpAutoAllowWrite` also auto-allows the lifecycle actions (start/stop/restart/force-stop). `server.js` is a loopback HTTP server (127.0.0.1, random port, fresh token) started when enabled; `bridge.js` is a dependency-free stdio MCP server a client launches that forwards calls to the app (runs on the app's own binary via `ELECTRON_RUN_AS_NODE=1`, no system Node needed). **The bridge is extracted standalone (it cannot `require()` app modules), so every surface is served by `server.js` over HTTP and fetched by the bridge**: `/tools`, `/prompts` (+`/prompt`), `/resources`, `/resource-templates`, `/resource`, `/rpc`, `/health`. `prompts.js` (pure) defines the workflow prompts; `resources.js` is the SINGLE SOURCE for the static resource list + RFC 6570 templates + resolver. `confirm.js` bridges write/destroy calls to the in-app dialog. `doctor.js` holds the Server-Doctor diagnostics — pure, testable helpers (console-log analysis, crash summarising, `server.properties` validation, bytecode class version checking for Java mismatches, composite health check). `repair.js` holds the Autonomous Doctor logic (crash-loop / RAM-pressure detection, the `propose_fix` repair planner, and marketplace mod-name matching); `modpack-plan.js` resolves candidate projects into an install plan with versions + required dependencies. Security: token is constant-time compared + fail-closed, `/resource` goes through the rate limiter and the per-instance ALS scope, `safeTarget` is fail-CLOSED.
 
 - **Preload** (`src/preload.js`) — the **only** bridge between main and renderer. It exposes
   `window.observer.*` over `contextBridge`. `contextIsolation` is on and `nodeIntegration` is off,

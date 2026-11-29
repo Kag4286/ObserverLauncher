@@ -75,6 +75,8 @@ function createContext() {
       restartAfterStop: null, // settings to relaunch with after a user-requested restart (else null)
       restartTimer: null,
       restartAttempts: 0,
+      stabilityTimer: null,
+      pendingUpdateSession: null,
       shutdownTimer: null,
       adoptWatchTimer: null, // M8 re-attach: liveness poll for an adopted (foreign) process
       autoBackupTimer: null,
@@ -128,7 +130,7 @@ function createContext() {
     'currentServerPath', 'serverProcess', 'javaInfo', 'consoleBuffer', 'sampleTimer',
     'previousCpu', 'monitoredPid', 'live', 'metricsHistory', 'metricsLong', 'currentSoftware',
     'autoPollTimer', 'suppressStatusUntil', 'lastManualCommandAt', 'manualStop',
-    'restartAfterStop', 'restartTimer', 'restartAttempts', 'shutdownTimer', 'adoptWatchTimer', 'autoBackupTimer', 'schedulerTimer',
+    'restartAfterStop', 'restartTimer', 'restartAttempts', 'stabilityTimer', 'pendingUpdateSession', 'shutdownTimer', 'adoptWatchTimer', 'autoBackupTimer', 'schedulerTimer',
     'schedulerLastFired', 'serverStatus', 'waitingForDone', 'runtimeInstanceId',
     'backupInProgress', 'lastAutoBackupAt', 'buildProcess', 'rcon', 'tpsUnsupported', 'sparkAvailable',
     'wizardAbort', 'contentWatcher', 'contentWatchers', 'contentWatchDebounce',

@@ -1,6 +1,5 @@
 // App window lifecycle + auto-update + graceful quit (extracted from main.js).
 const path = require('path');
-const { pathToFileURL } = require('url');
 const { app, BrowserWindow, protocol } = require('electron');
 const { killTree } = require('./kill.js');
 const { loadSettings } = require('./settings.js');
@@ -10,6 +9,8 @@ const { startMetrics } = require('./server-lifecycle.js');
 const { startAutoBackupWatcher } = require('./backups.js');
 const { startScheduler } = require('./scheduler.js');
 const { cleanOrphanTmp } = require('./fs-utils.js');
+const { getAllowedAppUrl } = require('./ipc-guard.js');
+const logger = require('./logger.js');
 const textures = require('./textures');
 
 async function createWindow(ctx) {
@@ -25,17 +26,21 @@ async function createWindow(ctx) {
   };
   if (process.platform === 'win32') Object.assign(winOpts, { titleBarStyle: 'hidden', titleBarOverlay: { color: '#08090a', symbolColor: '#e9edf0', height: 42 } });
   ctx.win = new BrowserWindow(winOpts);
-  // SECURITY: the renderer must never navigate away from the bundled local index.html, and no
-  // window.open() should ever create a real window. Blocking arbitrary file:// navigations prevents
-  // dragged-and-dropped local HTML files from inheriting the preload bridge (window.observer).
-  const allowedAppUrl = pathToFileURL(path.join(__dirname, '..', 'renderer', 'index.html')).href;
+  // SECURITY: the renderer must never navigate away from the bundled local index.html, attach
+  // a <webview>, grant browser permissions, or create popup windows. Blocking arbitrary file://
+  // navigations prevents dragged-and-dropped local HTML files from inheriting window.observer.
+  const allowedAppUrl = getAllowedAppUrl();
   ctx.win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  ctx.win.webContents.on('will-attach-webview', (e) => e.preventDefault());
   ctx.win.webContents.on('will-navigate', (e, url) => {
     const clean = String(url || '').split('#')[0].split('?')[0];
     if (clean !== allowedAppUrl) e.preventDefault();
   });
   try {
     ctx.win.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+    if (typeof ctx.win.webContents.session.setPermissionCheckHandler === 'function') {
+      ctx.win.webContents.session.setPermissionCheckHandler(() => false);
+    }
   } catch {}
   // v8.1.1 (low RAM): trim transient Chromium HTTP/image caches & terminate worldmap worker on minimize.
   ctx.win.on('minimize', () => {
@@ -107,92 +112,141 @@ function setupAutoUpdater(ctx, ipcMain) {
   });
 }
 
+// Unified shutdown coordinator (replaces the split before-quit handlers in main.js + app-lifecycle.js).
+// Stops all auxiliary servers/services, clears all per-instance timers/watchers, sends graceful
+// RCON-first `stop` to every running instance, and returns live status helpers so quit finishes
+// immediately when servers exit (fixing the 10-second hang caused by polling a stale PID snapshot).
+function shutdownAll(ctx, opts = {}) {
+  const killFn = typeof opts.killFn === 'function' ? opts.killFn : killTree;
+  const sendStopFn = typeof opts.sendStopFn === 'function'
+    ? opts.sendStopFn
+    : ((c) => require('./server-lifecycle.js').sendConsoleCommand(c, 'stop'));
+
+  // 1. Stop auxiliary services & flush metrics (Prometheus, Remote, MCP, Discord RPC, Tunnels).
+  try { if (typeof ctx.stopPrometheus === 'function') ctx.stopPrometheus(); } catch (e) { logger.warn('shutdown', 'stopPrometheus failed', e); }
+  try { if (typeof ctx.stopRemoteServer === 'function') ctx.stopRemoteServer(); } catch (e) { logger.warn('shutdown', 'stopRemoteServer failed', e); }
+  try { if (typeof ctx.stopMcpServer === 'function') ctx.stopMcpServer(); } catch (e) { logger.warn('shutdown', 'stopMcpServer failed', e); }
+  try { if (ctx.discordRpc && typeof ctx.discordRpc.stop === 'function') ctx.discordRpc.stop(); } catch {}
+  try {
+    const stopT = opts.stopTunnelFn || require('./tunnel.js').stopTunnel;
+    if (typeof stopT === 'function') stopT(ctx);
+  } catch {}
+  try {
+    const stopP = opts.stopPinggyFn || require('./pinggy-tunnel.js').stopAllPinggy;
+    if (typeof stopP === 'function') stopP(ctx);
+  } catch {}
+  try { require('./metrics-store.js').flushAll(); } catch {}
+
+  // 2. Clear timers and file watchers across ALL instances.
+  clearInterval(ctx.sampleTimer);
+  try {
+    const ids = ctx.instances ? [...ctx.instances.keys()] : [];
+    for (const id of ids) {
+      const st = ctx.instances.get(id);
+      if (!st) continue;
+      clearTimeout(st.restartTimer);
+      clearTimeout(st.stabilityTimer);
+      clearTimeout(st.pinggyRestartTimer);
+      clearTimeout(st.contentWatchDebounce);
+      clearTimeout(st.edWatchDebounce);
+      clearInterval(st.sampleTimer);
+      clearInterval(st.autoPollTimer);
+      clearInterval(st.autoBackupTimer);
+      clearInterval(st.schedulerTimer);
+      clearInterval(st.shutdownTimer);
+      clearInterval(st.adoptWatchTimer);
+      try { if (st.contentWatcher) st.contentWatcher.close(); } catch {}
+      try { if (Array.isArray(st.contentWatchers)) st.contentWatchers.forEach(w => { try { w.close(); } catch {} }); } catch {}
+      try { if (st.edWatcher) st.edWatcher.close(); } catch {}
+    }
+  } catch {}
+  clearTimeout(ctx.restartTimer);
+  clearTimeout(ctx.stabilityTimer);
+  clearInterval(ctx.autoPollTimer);
+  clearInterval(ctx.autoBackupTimer);
+  clearInterval(ctx.schedulerTimer);
+
+  // 3. Stop persistent helpers (PowerShell host + World Map worker thread).
+  try { if (opts.disposeHelpers !== false) require('./platform/ps-host.js').dispose(); } catch {}
+  try { if (opts.disposeHelpers !== false) require('./worldmap-worker.js').terminate().catch(() => {}); } catch {}
+
+  // 4. Collect every running instance and issue a graceful stop (RCON-first, stdin fallback).
+  const targets = [];
+  const ids = [];
+  try { for (const k of ctx.instances.keys()) ids.push(k); } catch {}
+  const active = ctx.activeInstanceId || 'default';
+  if (!ids.includes(active)) ids.push(active);
+  for (const id of ids) {
+    try {
+      ctx.runInInstance(id, () => {
+        const proc = ctx.serverProcess;
+        const build = ctx.buildProcess;
+        if (!proc && !build) return;
+        const extra = [];
+        if (ctx.monitoredPid) extra.push(ctx.monitoredPid);
+        try {
+          const rec = require('./runtime-state.js').getInstanceProcess(id);
+          if (rec && rec.javaPid) extra.push(rec.javaPid);
+        } catch {}
+        targets.push({
+          id,
+          serverPid: proc && proc.pid ? proc.pid : (build && build.pid ? build.pid : null),
+          extraPids: extra.filter(Boolean),
+        });
+        ctx.manualStop = true;
+        if (proc) {
+          Promise.resolve(sendStopFn(ctx)).catch(() => {
+            try { if (proc.stdin && proc.stdin.writable) proc.stdin.write('stop\r\n'); } catch {}
+          });
+        }
+        if (build && build.pid) { try { killFn(build.pid); } catch {} }
+      });
+    } catch {}
+  }
+
+  const isTargetAlive = (t) => {
+    const st = ctx.instances && ctx.instances.get(t.id);
+    if (!st) return false;
+    return !!(st.serverProcess || st.buildProcess) && st.serverStatus !== 'stopped';
+  };
+  const isAnyAlive = () => targets.some(isTargetAlive);
+  const forceKillSurvivors = () => {
+    const killed = [];
+    for (const t of targets) {
+      if (!isTargetAlive(t)) continue;
+      const st = ctx.instances && ctx.instances.get(t.id);
+      const pids = new Set();
+      if (st && st.serverProcess && st.serverProcess.pid) pids.add(st.serverProcess.pid);
+      else if (t.serverPid) pids.add(t.serverPid);
+      if (st && st.monitoredPid) pids.add(st.monitoredPid);
+      for (const p of t.extraPids) pids.add(p);
+      for (const pid of pids) {
+        try { killFn(pid); killed.push(pid); } catch {}
+      }
+    }
+    return killed;
+  };
+  return { targets, isAnyAlive, forceKillSurvivors };
+}
+
 function setupQuitHandler(ctx) {
   let quitHandled = false;
-  // v6.0.0 FIX (process leak): collect the pids to stop for EVERY instance, not just the active one.
-  // A background instance's java, or a detached java whose cmd.exe is gone, must be killed on quit or
-  // it survives the launcher. Returns [{ id, serverPid, extraPids[] }] inside the instance's ALS scope.
-  const gatherRunningInstances = () => {
-    const out = [];
-    let ids = [];
-    try { ids = [...ctx.instances.keys()]; } catch {}
-    // Always include the active instance even if it is not in the map yet.
-    const active = ctx.activeInstanceId || 'default';
-    if (!ids.includes(active)) ids.push(active);
-    for (const id of ids) {
-      try {
-        ctx.runInInstance(id, () => {
-          const proc = ctx.serverProcess;
-          const build = ctx.buildProcess;
-          if (!proc && !build) return;
-          const extra = [];
-          if (ctx.monitoredPid) extra.push(ctx.monitoredPid);
-          // The runtime record may carry a detached java pid the in-memory handle never saw.
-          try {
-            const rec = require('./runtime-state.js').getInstanceProcess(id);
-            if (rec && rec.javaPid) extra.push(rec.javaPid);
-          } catch {}
-          out.push({ id, serverPid: proc && proc.pid ? proc.pid : (build && build.pid ? build.pid : null), proc, extraPids: extra.filter(Boolean) });
-          ctx.manualStop = true;
-          try { if (proc && proc.stdin && proc.stdin.writable) proc.stdin.write('stop\r\n'); } catch {}
-          if (build) { try { killTree(build.pid); } catch {} }
-        });
-      } catch {}
-    }
-    return out;
-  };
   app.on('before-quit', event => {
-    clearInterval(ctx.sampleTimer);
-    // v8.1.1: clean up timers and file watchers across ALL instances, not only the active one.
-    try {
-      const ids = ctx.instances ? [...ctx.instances.keys()] : [];
-      for (const id of ids) {
-        const st = ctx.instances.get(id);
-        if (!st) continue;
-        clearTimeout(st.restartTimer);
-        clearTimeout(st.stabilityTimer);
-        clearTimeout(st.pinggyRestartTimer);
-        clearTimeout(st.contentWatchDebounce);
-        clearTimeout(st.edWatchDebounce);
-        clearInterval(st.sampleTimer);
-        clearInterval(st.autoPollTimer);
-        clearInterval(st.autoBackupTimer);
-        clearInterval(st.schedulerTimer);
-        clearInterval(st.shutdownTimer);
-        clearInterval(st.adoptWatchTimer);
-        try { if (st.contentWatcher) st.contentWatcher.close(); } catch {}
-        try { if (Array.isArray(st.contentWatchers)) st.contentWatchers.forEach(w => { try { w.close(); } catch {} }); } catch {}
-        try { if (st.edWatcher) st.edWatcher.close(); } catch {}
-      }
-    } catch {}
-    clearTimeout(ctx.restartTimer);
-    clearInterval(ctx.autoPollTimer);
-    clearInterval(ctx.autoBackupTimer);
-    clearInterval(ctx.schedulerTimer);
-    // 2.4.0: stop the persistent PowerShell host so its process does not linger after quit.
-    try { require('./platform/ps-host.js').dispose(); } catch {}
-    // v8.1.1: terminate the World Map worker thread if running so it exits cleanly on quit.
-    try { require('./worldmap-worker.js').terminate().catch(() => {}); } catch {}
-    // v9.0.2: clear Discord Rich Presence activity before quit.
-    try { if (ctx.discordRpc) ctx.discordRpc.stop(); } catch {}
     if (quitHandled) return;
-    const targets = gatherRunningInstances();
-    if (!targets.length) return;
+    const { targets, isAnyAlive, forceKillSurvivors } = shutdownAll(ctx);
+    if (!targets.length || !isAnyAlive()) return;
     event.preventDefault();
     quitHandled = true;
     const deadline = Date.now() + 10000;
     const waitStop = setInterval(() => {
-      // Still inside the timeout? Check every instance's server pid again.
-      let anyAlive = false;
-      for (const t of targets) { if (t.serverPid) { anyAlive = true; break; } }
-      if (anyAlive && Date.now() < deadline) return;
+      if (isAnyAlive() && Date.now() < deadline) return;
       clearInterval(waitStop);
-      for (const t of targets) {
-        if (t.serverPid) { try { killTree(t.serverPid); } catch {} }
-        for (const p of t.extraPids) { try { killTree(p); } catch {} }
+      if (isAnyAlive()) {
+        logger.warn('shutdown', 'Graceful stop timed out after 10s; force-killing surviving servers');
+        forceKillSurvivors();
       }
-      setTimeout(() => app.quit(), 200);
-    }, 250);
+      setTimeout(() => app.quit(), 150);
+    }, 200);
   });
 }
 
@@ -223,4 +277,4 @@ async function initApp(ctx, ipcMain) {
   startScheduler(ctx);
 }
 
-module.exports = { killTree, createWindow, setupAutoUpdater, setupQuitHandler, initApp, updatePolicyOf, UPDATE_POLICIES };
+module.exports = { killTree, createWindow, setupAutoUpdater, setupQuitHandler, shutdownAll, initApp, updatePolicyOf, UPDATE_POLICIES };
