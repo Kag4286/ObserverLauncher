@@ -116,7 +116,7 @@ async function createServerFiles(ctx, { software, version }) {
       if (process.platform !== 'win32') {
         try { if (fs.existsSync(finalBin)) fs.chmodSync(finalBin, 0o755); } catch {}
       }
-      const tomlPath = path.join(ctx.currentServerPath, 'Pumpkin.toml');
+      const tomlPath = path.join(ctx.currentServerPath, 'pumpkin.toml');
       if (!fs.existsSync(tomlPath)) {
         const { getDefaultPumpkinToml } = require('./pumpkin-config.js');
         require('./fs-utils.js').writeFileAtomic(tomlPath, getDefaultPumpkinToml());

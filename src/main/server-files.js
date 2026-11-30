@@ -38,7 +38,7 @@ function findPlayerDataFile(root, properties, uuid, name) {
   return null;
 }
 function emptyServerFiles() {
-  return { jar: null, launchScript: null, nativeBinary: null, hasHorizonConfig: false, engineType: 'java', target: { mc: null, loader: 'unknown', software: 'unknown', engineType: 'java' }, plugins: [], mods: [], datapacks: [], datapackFolder: null, worlds: [], backups: [], knownPlayers: [], whitelist: [], banned: [], ops: [], hasSpigotConfig: false, properties: {}, geyser: false };
+  return { jar: null, launchScript: null, nativeBinary: null, hasHorizonConfig: false, hasPumpkinConfig: false, configFile: 'server.properties', engineType: 'java', target: { mc: null, loader: 'unknown', software: 'unknown', engineType: 'java' }, plugins: [], mods: [], datapacks: [], datapackFolder: null, worlds: [], backups: [], knownPlayers: [], whitelist: [], banned: [], ops: [], hasSpigotConfig: false, properties: {}, geyser: false };
 }
 // server.properties is read by Java's java.util.Properties, which decodes a backslash escape
 // before the game ever sees the value. The most common one by far is \uXXXX, used for the
@@ -104,14 +104,44 @@ function serverFiles(root) {
   const hasPumpkinConfig = fs.existsSync(path.join(root, 'Pumpkin.toml')) || fs.existsSync(path.join(root, 'pumpkin.toml'));
   const fileNames = folder => list(path.join(root, folder)).filter(x => x.isFile()).map(x => x.name);
   const dirNames = folder => list(path.join(root, folder)).filter(x => x.isDirectory()).map(x => x.name);
+  const isPumpkinNative = hasPumpkinConfig || !!(nativeBinary && /pumpkin/i.test(nativeBinary));
+  const isHorizonNative = !isPumpkinNative && (hasHorizonConfig || !!(nativeBinary && /horizon/i.test(nativeBinary)));
+  const isVelocityProxy = !isPumpkinNative && !isHorizonNative && /velocity|bungee|waterfall/i.test(String(jar || ''));
+  let configFile = 'server.properties';
   let properties = {};
 
-  // The values are decoded the way Java's Properties would, so the grid and the MOTD preview
-  // show what the server actually gets (a colour-coded MOTD, not the escape text).
-  try { for (const line of fs.readFileSync(path.join(root, 'server.properties'), 'utf8').split(/\r?\n/)) { const i = line.indexOf('='); if (i > 0 && !line.startsWith('#')) properties[line.slice(0, i)] = decodePropertiesValue(line.slice(i + 1)); } } catch {}
-  // For native Horizon servers, server.toml takes precedence over legacy server.properties.
-  if (hasHorizonConfig) { try { const { syncTomlToProperties } = require('./horizon-config.js'); Object.assign(properties, syncTomlToProperties(fs.readFileSync(path.join(root, 'server.toml'), 'utf8'))); } catch {} }
-  if (hasPumpkinConfig) { try { const { syncPumpkinTomlToProperties } = require('./pumpkin-config.js'); const pFile = fs.existsSync(path.join(root, 'Pumpkin.toml')) ? 'Pumpkin.toml' : 'pumpkin.toml'; Object.assign(properties, syncPumpkinTomlToProperties(fs.readFileSync(path.join(root, pFile), 'utf8'))); } catch {} }
+  if (isPumpkinNative) {
+    try {
+      const { resolvePumpkinTomlPath, syncPumpkinTomlToProperties } = require('./pumpkin-config.js');
+      const pInfo = resolvePumpkinTomlPath(root);
+      configFile = pInfo.fileName;
+      const tomlText = pInfo.exists ? fs.readFileSync(pInfo.path, 'utf8') : '';
+      properties = syncPumpkinTomlToProperties(tomlText);
+    } catch {}
+  } else if (isHorizonNative) {
+    configFile = 'server.toml';
+    try {
+      const { syncTomlToProperties, getDefaultHorizonToml } = require('./horizon-config.js');
+      const tomlPath = path.join(root, 'server.toml');
+      const tomlText = fs.existsSync(tomlPath) ? fs.readFileSync(tomlPath, 'utf8') : getDefaultHorizonToml();
+      properties = syncTomlToProperties(tomlText);
+    } catch {}
+  } else {
+    if (isVelocityProxy) configFile = 'velocity.toml';
+    // The values are decoded the way Java's Properties would, so the grid and the MOTD preview
+    // show what the server actually gets (a colour-coded MOTD, not the escape text).
+    try {
+      for (const line of fs.readFileSync(path.join(root, 'server.properties'), 'utf8').split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('!')) continue;
+        const i = line.indexOf('=');
+        if (i > 0) {
+          const k = line.slice(0, i).trim();
+          if (k) properties[k] = decodePropertiesValue(line.slice(i + 1).replace(/^\s+/, ''));
+        }
+      }
+    } catch {}
+  }
   let knownPlayers = [];
   try {
     const cache = readJsonList(root, 'usercache.json');
@@ -204,7 +234,7 @@ function serverFiles(root) {
   } catch {}
   const isNative = (target.software === 'horizon' || target.software === 'pumpkin' || !!nativeBinary || (hasHorizonConfig && !jar && !launchScript) || (hasPumpkinConfig && !jar && !launchScript));
   const engineType = isNative ? 'native' : 'java';
-  return { jar: isNative ? null : jar, launchScript: isNative ? null : launchScript, nativeBinary, hasHorizonConfig, hasPumpkinConfig, engineType, target, plugins, mods, datapacks: datapackEntries, datapackFolder, worlds, backups, knownPlayers, whitelist, banned, ops, hasSpigotConfig, properties, geyser };
+  return { jar: isNative ? null : jar, launchScript: isNative ? null : launchScript, nativeBinary, hasHorizonConfig, hasPumpkinConfig, configFile, engineType, target, plugins, mods, datapacks: datapackEntries, datapackFolder, worlds, backups, knownPlayers, whitelist, banned, ops, hasSpigotConfig, properties, geyser };
 }
 function detectSoftware(info) {
   const name = String(info.jar || info.launchScript || info.nativeBinary || '');
@@ -243,9 +273,12 @@ function buildPropertiesContent(root, props) {
   }
   const remaining = new Map(Object.entries(safeProps));
   const outLines = lines.map(line => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('!')) return line;
     const i = line.indexOf('=');
-    if (i > 0 && !line.startsWith('#') && remaining.has(line.slice(0, i))) {
-      const key = line.slice(0, i), value = remaining.get(key); remaining.delete(key);
+    const key = i > 0 ? line.slice(0, i).trim() : '';
+    if (key && remaining.has(key)) {
+      const value = remaining.get(key); remaining.delete(key);
       // The value arrives DECODED (the grid showed the real character), so it has to be encoded
       // back on the way out. Otherwise a MOTD the user edited with a real "§" would be written
       // as UTF-8 and read back as two garbage characters by the server.

@@ -1,7 +1,17 @@
 // src/main/horizon-config.js — Parser, serializer, and property synchronizer for Horizon's server.toml
 // Supports native Horizon dedicated server configuration without external dependencies.
-const fs = require('fs');
-const path = require('path');
+
+function parseIntSafe(val, fallback) {
+  if (val === '' || val === null || val === undefined) return fallback;
+  const n = Number(val);
+  return Number.isFinite(n) ? Math.trunc(n) : fallback;
+}
+
+function parseFloatSafe(val, fallback) {
+  if (val === '' || val === null || val === undefined) return fallback;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
 
 function formatTomlValue(val) {
   if (val === 'true' || val === true) return 'true';
@@ -12,9 +22,22 @@ function formatTomlValue(val) {
 
 const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+// Extract a double-quoted TOML string token cleanly without swallowing trailing # comments
+// that themselves contain quotes.
+function extractQuotedTomlValue(rawVal) {
+  let escaped = false;
+  for (let i = 1; i < rawVal.length; i++) {
+    const ch = rawVal[i];
+    if (escaped) { escaped = false; continue; }
+    if (ch === '\\') { escaped = true; continue; }
+    if (ch === '"') return rawVal.slice(0, i + 1);
+  }
+  return rawVal;
+}
+
 /**
  * Parse a simple TOML string into a nested JavaScript object.
- * Supports [sections], string values ("..."), numbers, booleans, and comments (# ...).
+ * Supports [sections], [nested.sections], string values ("..."), numbers, booleans, and comments (# ...).
  * Guards against prototype pollution from untrusted TOML content.
  */
 function parseSimpleToml(text) {
@@ -23,11 +46,11 @@ function parseSimpleToml(text) {
   const result = {};
   let currentSection = null;
 
-  for (let line of lines) {
+  for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
 
-    // Check for section header: [section] or [section.sub]
+    // Section header: [section] or [section.sub]
     const sectionMatch = trimmed.match(/^\[([A-Za-z0-9_.-]+)\]$/);
     if (sectionMatch) {
       const sec = sectionMatch[1];
@@ -42,24 +65,17 @@ function parseSimpleToml(text) {
       continue;
     }
 
-    // Check for key = value (strip inline comments not within quotes)
     const eqIdx = trimmed.indexOf('=');
     if (eqIdx > 0) {
       const key = trimmed.slice(0, eqIdx).trim();
       if (DANGEROUS_KEYS.has(key)) continue;
 
       let rawVal = trimmed.slice(eqIdx + 1).trim();
-
-      // Remove trailing comments if not inside quotes
-      if (!rawVal.startsWith('"')) {
+      if (rawVal.startsWith('"')) {
+        rawVal = extractQuotedTomlValue(rawVal);
+      } else {
         const commentIdx = rawVal.indexOf('#');
         if (commentIdx >= 0) rawVal = rawVal.slice(0, commentIdx).trim();
-      } else {
-        // Quoted string: find closing quote
-        const endQuote = rawVal.lastIndexOf('"');
-        if (endQuote > 0) {
-          rawVal = rawVal.slice(0, endQuote + 1);
-        }
       }
 
       let parsedVal = rawVal;
@@ -68,7 +84,8 @@ function parseSimpleToml(text) {
       else if (/^-?\d+$/.test(rawVal)) parsedVal = parseInt(rawVal, 10);
       else if (/^-?\d+\.\d+$/.test(rawVal)) parsedVal = parseFloat(rawVal);
       else if (rawVal.startsWith('"') && rawVal.endsWith('"')) {
-        parsedVal = rawVal.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, '\\');
+        try { parsedVal = JSON.parse(rawVal); }
+        catch { parsedVal = rawVal.slice(1, -1).replace(/\\"/g, '"').replace(/\\\\/g, '\\'); }
       }
 
       if (currentSection) {
@@ -84,48 +101,94 @@ function parseSimpleToml(text) {
 }
 
 /**
- * Convert server.toml contents into a flat properties map compatible with server.properties.
+ * Shared TOML section upsert helper: inserts missing `key = value` lines into their target
+ * section (or before the first section for root keys), creating missing `[section]` blocks at EOF.
+ */
+function upsertTomlSections(outLines, pendingBySection) {
+  if (!pendingBySection || !pendingBySection.size) return outLines;
+
+  // 1. Root-level keys (section === null) go right before the first [section] header.
+  const rootEntries = pendingBySection.get(null);
+  if (rootEntries && rootEntries.length) {
+    let firstSecIdx = outLines.findIndex(l => /^\[[A-Za-z0-9_.-]+\]$/.test(l.trim()));
+    if (firstSecIdx === -1) {
+      outLines.push(...rootEntries);
+    } else {
+      let ins = firstSecIdx;
+      while (ins > 0 && outLines[ins - 1].trim() === '') ins--;
+      outLines.splice(ins, 0, ...rootEntries);
+    }
+  }
+
+  // 2. Named sections: splice at the end of an existing section, or append a new [section] block.
+  for (const [sec, entries] of pendingBySection.entries()) {
+    if (sec === null || !entries || !entries.length) continue;
+    const header = `[${sec}]`;
+    const secIdx = outLines.findIndex(l => l.trim() === header);
+    if (secIdx >= 0) {
+      let endIdx = secIdx + 1;
+      while (endIdx < outLines.length && !/^\[[A-Za-z0-9_.-]+\]$/.test(outLines[endIdx].trim())) {
+        endIdx++;
+      }
+      while (endIdx > secIdx + 1 && outLines[endIdx - 1].trim() === '') endIdx--;
+      outLines.splice(endIdx, 0, ...entries);
+    } else {
+      if (outLines.length && outLines[outLines.length - 1].trim() !== '') outLines.push('');
+      outLines.push(header, ...entries);
+    }
+  }
+  return outLines;
+}
+
+const HORIZON_SECTION_FIELDS = [
+  // [server]
+  { section: 'server', tomlKey: 'motd', propKey: 'motd', format: v => JSON.stringify(String(v)) },
+  { section: 'server', tomlKey: 'port', propKey: 'server-port', format: v => String(parseIntSafe(v, 25565)) },
+  { section: 'server', tomlKey: 'bind', propKey: 'server-ip', format: v => JSON.stringify(String(v)) },
+  { section: 'server', tomlKey: 'max_players', propKey: 'max-players', format: v => String(parseIntSafe(v, 20)) },
+  { section: 'server', tomlKey: 'online_mode', propKey: 'online-mode', format: v => (v === 'false' || v === false ? 'false' : 'true') },
+  { section: 'server', tomlKey: 'whitelist', propKey: 'white-list', format: v => (v === 'true' || v === true ? 'true' : 'false') },
+  { section: 'server', tomlKey: 'enforce_whitelist', propKey: 'enforce-whitelist', format: v => (v === 'true' || v === true ? 'true' : 'false') },
+  { section: 'server', tomlKey: 'view_distance', propKey: 'view-distance', format: v => String(parseIntSafe(v, 10)) },
+  { section: 'server', tomlKey: 'simulation_distance', propKey: 'simulation-distance', format: v => String(parseIntSafe(v, 10)) },
+  // [world]
+  { section: 'world', tomlKey: 'name', propKey: 'level-name', format: v => JSON.stringify(String(v)) },
+  { section: 'world', tomlKey: 'seed', propKey: 'level-seed', format: v => JSON.stringify(String(v)) },
+  { section: 'world', tomlKey: 'game_mode', propKey: 'gamemode', format: v => JSON.stringify(String(v)) },
+  { section: 'world', tomlKey: 'difficulty', propKey: 'difficulty', format: v => JSON.stringify(String(v)) },
+  { section: 'world', tomlKey: 'hardcore', propKey: 'hardcore', format: v => (v === 'true' || v === true ? 'true' : 'false') },
+  // Horizon native engine/backup/panel settings
+  { section: 'engine', tomlKey: 'restart_on_crash', propKey: 'horizon.restart-on-crash', format: v => (v === 'true' || v === true ? 'true' : 'false') },
+  { section: 'backups', tomlKey: 'every', propKey: 'horizon.backups-every', format: v => JSON.stringify(String(v)) },
+  { section: 'backups', tomlKey: 'keep', propKey: 'horizon.backups-keep', format: v => String(parseIntSafe(v, 5)) },
+  { section: 'panel', tomlKey: 'allow_public', propKey: 'horizon.panel-allow-public', format: v => (v === 'true' || v === true ? 'true' : 'false') },
+];
+
+/**
+ * Convert server.toml contents into a flat properties map compatible with the Properties UI.
  */
 function syncTomlToProperties(tomlText) {
   const parsed = parseSimpleToml(tomlText);
   const props = {};
 
-  // Standard properties section
   if (parsed.properties && typeof parsed.properties === 'object') {
     for (const [k, v] of Object.entries(parsed.properties)) {
       props[k] = String(v);
     }
   }
 
-  // Map server section keys into standard property names
-  if (parsed.server && typeof parsed.server === 'object') {
-    if (parsed.server.motd !== undefined) props['motd'] = String(parsed.server.motd);
-    if (parsed.server.port !== undefined) props['server-port'] = String(parsed.server.port);
-    if (parsed.server.bind !== undefined) props['server-ip'] = String(parsed.server.bind);
-    if (parsed.server.max_players !== undefined) props['max-players'] = String(parsed.server.max_players);
-    if (parsed.server.online_mode !== undefined) props['online-mode'] = String(parsed.server.online_mode);
-    if (parsed.server.whitelist !== undefined) props['white-list'] = String(parsed.server.whitelist);
-    if (parsed.server.enforce_whitelist !== undefined) props['enforce-whitelist'] = String(parsed.server.enforce_whitelist);
-    if (parsed.server.view_distance !== undefined) props['view-distance'] = String(parsed.server.view_distance);
-    if (parsed.server.simulation_distance !== undefined) props['simulation-distance'] = String(parsed.server.simulation_distance);
-  }
-
-  // Map world section keys into standard property names
-  if (parsed.world && typeof parsed.world === 'object') {
-    if (parsed.world.name !== undefined) props['level-name'] = String(parsed.world.name);
-    if (parsed.world.seed !== undefined) props['level-seed'] = String(parsed.world.seed);
-    if (parsed.world.game_mode !== undefined) props['gamemode'] = String(parsed.world.game_mode);
-    if (parsed.world.difficulty !== undefined) props['difficulty'] = String(parsed.world.difficulty);
-    if (parsed.world.hardcore !== undefined) props['hardcore'] = String(parsed.world.hardcore);
+  for (const field of HORIZON_SECTION_FIELDS) {
+    const secObj = parsed[field.section];
+    if (secObj && typeof secObj === 'object' && secObj[field.tomlKey] !== undefined) {
+      props[field.propKey] = String(secObj[field.tomlKey]);
+    }
   }
 
   return props;
 }
 
 const RESERVED_TOML_KEYS = new Set([
-  'motd', 'server-port', 'server-ip', 'max-players', 'online-mode',
-  'white-list', 'enforce-whitelist', 'view-distance', 'simulation-distance',
-  'level-name', 'level-seed', 'gamemode', 'difficulty', 'hardcore',
+  ...HORIZON_SECTION_FIELDS.map(f => f.propKey),
   'enable-rcon', 'rcon', 'rcon.port', 'rcon.password', 'rcon.ip',
 ]);
 
@@ -144,14 +207,14 @@ function cleanHorizonToml(tomlText) {
 
 /**
  * Update an existing server.toml string with values from a properties object while preserving
- * comments and layout where possible.
+ * comments and layout, and upserting any missing mapped or custom keys into their proper sections.
  */
 function syncPropertiesToToml(tomlText, props) {
   if (typeof tomlText !== 'string' || !tomlText.trim()) {
     return getDefaultHorizonToml({ properties: props });
   }
 
-  // Pre-clean to remove any conflicting or invalid rcon dotted keys
+  const p = props || {};
   const cleaned = cleanHorizonToml(tomlText);
   const lines = cleaned.split(/\r?\n/);
   const eol = tomlText.includes('\r\n') ? '\r\n' : '\n';
@@ -159,11 +222,11 @@ function syncPropertiesToToml(tomlText, props) {
   let currentSection = null;
   const handledKeys = new Set();
 
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const trimmed = line.trim();
+  const lookupField = (sec, key) => HORIZON_SECTION_FIELDS.find(f => f.section === sec && f.tomlKey === key);
 
-    const sectionMatch = trimmed.match(/^\[([A-Za-z0-9_-]+)\]$/);
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const sectionMatch = trimmed.match(/^\[([A-Za-z0-9_.-]+)\]$/);
     if (sectionMatch) {
       currentSection = sectionMatch[1];
       outLines.push(line);
@@ -173,91 +236,45 @@ function syncPropertiesToToml(tomlText, props) {
     const eqIdx = line.indexOf('=');
     if (eqIdx > 0 && !trimmed.startsWith('#')) {
       const key = line.slice(0, eqIdx).trim();
-
-      if (currentSection === 'server') {
-        if (key === 'motd' && props['motd'] !== undefined) {
-          outLines.push(`motd = ${JSON.stringify(String(props['motd']))}`);
-          handledKeys.add('motd');
-          continue;
-        }
-        if (key === 'port' && props['server-port'] !== undefined) {
-          outLines.push(`port = ${Number(props['server-port']) || 25565}`);
-          handledKeys.add('server-port');
-          continue;
-        }
-        if (key === 'bind' && props['server-ip'] !== undefined) {
-          outLines.push(`bind = ${JSON.stringify(String(props['server-ip']))}`);
-          handledKeys.add('server-ip');
-          continue;
-        }
-        if (key === 'max_players' && props['max-players'] !== undefined) {
-          outLines.push(`max_players = ${Number(props['max-players']) || 20}`);
-          handledKeys.add('max-players');
-          continue;
-        }
-        if (key === 'online_mode' && props['online-mode'] !== undefined) {
-          outLines.push(`online_mode = ${props['online-mode'] === 'false' ? 'false' : 'true'}`);
-          handledKeys.add('online-mode');
-          continue;
-        }
-        if (key === 'whitelist' && props['white-list'] !== undefined) {
-          outLines.push(`whitelist = ${props['white-list'] === 'true' ? 'true' : 'false'}`);
-          handledKeys.add('white-list');
-          continue;
-        }
-      } else if (currentSection === 'world') {
-        if (key === 'name' && props['level-name'] !== undefined) {
-          outLines.push(`name = ${JSON.stringify(String(props['level-name']))}`);
-          handledKeys.add('level-name');
-          continue;
-        }
-        if (key === 'game_mode' && props['gamemode'] !== undefined) {
-          outLines.push(`game_mode = ${JSON.stringify(String(props['gamemode']))}`);
-          handledKeys.add('gamemode');
-          continue;
-        }
-        if (key === 'difficulty' && props['difficulty'] !== undefined) {
-          outLines.push(`difficulty = ${JSON.stringify(String(props['difficulty']))}`);
-          handledKeys.add('difficulty');
-          continue;
-        }
-      } else if (currentSection === 'properties') {
-        if (props[key] !== undefined) {
-          outLines.push(`${key} = ${formatTomlValue(props[key])}`);
-          handledKeys.add(key);
-          continue;
-        }
+      const mapped = currentSection ? lookupField(currentSection, key) : null;
+      if (mapped && p[mapped.propKey] !== undefined) {
+        outLines.push(`${key} = ${mapped.format(p[mapped.propKey])}`);
+        handledKeys.add(mapped.propKey);
+        continue;
+      }
+      if (currentSection === 'properties' && p[key] !== undefined && !/^(rcon|enable-rcon)(\.|$)/.test(key)) {
+        outLines.push(`${key} = ${formatTomlValue(p[key])}`);
+        handledKeys.add(key);
+        continue;
       }
     }
 
     outLines.push(line);
   }
 
-  // Ensure [properties] section exists if there are unhandled non-reserved properties
-  const remainingKeys = Object.keys(props || {}).filter(k =>
-    !handledKeys.has(k) &&
-    !RESERVED_TOML_KEYS.has(k) &&
-    /^[A-Za-z0-9._-]+$/.test(k)
-  );
+  const pendingBySection = new Map();
+  const addPending = (sec, entry) => {
+    if (!pendingBySection.has(sec)) pendingBySection.set(sec, []);
+    pendingBySection.get(sec).push(entry);
+  };
 
-  if (remainingKeys.length > 0) {
-    let propSectionIdx = -1;
-    for (let i = 0; i < outLines.length; i++) {
-      if (outLines[i].trim() === '[properties]') {
-        propSectionIdx = i;
-        break;
-      }
-    }
-
-    const newPropLines = remainingKeys.map(k => `${k} = ${formatTomlValue(props[k])}`);
-
-    if (propSectionIdx >= 0) {
-      outLines.splice(propSectionIdx + 1, 0, ...newPropLines);
-    } else {
-      outLines.push('', '[properties]', ...newPropLines);
+  // Upsert any mapped section key that was supplied in `props` but did not yet exist in server.toml.
+  for (const field of HORIZON_SECTION_FIELDS) {
+    if (p[field.propKey] !== undefined && !handledKeys.has(field.propKey)) {
+      addPending(field.section, `${field.tomlKey} = ${field.format(p[field.propKey])}`);
+      handledKeys.add(field.propKey);
     }
   }
 
+  // Upsert remaining custom/non-reserved properties into [properties].
+  for (const k of Object.keys(p)) {
+    if (handledKeys.has(k) || RESERVED_TOML_KEYS.has(k)) continue;
+    if (!/^[A-Za-z0-9._-]+$/.test(k)) continue;
+    if (/^(rcon|enable-rcon)(\.|$)/.test(k)) continue;
+    addPending('properties', `${k} = ${formatTomlValue(p[k])}`);
+  }
+
+  upsertTomlSections(outLines, pendingBySection);
   return outLines.join(eol);
 }
 
@@ -267,7 +284,7 @@ function syncPropertiesToToml(tomlText, props) {
 function getDefaultHorizonToml(opts = {}) {
   const p = opts.properties || {};
   const motd = p['motd'] || 'A Minecraft Server (Horizon Native)';
-  const port = Number(p['server-port']) || (Number(opts.port) || 25565);
+  const port = parseIntSafe(p['server-port'], parseIntSafe(opts.port, 25565));
   const bind = p['server-ip'] || '';
 
   return `# Horizon Dedicated Server Configuration (server.toml)
@@ -277,12 +294,12 @@ function getDefaultHorizonToml(opts = {}) {
 motd = ${JSON.stringify(motd)}
 port = ${port}
 bind = ${JSON.stringify(bind)}
-max_players = ${Number(p['max-players']) || 20}
+max_players = ${parseIntSafe(p['max-players'], 20)}
 online_mode = ${p['online-mode'] === 'false' ? 'false' : 'true'}
 whitelist = ${p['white-list'] === 'true' ? 'true' : 'false'}
 enforce_whitelist = ${p['enforce-whitelist'] === 'true' ? 'true' : 'false'}
-view_distance = ${Number(p['view-distance']) || 10}
-simulation_distance = ${Number(p['simulation-distance']) || 10}
+view_distance = ${parseIntSafe(p['view-distance'], 10)}
+simulation_distance = ${parseIntSafe(p['simulation-distance'], 10)}
 
 [world]
 name = ${JSON.stringify(p['level-name'] || 'world')}
@@ -297,26 +314,30 @@ hardcore = ${p['hardcore'] === 'true' ? 'true' : 'false'}
 [engine]
 path = ""
 resources = ""
-restart_on_crash = false
+restart_on_crash = ${p['horizon.restart-on-crash'] === 'true' ? 'true' : 'false'}
 
 [backups]
-every = "0"
-keep = 5
+every = ${JSON.stringify(String(p['horizon.backups-every'] ?? '0'))}
+keep = ${parseIntSafe(p['horizon.backups-keep'], 5)}
 
 [updates]
 keep = 1
 
 [panel]
 bind = "127.0.0.1:8130"
-allow_public = false
+allow_public = ${p['horizon.panel-allow-public'] === 'true' ? 'true' : 'false'}
 `;
 }
 
 module.exports = {
+  parseIntSafe,
+  parseFloatSafe,
   formatTomlValue,
   parseSimpleToml,
+  upsertTomlSections,
   cleanHorizonToml,
   syncTomlToProperties,
   syncPropertiesToToml,
   getDefaultHorizonToml,
+  HORIZON_SECTION_FIELDS,
 };

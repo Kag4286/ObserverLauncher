@@ -13,27 +13,47 @@ const resourcePack = require('./resource-pack.js');
 const worldOps = require('./world-ops.js');
 const waypointSync = require('./waypoint-sync.js');
 
-function syncHorizonToml(serverPath, props) {
-  try {
-    const tomlPath = path.join(serverPath, 'server.toml');
-    if (!fs.existsSync(tomlPath)) return;
-    const { syncPropertiesToToml } = require('./horizon-config.js');
-    const existing = fs.readFileSync(tomlPath, 'utf8');
-    const updated = syncPropertiesToToml(existing, props || {});
-    writeFileAtomic(tomlPath, updated);
-  } catch {}
+function resolveActiveConfigFile(serverPath) {
+  const info = serverFiles(serverPath);
+  const sw = String(info.target?.software || '').toLowerCase();
+  if (sw === 'velocity' || info.configFile === 'velocity.toml') {
+    return { kind: 'proxy', fileName: 'velocity.toml', filePath: path.join(serverPath, 'velocity.toml') };
+  }
+  if (sw === 'pumpkin' || info.hasPumpkinConfig || /pumpkin/i.test(info.nativeBinary || '')) {
+    const { resolvePumpkinTomlPath } = require('./pumpkin-config.js');
+    const p = resolvePumpkinTomlPath(serverPath);
+    return { kind: 'pumpkin', fileName: p.fileName, filePath: p.path };
+  }
+  if (sw === 'horizon' || info.hasHorizonConfig || /horizon/i.test(info.nativeBinary || '')) {
+    return { kind: 'horizon', fileName: 'server.toml', filePath: path.join(serverPath, 'server.toml') };
+  }
+  return { kind: 'java', fileName: 'server.properties', filePath: path.join(serverPath, 'server.properties') };
 }
 
-function syncPumpkinToml(serverPath, props) {
+function syncHorizonToml(serverPath, props, createIfMissing) {
+  const tomlPath = path.join(serverPath, 'server.toml');
+  if (!createIfMissing && !fs.existsSync(tomlPath)) return;
+  const { syncPropertiesToToml } = require('./horizon-config.js');
+  const existing = fs.existsSync(tomlPath) ? fs.readFileSync(tomlPath, 'utf8') : '';
+  const updated = syncPropertiesToToml(existing, props || {});
+  writeFileAtomic(tomlPath, updated);
+}
+
+function syncPumpkinToml(serverPath, props, createIfMissing) {
+  const { resolvePumpkinTomlPath, syncPropertiesToPumpkinToml } = require('./pumpkin-config.js');
+  const pInfo = resolvePumpkinTomlPath(serverPath);
+  if (!pInfo || (!createIfMissing && !pInfo.exists)) return;
+  const existing = pInfo.exists ? fs.readFileSync(pInfo.path, 'utf8') : '';
+  const updated = syncPropertiesToPumpkinToml(existing, props || {});
+  writeFileAtomic(pInfo.path, updated);
+}
+
+function snapshotActiveConfig(ctx, cfg) {
+  const instId = typeof ctx.inst === 'function' ? ctx.inst() : 'default';
   try {
-    const pFile = fs.existsSync(path.join(serverPath, 'Pumpkin.toml')) ? 'Pumpkin.toml'
-      : fs.existsSync(path.join(serverPath, 'pumpkin.toml')) ? 'pumpkin.toml' : null;
-    if (!pFile) return;
-    const tomlPath = path.join(serverPath, pFile);
-    const { syncPropertiesToPumpkinToml } = require('./pumpkin-config.js');
-    const existing = fs.readFileSync(tomlPath, 'utf8');
-    const updated = syncPropertiesToPumpkinToml(existing, props || {});
-    writeFileAtomic(tomlPath, updated);
+    if (cfg && fs.existsSync(cfg.filePath)) {
+      require('./properties-history.js').recordSnapshot(instId, fs.readFileSync(cfg.filePath, 'utf8'));
+    }
   } catch {}
 }
 
@@ -80,28 +100,35 @@ function registerContent(ipcMain, ctx) {
   });
 
   ipcMain.handle('properties:save', async (_, props) => {
-    if (!ctx.currentServerPath) return { ok: false };
+    if (!ctx.currentServerPath) return { ok: false, error: 'Choose a server folder first.' };
     // SECURITY: cap the total size so a runaway/oversized payload can't write a huge file.
     let total = 0;
     for (const [k, v] of Object.entries(props || {})) total += String(k).length + String(v).length;
     if (total > 1024 * 1024) return { ok: false, error: 'Properties payload is too large (max 1 MB).' };
-    // v6.0.0 G2: snapshot the CURRENT file before overwriting, so every save is reversible.
-    try { const cur = fs.readFileSync(path.join(ctx.currentServerPath, 'server.properties'), 'utf8'); require('./properties-history.js').recordSnapshot(typeof ctx.inst === 'function' ? ctx.inst() : 'default', cur); } catch {}
-    writeFileAtomic(path.join(ctx.currentServerPath, 'server.properties'), buildPropertiesContent(ctx.currentServerPath, props));
-    syncHorizonToml(ctx.currentServerPath, props);
-    syncPumpkinToml(ctx.currentServerPath, props);
-    return { ok: true };
+    try {
+      const cfg = resolveActiveConfigFile(ctx.currentServerPath);
+      snapshotActiveConfig(ctx, cfg);
+      if (cfg.kind === 'pumpkin') {
+        syncPumpkinToml(ctx.currentServerPath, props, true);
+      } else if (cfg.kind === 'horizon') {
+        syncHorizonToml(ctx.currentServerPath, props, true);
+      } else {
+        writeFileAtomic(cfg.filePath, buildPropertiesContent(ctx.currentServerPath, props));
+      }
+      return { ok: true, files: serverFiles(ctx.currentServerPath) };
+    } catch (e) {
+      return { ok: false, error: e?.message || 'Could not save server properties.' };
+    }
   });
 
-  // v6.0.0 G2: list / view / diff / restore server.properties snapshots for the active instance.
-  // Shared resolve used by diff and restore so their guard/load sequences cannot drift (gotcha #20).
+  // v6.0.0 G2: list / view / diff / restore config snapshots for the active instance (all engines).
   const resolveSnapshot = t => {
     if (!ctx.currentServerPath) return { ok: false, error: 'Choose a server folder first.' };
     const h = require('./properties-history.js');
     const id = typeof ctx.inst === 'function' ? ctx.inst() : 'default';
     const snap = h.getSnapshot(id, t);
     if (!snap.ok) return snap;
-    return { ok: true, h, id, snap };
+    return { ok: true, h, id, snap, cfg: resolveActiveConfigFile(ctx.currentServerPath) };
   };
   ipcMain.handle('properties:history', async () => {
     try { return { ok: true, snapshots: require('./properties-history.js').listSnapshots(typeof ctx.inst === 'function' ? ctx.inst() : 'default') }; }
@@ -111,7 +138,7 @@ function registerContent(ipcMain, ctx) {
     try {
       const r = resolveSnapshot(t);
       if (!r.ok) return r;
-      let cur = ''; try { cur = fs.readFileSync(path.join(ctx.currentServerPath, 'server.properties'), 'utf8'); } catch {}
+      let cur = ''; try { cur = fs.readFileSync(r.cfg.filePath, 'utf8'); } catch {}
       return { ok: true, diff: r.h.diffLines(r.snap.content, cur) };
     } catch (e) { return { ok: false, error: e?.message || 'Could not diff.' }; }
   });
@@ -120,16 +147,9 @@ function registerContent(ipcMain, ctx) {
       const r = resolveSnapshot(t);
       if (!r.ok) return r;
       // Snapshot the CURRENT file first so the restore itself is reversible.
-      try { const cur = fs.readFileSync(path.join(ctx.currentServerPath, 'server.properties'), 'utf8'); r.h.recordSnapshot(r.id, cur); } catch {}
-      writeFileAtomic(path.join(ctx.currentServerPath, 'server.properties'), r.snap.content);
-      const restoredProps = {};
-      for (const line of r.snap.content.split(/\r?\n/)) {
-        const i = line.indexOf('=');
-        if (i > 0 && !line.startsWith('#')) restoredProps[line.slice(0, i)] = line.slice(i + 1);
-      }
-      syncHorizonToml(ctx.currentServerPath, restoredProps);
-      syncPumpkinToml(ctx.currentServerPath, restoredProps);
-      return { ok: true };
+      try { if (fs.existsSync(r.cfg.filePath)) r.h.recordSnapshot(r.id, fs.readFileSync(r.cfg.filePath, 'utf8')); } catch {}
+      writeFileAtomic(r.cfg.filePath, r.snap.content);
+      return { ok: true, files: serverFiles(ctx.currentServerPath) };
     } catch (e) { return { ok: false, error: e?.message || 'Could not restore.' }; }
   });
 
@@ -184,15 +204,24 @@ function registerContent(ipcMain, ctx) {
 
   ipcMain.handle('properties:raw-get', async () => {
     if (!ctx.currentServerPath) return { ok: false, error: 'Choose a server folder first.' };
-    try { return { ok: true, content: fs.readFileSync(path.join(ctx.currentServerPath, 'velocity.toml'), 'utf8') }; }
-    catch { return { ok: true, content: '' }; }
+    const cfg = resolveActiveConfigFile(ctx.currentServerPath);
+    let content = '';
+    try { content = fs.readFileSync(cfg.filePath, 'utf8'); } catch { content = ''; }
+    return { ok: true, content, fileName: cfg.fileName, kind: cfg.kind };
   });
 
   ipcMain.handle('properties:raw-save', async (_, content) => {
     if (!ctx.currentServerPath) return { ok: false, error: 'Choose a server folder first.' };
-    if (String(content || '').length > 1024 * 1024) return { ok: false, error: 'velocity.toml is too large (max 1 MB).' };
-    writeFileAtomic(path.join(ctx.currentServerPath, 'velocity.toml'), content);
-    return { ok: true };
+    const text = String(content || '');
+    if (text.length > 1024 * 1024) return { ok: false, error: 'Configuration file is too large (max 1 MB).' };
+    try {
+      const cfg = resolveActiveConfigFile(ctx.currentServerPath);
+      snapshotActiveConfig(ctx, cfg);
+      writeFileAtomic(cfg.filePath, text);
+      return { ok: true, fileName: cfg.fileName, files: serverFiles(ctx.currentServerPath) };
+    } catch (e) {
+      return { ok: false, error: e?.message || 'Could not save configuration file.' };
+    }
   });
 
   ipcMain.handle('content:delete', async (_, { kind, fileName }) => {
@@ -520,4 +549,4 @@ function registerContent(ipcMain, ctx) {
   });
 }
 
-module.exports = { registerContent };
+module.exports = { registerContent, resolveActiveConfigFile, syncHorizonToml, syncPumpkinToml };

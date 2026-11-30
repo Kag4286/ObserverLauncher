@@ -463,12 +463,13 @@ async function startServerInternal(ctx, settings) {
     const isPumpkin = info.software === 'pumpkin' || /pumpkin/i.test(info.nativeBinary || '') || info.hasPumpkinConfig;
     if (isPumpkin) {
       try {
-        const { syncPropertiesToPumpkinToml } = require('./pumpkin-config.js');
-        const pFile = fs.existsSync(path.join(settings.serverPath, 'Pumpkin.toml')) ? 'Pumpkin.toml' : 'pumpkin.toml';
-        const tomlPath = path.join(settings.serverPath, pFile);
-        const existingToml = fs.existsSync(tomlPath) ? fs.readFileSync(tomlPath, 'utf8') : '';
-        const updated = syncPropertiesToPumpkinToml(existingToml, info.properties || {});
-        if (updated !== existingToml) require('./fs-utils.js').writeFileAtomic(tomlPath, updated);
+        const { resolvePumpkinTomlPath, syncPropertiesToPumpkinToml } = require('./pumpkin-config.js');
+        const pInfo = resolvePumpkinTomlPath(settings.serverPath);
+        if (pInfo) {
+          const existingToml = pInfo.exists ? fs.readFileSync(pInfo.path, 'utf8') : '';
+          const updated = syncPropertiesToPumpkinToml(existingToml, info.properties || {});
+          if (updated !== existingToml) require('./fs-utils.js').writeFileAtomic(pInfo.path, updated);
+        }
       } catch {}
       const binName = info.nativeBinary || (process.platform === 'win32' ? 'pumpkin.exe' : 'pumpkin');
       const binPath = path.isAbsolute(binName) ? binName : path.join(settings.serverPath, binName);

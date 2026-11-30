@@ -10,6 +10,20 @@ All notable changes to ObserverLauncher are documented here. Format follows
 > sync: a change lands here and in the release summary. Starting with 1.3.0, no release ships
 > without its user-facing summary.
 
+## [10.0.1] - 2026-11-30
+
+**Server Properties Persistence Fixes (Java, PumpkinMC, Horizon, Velocity, MCP) & Properties Tab GUI/UX Overhaul.**
+
+### Backend Config Persistence & Engine Isolation (`src/main/pumpkin-config.js`, `src/main/horizon-config.js`, `src/main/server-files.js`, `src/main/content-handlers.js`, `src/main/server-lifecycle.js`, `src/main/wizard.js`, `src/mcp/tools-status.js`):
+- **PumpkinMC (`pumpkin.toml`):** Fixed falsy-zero coercion (`spawn-protection=0`, `op-permission-level=0`, `network-compression-threshold=0`, `pumpkin.autosave-ticks=0`), added `upsertTomlSections()` to insert missing sections/keys, removed ~25 Java-only phantom keys from `PUMPKIN_DEFAULT_PROPERTIES`, added 2-way native Pumpkin settings (`allow-end`, `pumpkin.tps`, `pumpkin.autosave-ticks`, `pumpkin.chunk-format`, `pumpkin.encryption`, `pumpkin.compression-enabled`, `pumpkin.bedrock-enabled`, `pumpkin.bedrock-port`), and added `resolvePumpkinTomlPath()` for cross-platform case handling.
+- **Horizon (`server.toml`):** Fixed 5 previously dropped keys (`enforce-whitelist`, `view-distance`, `simulation-distance`, `level-seed`, `hardcore`), added 2-way native Horizon settings (`horizon.restart-on-crash`, `horizon.backups-every`, `horizon.backups-keep`, `horizon.panel-allow-public`), fixed quoted `#` comment parsing & dotted `[a.b]` sections, and added full section/key upserts.
+- **Java, Engine Isolation, IPC & MCP:** Trimmed spaced Java keys on read/write (`pvp = false` no longer duplicates), made `pumpkin.toml` and `server.toml` authoritative (ignoring stale `server.properties`), routed `properties:save`/`diff`/`restore`/`raw-get`/`raw-save` and MCP `set_property`/`get_raw_properties`/`set_raw_properties` through `resolveActiveConfigFile()`, and returned fresh `files` + `configFile` on save.
+
+### Properties Tab GUI/UX Overhaul (`src/renderer/index.html`, `src/renderer/js/06-properties.js`, `src/renderer/js/10-properties.js`, `src/renderer/js/07-overview.js`, `src/renderer/css/06-modals.css`, `src/renderer/locales/*.js`):
+- Replaced HTML-corrupting search regex with XSS-safe `highlightPlainText()`.
+- Added active config file badge, **Visual | Raw** mode switcher for all engines, **Modified** filter chip with live count, **Engine** & **Advanced** filter chips, Collapse/Expand all toggle, per-row modified indicator + single-field **↺ Revert**, sticky unsaved-changes bar (**Discard** + **Apply changes**), running-server restart banner + toast Restart CTA, inline field validation, and `rcon.password` show/hide toggle.
+- Synced `53` new localization keys across all `7` locales (`en`, `vi`, `es`, `pt-BR`, `de`, `ru`, `zh-CN`; `1727` keys each, 0 missing/dead) and added `tests/properties-overhaul.test.js` (`55` checks). Verified **198/198** unit test files and **23/23** Playwright E2E tests pass.
+
 ## [10.0.0] - 2026-11-29
 
 **Next-Gen Server Console, Full PumpkinMC Plugin & Telemetry Support (Pumpkin Market), Player Inspector Upgrades, and Deep Security & Backend Hardening.**

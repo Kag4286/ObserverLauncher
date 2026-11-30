@@ -66,28 +66,36 @@ async function tGetProperties(ctx) {
 async function tGetRawProperties(ctx) {
   const root = needPath(ctx);
   const { maskSecrets } = require('./doctor.js');
-  try { return { ok: true, result: maskSecrets(fs.readFileSync(path.join(root, 'velocity.toml'), 'utf8')) }; }
+  const { resolveActiveConfigFile } = require('../main/content-handlers.js');
+  const cfg = resolveActiveConfigFile(root);
+  try { return { ok: true, result: maskSecrets(fs.readFileSync(cfg.filePath, 'utf8')) }; }
   catch { return { ok: true, result: '' }; }
 }
 
 async function tSetProperty(ctx, a) {
   const root = needPath(ctx);
-  const key = String(a.key || ''); const val = String(a.value == null ? '' : a.value);
+  const key = String(a.key || '').trim(); const val = String(a.value == null ? '' : a.value);
   if (!key) return { ok: false, error: 'key is required.' };
   const bad = require('./doctor.js').propertyValueError(key, val);
   if (bad) return { ok: false, error: bad };
-  const f = serverFiles(root).properties || {};
+  const { resolveActiveConfigFile, syncPumpkinToml, syncHorizonToml } = require('../main/content-handlers.js');
+  const cfg = resolveActiveConfigFile(root);
+  const f = { ...(serverFiles(root).properties || {}) };
   f[key] = val;
-  writeFileAtomic(path.join(root, 'server.properties'), buildPropertiesContent(root, f));
-  return { ok: true, result: { key, value: val } };
+  if (cfg.kind === 'pumpkin') syncPumpkinToml(root, f, true);
+  else if (cfg.kind === 'horizon') syncHorizonToml(root, f, true);
+  else writeFileAtomic(path.join(root, 'server.properties'), buildPropertiesContent(root, f));
+  return { ok: true, result: { key, value: val, fileName: cfg.fileName } };
 }
 
 async function tSetRawProperties(ctx, a) {
   const root = needPath(ctx);
   const content = String(a.content || '');
   if (content.length > 1024 * 1024) return { ok: false, error: 'Content too large (max 1 MB).' };
-  writeFileAtomic(path.join(root, 'velocity.toml'), content);
-  return { ok: true };
+  const { resolveActiveConfigFile } = require('../main/content-handlers.js');
+  const cfg = resolveActiveConfigFile(root);
+  writeFileAtomic(cfg.filePath, content);
+  return { ok: true, result: { fileName: cfg.fileName } };
 }
 
 async function tGetWorldInfo(ctx) {

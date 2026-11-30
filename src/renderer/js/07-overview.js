@@ -103,11 +103,14 @@ function refreshUI(){const s=state.settings||{},f=state.files||{};currentLocale=
   if(typeof applyBeginnerMode==='function')applyBeginnerMode(state.settings&&state.settings.beginnerMode);
   const proxy=isProxyServer();$('#eulaStatus').textContent=proxy?t('ov.eulaProxy'):(state.eulaAccepted?t('set.eulaOk').replace('✓ ',''):t('ov.eulaPending'));
   $('#worldsProxyNotice').hidden=!proxy;$('#playersProxyNotice').hidden=!proxy;
-  $('#propertiesGrid').hidden=proxy;$('#propertiesRaw').hidden=!proxy;if($('#proxyRawHead'))$('#proxyRawHead').hidden=!proxy;if($('#proxyServersPanel'))$('#proxyServersPanel').hidden=!proxy;$('#saveProperties').textContent=proxy?'Save velocity.toml':t('prop.apply');
-  const pt=$('.prop-toolbar');if(pt)pt.hidden=proxy;
-  $('#propertiesHint').textContent=proxy?t('prop.proxySub'):t('prop.sub');
+  if(typeof syncPropModeUI==='function')syncPropModeUI();
+  if($('#proxyRawHead'))$('#proxyRawHead').hidden=!(proxy||(typeof isRawPropMode==='function'&&isRawPropMode()));
   if(typeof syncTopbarHeader==='function')syncTopbarHeader();
-  try{ if(proxy){ if(!propsDirty) refreshProxyProperties(); } else if(!propsDirty) renderProperties(f.properties||{}); }catch(e){console.warn('props render error:',e)}
+  try{
+    if(proxy){ if(!propsDirty) refreshProxyProperties(); }
+    else if(typeof isRawPropMode==='function'&&isRawPropMode()){ if(!propsDirty) refreshRawProperties(); }
+    else if(!propsDirty) renderProperties(f.properties||{});
+  }catch(e){console.warn('props render error:',e)}
   const cur = typeof currentTab === 'string' ? currentTab : (typeof _lastTab === 'string' ? _lastTab : (window.currentTab || 'overview'));
   try{
     if(cur === 'content'){
