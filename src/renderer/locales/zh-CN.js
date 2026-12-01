@@ -515,4 +515,14 @@ window.LOCALES['zh-CN'] = {
   'propErr.pumpkin-tps': "目标 TPS 必须为 1 到 100 之间的数字。",
   'propErr.pumpkin-autosave': "自动保存刻数必须为 0 到 720000 之间的整数。",
   'propErr.fixInvalid': "保存前请修复 {n} 项无效字段。",
+
+  'im.depConflictActive': "与已安装项冲突！",
+  'im.depOptional': "可选",
+  'im.warnConflict': "与当前已安装的内容不兼容：{n}",
+  'wld.ageJustNow': "刚刚",
+  'wld.ageMins': "{n} 分钟前",
+  'wld.ageHours': "{n} 小时前",
+  'wld.ageDays': "{n} 天前",
+  'wld.typeAuto': "自动",
+  'wld.typeManual': "手动",
 };

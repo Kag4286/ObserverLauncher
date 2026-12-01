@@ -66,15 +66,31 @@ function renderWorlds(worlds){
 }
 function fmtBytes(n){if(!n)return '0 MB';const mb=n/1024/1024;return mb>=1024?`${(mb/1024).toFixed(2)} GB`:`${mb.toFixed(1)} MB`}
 function fmtBackupDate(mtime){if(!mtime)return t('wld.unknownDate');const d=new Date(mtime);return d.toLocaleDateString(undefined,{day:'numeric',month:'short'})+', '+d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})}
+function fmtBackupAge(mtime){
+  if(!mtime)return '';
+  const diff=Math.max(0,Date.now()-Number(mtime));
+  const mins=Math.floor(diff/60000);
+  if(mins<1)return t('wld.ageJustNow');
+  if(mins<60)return t('wld.ageMins',{n:mins});
+  const hrs=Math.floor(mins/60);
+  if(hrs<48)return t('wld.ageHours',{n:hrs});
+  return t('wld.ageDays',{n:Math.floor(hrs/24)});
+}
 function renderBackups(items){
   const n=$('#backupsList');if(!n)return;
   const be=$('#backupEmpty');if(be)be.hidden=items.length>0;
   const totalEl=$('#backupsTotal');
   if(totalEl){ if(items.length){ totalEl.hidden=false; totalEl.textContent=t('wld.backupsTotal',{n:items.length,s:fmtBytes(items.reduce((s,x)=>s+(x.size||0),0))}); } else { totalEl.hidden=true; totalEl.textContent=''; } }
   // Timeline rows, newest first (server-files sorts desc). First entry gets the LATEST treatment.
-  n.innerHTML=items.length?items.map((x,i)=>`<div class="bk-row${i===0?' latest':''}"><span class="bk-dot"></span><div class="bk-main"><b>${esc(fmtBackupDate(x.mtime))}</b><small title="${esc(x.name)}">${esc(x.name)}</small></div>${i===0?`<em class="bk-flag">${t('wld.latest')}</em>`:''}<span class="bk-size">${esc(fmtBytes(x.size))}</span><div class="bk-actions"><button class="btn sm secondary" data-restore="${esc(x.name)}">${t('wld.restore')}</button><button class="btn sm danger-ghost" data-delete="${esc(x.name)}">${t('wld.delete')}</button></div></div>`).join(''):'';
-  $$('[data-restore]').forEach(b=>b.onclick=async()=>{if(!await confirmDialog({title:t('wld.restore'),body:t('toast.confirmRestore',{n:b.dataset.restore}),ok:t('wld.restore')}))return;const r=await window.observer.restoreBackup(b.dataset.restore);if(!r.ok)return toast(r.error);state.files=r.files;refreshUI();toast(t('toast.backupRestored'))});
-  $$('[data-delete]').forEach(b=>b.onclick=async()=>{if(!await confirmDialog({title:t('wld.delete'),body:t('wld.confirmDelete'),ok:t('wld.delete'),danger:true}))return;const r=await window.observer.deleteBackup(b.dataset.delete);if(!r.ok)return toast(r.error);state.files=r.files;refreshUI();toast(t('toast.backupDeleted'))});
+  n.innerHTML=items.length?items.map((x,i)=>{
+    const isAuto=/^world-backup-auto-/i.test(String(x.name||''));
+    const age=fmtBackupAge(x.mtime);
+    const typeTag=`<span class="badge bk-type ${isAuto?'auto':'manual'}">${esc(isAuto?t('wld.typeAuto'):t('wld.typeManual'))}</span>`;
+    return `<div class="bk-row${i===0?' latest':''}"><span class="bk-dot"></span><div class="bk-main"><b>${esc(fmtBackupDate(x.mtime))}${age?` <small class="bk-age">· ${esc(age)}</small>`:''}</b><small title="${esc(x.name)}">${esc(x.name)}</small></div>${typeTag}${i===0?`<em class="bk-flag">${t('wld.latest')}</em>`:''}<span class="bk-size">${esc(fmtBytes(x.size))}</span><div class="bk-actions"><button class="btn sm secondary" data-reveal-backup="${esc(x.name)}" title="${esc(t('wld.openFolder'))}" aria-label="${esc(t('wld.openFolder'))}">↗</button><button class="btn sm secondary" data-restore="${esc(x.name)}">${t('wld.restore')}</button><button class="btn sm danger-ghost" data-delete="${esc(x.name)}">${t('wld.delete')}</button></div></div>`;
+  }).join(''):'';
+  $$('[data-reveal-backup]').forEach(b=>b.onclick=()=>window.observer.revealFile?window.observer.revealFile(`observerlauncher-backups/${b.dataset.revealBackup}`):window.observer.openFiles('observerlauncher-backups'));
+  $$('[data-restore]').forEach(b=>b.onclick=async()=>{if(!await confirmDialog({title:t('wld.restore'),body:t('toast.confirmRestore',{n:b.dataset.restore}),ok:t('wld.restore')}))return;const r=await window.observer.restoreBackup(b.dataset.restore);if(!r.ok)return toast(r.error,'error');state.files=r.files;refreshUI();toast(t('toast.backupRestored'),'success')});
+  $$('[data-delete]').forEach(b=>b.onclick=async()=>{if(!await confirmDialog({title:t('wld.delete'),body:t('wld.confirmDelete'),ok:t('wld.delete'),danger:true}))return;const r=await window.observer.deleteBackup(b.dataset.delete);if(!r.ok)return toast(r.error,'error');state.files=r.files;refreshUI();toast(t('toast.backupDeleted'),'success')});
 }
 // The empty state's own Create button routes to the same handler as the header one.
 $$('[data-create-backup]').forEach(b=>b.onclick=()=>$('#createBackup')?.click());

@@ -531,7 +531,7 @@ function registerMarketplace(ipcMain, ctx) {
       // DEPENDENCY METADATA: version.dependencies only carries project ids. Batch-fetch the titles so
       // the modal can show a human name instead of a raw id. Best-effort — a failed lookup still
       // returns the ids, the UI falls back to "project <id>".
-      const depIds = [...new Set(mapped.flatMap(v => v.dependencies.filter(d => d.type === 'required' || d.type === 'incompatible').map(d => d.projectId)))];
+      const depIds = [...new Set(mapped.flatMap(v => v.dependencies.filter(d => d.type === 'required' || d.type === 'incompatible' || d.type === 'optional').map(d => d.projectId)))].slice(0, 50);
       const depMeta = {};
       if (depIds.length) {
         try {
@@ -616,6 +616,7 @@ function registerMarketplace(ipcMain, ctx) {
     let u;
     try { u = new URL(String(rawUrl)); } catch { return { ok: false, error: 'Invalid link.' }; }
     if (u.protocol !== 'https:') return { ok: false, error: 'Only https links can be opened.' };
+    if (u.username || u.password) return { ok: false, error: 'Links with embedded credentials are not allowed.' };
     const host = u.hostname.toLowerCase();
     // 4.0.0: extended for the New Server wizard's "Learn more" links (official software sites).
     const allowed = ['modrinth.com', 'hangar.papermc.io', 'spigotmc.org', 'pumpkinmc.org', 'github.com', 'gitlab.com', 'bitbucket.org', 'curseforge.com', 'papermc.io', 'purpurmc.org', 'leafmc.one', 'fabricmc.net', 'neoforged.net', 'minecraftforge.net', 'minecraft.net'];

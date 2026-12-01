@@ -517,4 +517,14 @@ window.LOCALES.en = {
   'propErr.pumpkin-tps': "Target TPS must be a number between 1 and 100.",
   'propErr.pumpkin-autosave': "Autosave ticks must be an integer between 0 and 720000.",
   'propErr.fixInvalid': "Please fix {n} invalid field(s) before saving.",
+
+  'im.depConflictActive': "Conflicts with installed!",
+  'im.depOptional': "Optional",
+  'im.warnConflict': "Incompatible with currently installed content: {n}",
+  'wld.ageJustNow': "just now",
+  'wld.ageMins': "{n}m ago",
+  'wld.ageHours': "{n}h ago",
+  'wld.ageDays': "{n}d ago",
+  'wld.typeAuto': "Auto",
+  'wld.typeManual': "Manual",
 };

@@ -515,4 +515,14 @@ window.LOCALES.ru = {
   'propErr.pumpkin-tps': "Целевой TPS должен быть числом от 1 до 100.",
   'propErr.pumpkin-autosave': "Тики автосохранения должны быть целым числом от 0 до 720000.",
   'propErr.fixInvalid': "Исправьте {n} некорректных полей перед сохранением.",
+
+  'im.depConflictActive': "Конфликт с установленным!",
+  'im.depOptional': "Необязательно",
+  'im.warnConflict': "Несовместимо с установленным контентом: {n}",
+  'wld.ageJustNow': "только что",
+  'wld.ageMins': "{n} мин назад",
+  'wld.ageHours': "{n} ч назад",
+  'wld.ageDays': "{n} дн назад",
+  'wld.typeAuto': "Авто",
+  'wld.typeManual': "Вручную",
 };

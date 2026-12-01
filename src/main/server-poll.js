@@ -21,6 +21,7 @@ function shouldPollTps(tick, tps) {
 function pollCommandsFor(ctx, software, tick) {
   const cmds = ['list'];
   if (!shouldPollTps(tick, ctx.live && ctx.live.tps)) return cmds;
+  if (software === 'horizon' || software === 'proxy') return cmds;
   if (ctx.tpsUnsupported) {
     // 2.4.0: the primary tps command failed before. If the server has Spark, use `spark tps`
     // (its output `TPS from last 5s, 10s, 1m...` is already parsed by parseServerLine).
@@ -31,7 +32,14 @@ function pollCommandsFor(ctx, software, tick) {
     cmds.push('tps');
     if (software === 'paper-like') cmds.push('tick query');
   } else if (software === 'forge') {
-    cmds.push('forge tps');
+    cmds.push(ctx.sparkAvailable ? 'spark tps' : 'forge tps');
+  } else if (ctx.sparkAvailable) {
+    // v11.0.0: Fabric / Quilt / Vanilla servers with Spark installed never tripped `tpsUnsupported`,
+    // so `spark tps` was never sent. Poll Spark directly when present.
+    cmds.push('spark tps');
+  } else if (software === 'fabric' || software === 'vanilla') {
+    // MC 1.20.3+ supports `/tick query` natively (reports MSPT); rejected safely on older versions.
+    cmds.push('tick query');
   }
   return cmds;
 }
@@ -44,6 +52,7 @@ async function pollTick(ctx, software, tick) {
   // Prefer RCON when connected: responses return directly over the RCON socket without touching
   // stdout or needing console output suppression.
   if (client && client.connected) {
+    const stdinFallback = [];
     for (const cmd of cmds) {
       if (!client.connected) break;
       try {
@@ -53,11 +62,24 @@ async function pollTick(ctx, software, tick) {
           ctx.tpsUnsupported = true;
           continue;
         }
+        // v11.0.0: Spark runs `spark tps` asynchronously on spark-worker-pool, so RCON often
+        // receives an empty packet before Spark emits its lines. Fall back to stdin for `spark tps`
+        // when RCON returns empty so stdout capture picks up TPS + MSPT cleanly.
+        if (cmd === 'spark tps' && !text.trim()) {
+          stdinFallback.push(cmd);
+          continue;
+        }
         if (ctx.live) {
           for (const line of text.split(/\r?\n/)) {
             if (line.trim()) parseServerLine(line, ctx.live, ctx.send || (() => {}));
           }
         }
+      } catch {}
+    }
+    if (stdinFallback.length && ctx.serverProcess && ctx.serverProcess.stdin && ctx.serverProcess.stdin.writable) {
+      ctx.suppressStatusUntil = Date.now() + STDIN_SUPPRESS_MS;
+      try {
+        for (const cmd of stdinFallback) ctx.serverProcess.stdin.write(cmd + '\r\n');
       } catch {}
     }
     return;

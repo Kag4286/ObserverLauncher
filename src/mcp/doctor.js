@@ -344,12 +344,13 @@ function diagnoseFromData(d) {
   d = d || {};
   const checks = [];
   const push = (id, level, detail, fix) => checks.push({ id, level, detail, fix: fix || null });
-  const isNative = !!(d.isNative || d.hasNativeBinary || d.software === 'horizon' || d.engineType === 'native');
+  const isPumpkin = d.software === 'pumpkin' || /pumpkin/i.test(String(d.nativeBinary || ''));
+  const isNative = !!(d.isNative || d.hasNativeBinary || d.software === 'horizon' || isPumpkin || d.engineType === 'native');
   // folder / jar
   if (!d.serverPath) push('server-folder', 'error', 'No server folder selected.', 'Choose a server folder in Settings.');
   else if (isNative) {
-    if (d.hasNativeBinary || d.nativeBinary) push('server-jar', 'ok', `Runnable native binary: ${d.nativeBinary || 'horizon'}.`);
-    else push('server-jar', 'error', 'No runnable native server binary found.', 'Ensure the Horizon native executable is present in the server folder.');
+    if (d.hasNativeBinary || d.nativeBinary) push('server-jar', 'ok', `Runnable native binary: ${d.nativeBinary || (isPumpkin ? 'pumpkin' : 'horizon')}.`);
+    else push('server-jar', 'error', 'No runnable native server binary found.', isPumpkin ? 'Ensure the Pumpkin native executable is present in the server folder.' : 'Ensure the Horizon native executable is present in the server folder.');
   }
   else if (!d.hasJar && !d.hasLaunchScript) push('server-jar', 'error', 'No runnable server jar or run.bat/run.sh found.', 'Use the Create server wizard to download a server jar.');
   else push('server-jar', 'ok', `Runnable: ${d.jar || d.launchScript}.`);
@@ -361,10 +362,22 @@ function diagnoseFromData(d) {
     if (d.javaRequired && d.javaMajor != null && d.javaMajor < d.javaRequired) push('java-version', 'error', `Server jar needs Java ${d.javaRequired}+ but detected Java ${d.javaMajor}.`, 'Install the required Java version and point Settings > Java at it.');
     else push('java', 'ok', `Java ${d.java.version} (${d.java.arch || 'unknown arch'}).`);
     if (d.java.arch === '32-bit' && Number(d.memoryMax) > 2) push('java-arch', 'warn', '32-bit Java cannot reliably use more than ~2GB of RAM.', 'Install 64-bit Java, or lower Maximum memory to 2GB or less.');
+    if (d.javaMajor != null && d.javaMajor >= 24 && /-XX:\+ZGenerational\b/i.test(String(d.jvmArgs || ''))) {
+      push('jvm-flags', 'warn', 'Obsolete JVM flag -XX:+ZGenerational detected on Java 24+.', 'Remove -XX:+ZGenerational; Generational ZGC is already the default with -XX:+UseZGC on Java 24+.');
+    }
   }
   // modpack memory sizing
   if (!isNative && d.modsCount != null && Number(d.modsCount) > 50 && Number(d.memoryMax) < 4) {
     push('modpack-memory', 'warn', `Large modpack detected (${d.modsCount} mods) with only ${d.memoryMax}GB RAM allocated.`, 'Modpacks with 50+ mods typically require at least 4GB-6GB of RAM to prevent OutOfMemory errors.');
+  }
+  // content vs loader sanity
+  if (['fabric', 'quilt', 'forge', 'neoforge'].includes(d.loader) && Number(d.pluginsCount) > 0) {
+    push('content-mismatch', 'warn', `${d.pluginsCount} file(s) found in plugins/ on a ${d.loader} server.`, 'Bukkit/Paper plugins do not run on modded loaders; remove them or use a Fabric/Forge equivalent mod.');
+  } else if (['paper', 'vanilla'].includes(d.loader) && Number(d.modsCount) > 0) {
+    push('content-mismatch', 'warn', `${d.modsCount} file(s) found in mods/ on a ${d.loader} server.`, 'Mods require Fabric, Quilt, Forge, or NeoForge and will be ignored by this server.');
+  }
+  if (!isNative && ['fabric', 'quilt', 'forge', 'neoforge', 'vanilla'].includes(d.loader) && d.hasSpark === false) {
+    push('spark-tip', 'info', `Spark is not installed on this ${d.loader} server.`, 'Install Spark from the Marketplace to enable live TPS & MSPT metrics.');
   }
   // eula
   if (isNative) {
@@ -405,16 +418,20 @@ function scanLogForMissingDeps(text) {
     if ((i & 31) === 31 && Date.now() > deadline) break;
     const raw = lines[i].length > REGEX_MAX_LINE ? lines[i].slice(0, REGEX_MAX_LINE) : lines[i];
     const line = raw.replace(/§./g, '').replace(/\u001b\[[0-9;]*m/g, '').trim();
-    if (/Missing or unsupported mandatory dependencies/i.test(line)) { inBlock = true; continue; }
+    if (/Missing or unsupported mandatory dependencies|Incompatible mods found/i.test(line)) { inBlock = true; continue; }
     if (inBlock) {
       // "Mod ID: 'x', Requested by: 'y'" (NeoForge/Forge)
       const m = line.match(/Mod ID:\s*['"]([^'"]+)['"]\s*,\s*Requested by:\s*['"]([^'"]+)['"]/i);
       if (m) { missingDeps.push({ modId: m[1], requestedBy: m[2] }); continue; }
-      // Fabric: "- Mod 'x' (y) is missing" / "requires any version of x"
-      const fm = line.match(/^[-*]?\s*Mod\s+['"]([^'"]+)['"]/i) || line.match(/requires [^\r\n]{1,120}? of ([\w.-]+)/i);
+      // Fabric: "- Mod 'A' (a) 1.0 requires any version of b, which is missing!" / "- Install b, any version."
+      const fabReq = line.match(/Mod\s+['"][^'"]+['"]\s*\(([\w.-]+)\)[^,\r\n]*requires [^\r\n]{1,120}? of ([\w.-]+)/i);
+      if (fabReq) { missingDeps.push({ modId: fabReq[2], requestedBy: fabReq[1] }); continue; }
+      const fm = line.match(/^[-*]?\s*Install\s+([\w.-]+)\b/i)
+        || line.match(/^[-*]?\s*Mod\s+['"]([^'"]+)['"]/i)
+        || line.match(/requires [^\r\n]{1,120}? of ([\w.-]+)/i);
       if (fm) { missingDeps.push({ modId: fm[1], requestedBy: null }); continue; }
       // End of the block when a blank line or a non-indented new section starts.
-      if (!line || (!/^[-*\t]/.test(raw) && missingDeps.length && !/dependencies?/i.test(line))) { inBlock = false; }
+      if (!line || (!/^[-*\t]/.test(raw) && missingDeps.length && !/dependencies?|install/i.test(line))) { inBlock = false; }
     }
     // Loader mismatch: "Skipping jar X because it is for Minecraft Forge" / "is for Fabric".
     const sk = line.match(/Skipping (?:jar )?([^\s]+).*?is for (?:Minecraft )?(Forge|NeoForge|Fabric|Quilt)/i);

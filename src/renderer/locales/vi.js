@@ -515,4 +515,14 @@ window.LOCALES.vi = {
   'propErr.pumpkin-tps': "TPS mục tiêu phải là số từ 1 đến 100.",
   'propErr.pumpkin-autosave': "Chu kỳ tự lưu (tick) phải là số nguyên từ 0 đến 720000.",
   'propErr.fixInvalid': "Vui lòng sửa {n} trường không hợp lệ trước khi lưu.",
+
+  'im.depConflictActive': "Xung đột với gói đã cài!",
+  'im.depOptional': "Tùy chọn",
+  'im.warnConflict': "Không tương thích với gói đang cài sẵn: {n}",
+  'wld.ageJustNow': "vừa xong",
+  'wld.ageMins': "{n} phút trước",
+  'wld.ageHours': "{n} giờ trước",
+  'wld.ageDays': "{n} ngày trước",
+  'wld.typeAuto': "Tự động",
+  'wld.typeManual': "Thủ công",
 };

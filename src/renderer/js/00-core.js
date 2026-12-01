@@ -165,10 +165,14 @@ function renderMotdPreview(text){
 // v6.0.0 G3 + v6.1.7: JVM argument presets. PURE (min/max GB in, arg string out) so they are unit-tested in
 // 00-core; 08-shell.js wires them to the input + toast. Aikar's flags are the default recommendation
 // for Paper/Purpur; ZGC suits very large heaps on Java 21+ and 25; Shenandoah suits modded servers; G1-tuned is a lighter alternative.
-function aikarFlags(minGB,maxGB){return `-Xms${minGB}G -Xmx${maxGB}G -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1 -Dusing.aikars.flags=https://mcflags.emc.gs -Dfile.encoding=UTF-8`}
+function aikarFlags(minGB,maxGB,javaVersion){
+  const coh=(javaVersion&&Number(javaVersion)>=25)?' -XX:+UseCompactObjectHeaders':'';
+  return `-Xms${minGB}G -Xmx${maxGB}G -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1${coh} -Dusing.aikars.flags=https://mcflags.emc.gs -Dfile.encoding=UTF-8`;
+}
 function zgcFlags(minGB,maxGB,javaVersion){
   const gen=(javaVersion&&Number(javaVersion)>=23)?'':' -XX:+ZGenerational';
-  return `-Xms${minGB}G -Xmx${maxGB}G -XX:+UseZGC${gen} -XX:+AlwaysPreTouch -XX:+DisableExplicitGC -Dfile.encoding=UTF-8`;
+  const coh=(javaVersion&&Number(javaVersion)>=25)?' -XX:+UseCompactObjectHeaders':'';
+  return `-Xms${minGB}G -Xmx${maxGB}G -XX:+UseZGC${gen}${coh} -XX:+AlwaysPreTouch -XX:+DisableExplicitGC -Dfile.encoding=UTF-8`;
 }
 function shenandoahFlags(minGB,maxGB){return `-Xms${minGB}G -Xmx${maxGB}G -XX:+UseShenandoahGC -XX:+AlwaysPreTouch -XX:+DisableExplicitGC -XX:+ParallelRefProcEnabled -Dfile.encoding=UTF-8`}
 function g1TunedFlags(minGB,maxGB){return `-Xms${minGB}G -Xmx${maxGB}G -XX:+UseG1GC -XX:+UnlockExperimentalVMOptions -XX:MaxGCPauseMillis=100 -XX:G1NewSizePercent=20 -XX:G1MaxNewSizePercent=50 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=15 -XX:+ParallelRefProcEnabled -XX:+AlwaysPreTouch -Dfile.encoding=UTF-8`}

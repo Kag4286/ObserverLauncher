@@ -806,8 +806,9 @@ function parseServerLine(text, live, send) {
   // The single-line patterns below cannot see those, so remember the header and consume the NEXT
   // line. State is keyed per `live` (WeakMap) so multiple instances never cross-contaminate.
   const pend = _sparkPending.get(live) || {};
-  const body = clean.replace(/^(\[[^\]]*\]\s*:?\s*)+/, '').trim();
+  const body = clean.replace(/^((?:\[[^\]]*\]|⚡)\s*:?\s*)+/, '').trim();
   if (pend.tps) {
+    if (!body) return;
     const nums = body.match(/\d+(?:\.\d+)?/g);
     if (nums && nums.length) { const v = Number(nums[0]); if (Number.isFinite(v) && v >= 0 && v <= 25 && v !== live.tps) { live.tps = v; changed = true; } }
     pend.tps = false; _sparkPending.set(live, pend);
@@ -815,6 +816,7 @@ function parseServerLine(text, live, send) {
     return;
   }
   if (pend.mspt) {
+    if (!body) return;
     const m = body.match(/([\d.]+)\/([\d.]+)\/([\d.]+)\/([\d.]+)/);
     if (m) { const v = Number(m[2]); if (Number.isFinite(v) && v >= 0 && v < 10000 && v !== live.mspt) { live.mspt = v; changed = true; } }
     pend.mspt = false; _sparkPending.set(live, pend);

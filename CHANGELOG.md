@@ -10,6 +10,24 @@ All notable changes to ObserverLauncher are documented here. Format follows
 > sync: a change lands here and in the release summary. Starting with 1.3.0, no release ships
 > without its user-facing summary.
 
+## [11.0.0] - 2026-12-01
+
+**Quality, Reliability & Security Milestone — Fabric Spark Telemetry Fix, Marketplace Dependencies & Engine Detection Overhaul, Loader-Aware Content Updates, Server Doctor & Backup Hardening, Overview Memory/JVM Polish, and Player Inspector Reliability.**
+
+### Bug Fixes:
+- **Fabric / Vanilla / Forge TPS & MSPT via Spark (`src/main/server-poll.js`, `src/main/server-files.js`, `src/main/server-lifecycle.js`, `src/renderer/js/07-overview.js`):** Updated `pollCommandsFor()` to poll `spark tps` directly whenever enabled Spark is present on any Java server (and fall back to `/tick query` on Fabric/Vanilla without Spark), added `stdin` fallback in `pollTick()` when async Spark returns an empty RCON reply, stripped Fabric Spark `[⚡]` / `⚡` prefixes in `parseServerLine()`, suppressed numeric Spark poll lines from console spam, and updated Performance diagnostics to show **Full** telemetry when Spark is installed.
+- **CurseForge "Get a key" Button (`src/renderer/js/08-shell.js`, `src/main/marketplace.js`):** Wired `#cfKeyGet` to open `https://console.curseforge.com/#/api-keys` through the allowlisted `market:open-external` IPC.
+
+### Feature Upgrades, Polish & Security Hardening:
+- **Marketplace Dependencies & Software Detection (`src/renderer/js/05-marketplace.js`, `src/renderer/js/11-market.js`, `src/main/marketplace.js`):** Improved `imDetectServer()` and `imLoaderMatches()` across Fabric, Quilt, Forge, NeoForge, Paper/Purpur/Leaf/Folia, Velocity, Pumpkin, and Horizon; added **Optional**, **Required**, and **Active Conflict** dependency badges + pre-install warnings; upgraded `imInstallDeps()` to perform cycle-safe recursive transitive dependency resolution (depth 2); refreshed Fabric quick chips for real server-side mods (`C2ME`, `ScalableLux`, `ServerCore`, `SkinsRestorer`).
+- **Loader-Aware Content Updates & Modrinth SHA-1 Matching (`src/main/content-updates.js`):** Fixed `checkUpdates()` and `applyUpdates()` to pass the active server's loader (`fabric`/`quilt`/`forge`/`neoforge`/`paper`/`datapack`) and MC version fallback, included loose datapack `.zip`/`.jar` files, added best-effort Modrinth SHA-1 `/v2/version_files` hash lookup for manually dropped files, and enforced `isSafeDownloadUrl()` before downloading updates.
+- **Overview Memory & JVM Polish (`src/renderer/js/00-core.js`, `src/renderer/js/08-shell.js`, `src/renderer/js/07-overview.js`):** Fixed Java major detection (`javaMajorOf(state.java.version)`) in JVM preset builders, added `-XX:+UseCompactObjectHeaders` for Java 25+ in `aikarFlags`/`zgcFlags`, unified `validateMemJvm()` validation + `.dirty` indicator on `#saveRamOverview`, and added a Restart CTA toast when saving while running.
+- **Server Doctor (`src/mcp/doctor.js`, `src/mcp/tools-diagnostics.js`):** Distinguished Pumpkin vs Horizon native checks, flagged obsolete `-XX:+ZGenerational` on Java 24+, flagged plugins in `plugins/` on modded loaders (and mods on Paper/Vanilla), added Spark telemetry info tip, and improved Fabric multi-line missing-dependency log parsing.
+- **World Backup Security & UI (`src/main/backups.js`, `src/renderer/js/04-worlds.js`):** Added `verifyBackupZipSafety()` pre-restore zip-slip/corruption verification, cleaned up partial failed backup archives, and added **Auto / Manual** badges, relative age labels, and folder reveal actions.
+- **Player List & Inspector (`src/renderer/js/03-players.js`):** Added `_playerInspectSeq` guard to eliminate async stale-response races when switching players quickly, surfaced ban reasons on banned rows, and refreshed cached avatars on Inspector Refresh.
+- **External URL Security (`src/main/marketplace.js`):** Rejected URLs containing embedded `user:pass@` credentials in `market:open-external`.
+- **Localization & Tests (`src/renderer/locales/*.js`, `tests/v11-upgrade.test.js`):** Synced 9 new keys across all 7 locales (`1736` keys each, 0 missing/extra/dead) and added `tests/v11-upgrade.test.js` (`25` checks). Verified **199/199** unit test files and **23/23** Playwright Electron E2E tests pass.
+
 ## [10.0.1] - 2026-11-30
 
 **Server Properties Persistence Fixes (Java, PumpkinMC, Horizon, Velocity, MCP) & Properties Tab GUI/UX Overhaul.**

@@ -562,6 +562,30 @@ $('#saveSettings').onclick=()=>withBusy($('#saveSettings'),async()=>{
   if(r.mcp&&r.mcp.running)toast(t('mcp.running',{p:r.mcp.port}),'success');
   toast(isNatSave?t('toast.settingsSaved'):r.java?.ok?t('toast.settingsSavedJava',{v:r.java.version}):t('toast.settingsSavedNoJava'),'success');
 });
+function validateMemJvm(next){
+  const isNat=state.files?.engineType==='native'||!!state.files?.nativeBinary||(state.files?.target&&(state.files.target.software==='horizon'||state.files.target.software==='pumpkin'));
+  if(isNat)return null;
+  if(next.memoryMax < next.memoryMin) return t('set.errMemOrder');
+  if(next.memoryMax>32) return t('set.errMemHigh');
+  if(next.memoryMin<1) return t('set.errMemMin');
+  if(next.jvmArgs && next.jvmArgs.length>2000) return t('set.errJvmLong');
+  if(next.jvmArgs && /["'<>|]/.test(next.jvmArgs)) return t('set.errJvmChars');
+  if(state.java?.arch==='32-bit' && next.memoryMax>2) return t('set.errJava32');
+  return null;
+}
+function syncRamOverviewDirty(){
+  const btn=$('#saveRamOverview'); if(!btn) return;
+  const s=state.settings||{};
+  const min=Number($('#memoryMinInput')?.value)||2;
+  const max=Number($('#memoryMaxInput')?.value)||6;
+  const jvm=String($('#jvmArgsInput')?.value||'').trim();
+  const dirty=(min!==(s.memoryMin??2))||(max!==(s.memoryMax??6))||(jvm!==String(s.jvmArgs||'').trim());
+  btn.classList.toggle('dirty',dirty);
+}
+['#memoryMinInput','#memoryMaxInput','#jvmArgsInput'].forEach(sel=>{
+  $(sel)?.addEventListener('input',syncRamOverviewDirty);
+  $(sel)?.addEventListener('change',syncRamOverviewDirty);
+});
 // v6.0.0 G1: RAM presets. A click sets min=max=preset and marks the buttons active; the user still
 // presses Apply (we do not auto-save). A preset above the system RAM is disabled (cannot allocate it).
 $('#ramPresets')?.addEventListener('click',e=>{
@@ -571,6 +595,16 @@ $('#ramPresets')?.addEventListener('click',e=>{
   if($('#memoryMinInput'))$('#memoryMinInput').value=gb;
   if($('#memoryMaxInput'))$('#memoryMaxInput').value=gb;
   $$('#ramPresets .ram-preset').forEach(x=>x.classList.toggle('active',Number(x.dataset.ram)===gb));
+  try{ renderJvmPreview(); }catch{}
+  syncRamOverviewDirty();
+});
+// v11.0.0: wire CurseForge "Get a key" button (#cfKeyGet) to open CurseForge Developer Console
+// through the allowlisted market:open-external IPC (was previously unbound in renderer).
+$('#cfKeyGet')?.addEventListener('click',async()=>{
+  try{
+    const r=await window.observer.marketOpenExternal('https://console.curseforge.com/#/api-keys');
+    if(r&&!r.ok)toast(r.error||'Could not open CurseForge console.','error');
+  }catch(e){toast(e?.message||'Could not open CurseForge console.','error')}
 });
 // v6.0.0 F1: send a webhook test. Save the current settings first so the URL/events being tested are
 // the ones in the form, then call the test IPC.
@@ -586,8 +620,14 @@ $('#webhookTestBtn')?.addEventListener('click',()=>withBusy($('#webhookTestBtn')
 }));
 $('#saveRamOverview').onclick=()=>withBusy($('#saveRamOverview'),async()=>{
   const next=getSettings();
-  if(next.memoryMax<next.memoryMin)return toast(t('set.errMemOrder'),'error');
-  const r=await window.observer.saveSettings(next);state={...state,settings:r.settings||next,java:r.java,files:r.files,eulaAccepted:r.eulaAccepted,javaRequired:r.javaRequired??state.javaRequired};markSettingsSaved();refreshUI();toast(t('toast.ramSaved'),'success');
+  const err=validateMemJvm(next);
+  if(err)return toast(err,'error');
+  const r=await window.observer.saveSettings(next);
+  if(!r||!r.ok)return toast(friendlyError(r?.error)||'Could not save memory settings.','error');
+  state={...state,settings:r.settings||next,java:r.java,files:r.files,eulaAccepted:r.eulaAccepted,javaRequired:r.javaRequired??state.javaRequired};
+  markSettingsSaved();syncRamOverviewDirty();refreshUI();
+  const action=state.running?{label:t('top.restart'),fn:()=>$('#restartBtn')?.click()}:undefined;
+  toast(t('toast.ramSaved'),'success',action);
 });
 // v5.3.1: the language dropdown now follows the SAME edit->Apply flow as the other settings.
 // It used to live-apply on change, which was inconsistent (motion level + beginner mode need Apply).
@@ -752,18 +792,26 @@ window.observer.onLive(v=>{state.live=v; applyLiveToUI(v);
  setInterval(()=>{ try{ if(document.getElementById('performance')?.classList.contains('active')){ metricChart($('#perfTickChart'),true,'tick'); metricChart($('#perfResourceChart'),true,'resource'); } }catch{} }, 2000);
 // v6.0.0 G3: the preset builders (aikarFlags / zgcFlags / g1TunedFlags / JVM_PRESETS) live in
 // 00-core.js so they are unit-tested without the DOM; this file only wires them to the input.
+function detectedJavaMajorForPresets(){
+  if(typeof javaMajorOf==='function'&&state.java?.version){
+    const parsed=javaMajorOf(state.java.version);
+    if(parsed)return parsed;
+  }
+  return state.java?.major||state.javaRequired||17;
+}
 function applyJvmPreset(name){
   const lower=String(name||'').toLowerCase();
   const fn=JVM_PRESETS[lower];
   if(typeof fn!=='function'||!$('#jvmArgsInput'))return false;
   const min=Number($('#memoryMinInput')?.value)||2, max=Number($('#memoryMaxInput')?.value)||6;
-  const jv=state.java?.major||state.javaRequired||17;
+  const jv=detectedJavaMajorForPresets();
   if((lower==='shenandoah'||lower==='zgc') && jv<17){
     toast(t('set.presetUnsupportedJava',{preset:t('set.preset.'+lower),v:jv}),'error');
     return false;
   }
   $('#jvmArgsInput').value=fn(min,max,jv);
   try{ renderJvmPreview(); }catch{}
+  syncRamOverviewDirty();
   return true;
 }
 $('#jvmPresetRow')?.addEventListener('click',e=>{
@@ -776,7 +824,7 @@ $('#jvmPresetRow')?.addEventListener('click',e=>{
   const smart=e.target.closest('#smartJvmBtn');
   if(smart){
     const min=Number($('#memoryMinInput')?.value)||2, max=Number($('#memoryMaxInput')?.value)||6;
-    const jv=state.java?.major||state.javaRequired||17;
+    const jv=detectedJavaMajorForPresets();
     const isModded=!!(state.files?.target?.loader && state.files.target.loader!=='vanilla');
     const pick=recommendJvmPreset({ maxGB: max, javaVersion: jv, isModded });
     applyJvmPreset(pick);

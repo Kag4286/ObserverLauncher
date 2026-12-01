@@ -515,4 +515,14 @@ window.LOCALES.de = {
   'propErr.pumpkin-tps': "Ziel-TPS muss eine Zahl zwischen 1 und 100 sein.",
   'propErr.pumpkin-autosave': "Autosave-Ticks müssen eine ganze Zahl zwischen 0 und 720000 sein.",
   'propErr.fixInvalid': "Bitte korrigiere {n} ungültige(s) Feld(er) vor dem Speichern.",
+
+  'im.depConflictActive': "Konflikt mit installiertem Paket!",
+  'im.depOptional': "Optional",
+  'im.warnConflict': "Inkompatibel mit bereits installiertem Inhalt: {n}",
+  'wld.ageJustNow': "gerade eben",
+  'wld.ageMins': "vor {n} Min.",
+  'wld.ageHours': "vor {n} Std.",
+  'wld.ageDays': "vor {n} Tg.",
+  'wld.typeAuto': "Auto",
+  'wld.typeManual': "Manuell",
 };

@@ -449,9 +449,10 @@ async function startServerInternal(ctx, settings) {
     ctx.live.tps = null;
     ctx.live.mspt = null;
   }
-  // 2.4.0: detect Spark (a common profiling plugin/mod) so a NeoForge server that rejects
-  // `forge tps` can still report TPS via `spark tps`.
-  try { ctx.sparkAvailable = (info.mods || []).some(m => /spark/i.test(m)) || (info.plugins || []).some(m => /spark/i.test(m)); } catch { ctx.sparkAvailable = false; }
+  // 2.4.0 / v11.0.0: detect enabled Spark (mod or plugin) so Fabric/Forge/NeoForge/Vanilla
+  // servers report live TPS & MSPT via `spark tps`. Ignore `.disabled`/`.deactivated` jars.
+  const isEnabledSpark = m => /spark/i.test(String(m || '')) && !/\.(disabled|deactivated)$/i.test(String(m || ''));
+  try { ctx.sparkAvailable = (info.mods || []).some(isEnabledSpark) || (info.plugins || []).some(isEnabledSpark); } catch { ctx.sparkAvailable = false; }
   const isProxy = software === 'proxy';
   // M6: make sure RCON is enabled in server.properties with a per-instance port + password BEFORE
   // the server reads the file. Existing user RCON config is preserved (see desiredRconProps).
@@ -602,8 +603,10 @@ async function startServerInternal(ctx, settings) {
       if (duringPoll && /Unknown or incomplete command|see below for error|<--\[HERE\]/i.test(cleanLine)) {
         ctx.tpsUnsupported = true;
       }
+      const cleanBody = cleanLine.replace(/^((?:\[[^\]]*\]|⚡)\s*:?\s*)+/, '').trim();
       const isAutoPollStatus = duringPoll
-        && /(spark-worker-pool|players online|TPS from last|Tick durations|CPU usage from last|The game is running|Target tick rate:|Average time per tick:|Percentiles:|Mean tick time|Mean TPS|Dim \d+\s*:|Overall:|\bTPS:\s*[\d.]+\s*MSPT:|\(system\)|\(process\)|Unknown or incomplete command|see below for error|<--\[HERE\]|^forge tps$|^tps$|^tick query$|^spark tps$|^list$)/i.test(cleanLine);
+        && (/(spark-worker-pool|\[⚡\]|players online|TPS from last|Tick durations|CPU usage from last|The game is running|Target tick rate:|Average time per tick:|Percentiles:|Mean tick time|Mean TPS|Dim \d+\s*:|Overall:|\bTPS:\s*[\d.]+\s*MSPT:|\(system\)|\(process\)|Unknown or incomplete command|see below for error|<--\[HERE\]|^forge tps$|^tps$|^tick query$|^spark tps$|^list$)/i.test(cleanLine)
+          || /^\*?[\d.]+(?:[,;/\s]+\*?[\d.]+){2,}$/.test(cleanBody));
       if (!isAutoPollStatus) ctx.appendLog(x);
       // v6.0.0 F1 / v9.0.2: fire player_join & player_leave webhooks (and refresh Discord RPC) on live player changes.
       try {

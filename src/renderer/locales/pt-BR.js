@@ -515,4 +515,14 @@ window.LOCALES['pt-BR'] = {
   'propErr.pumpkin-tps': "O TPS alvo deve ser um número entre 1 e 100.",
   'propErr.pumpkin-autosave': "Os ticks de autossalvamento devem ser um inteiro entre 0 e 720000.",
   'propErr.fixInvalid': "Corrija {n} campo(s) inválido(s) antes de salvar.",
+
+  'im.depConflictActive': "Conflito com item instalado!",
+  'im.depOptional': "Opcional",
+  'im.warnConflict': "Incompatível com conteúdo já instalado: {n}",
+  'wld.ageJustNow': "agora",
+  'wld.ageMins': "há {n} min",
+  'wld.ageHours': "há {n} h",
+  'wld.ageDays': "há {n} d",
+  'wld.typeAuto': "Auto",
+  'wld.typeManual': "Manual",
 };

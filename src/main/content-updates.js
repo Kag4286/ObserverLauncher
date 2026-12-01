@@ -5,7 +5,74 @@
 // what install_from_market would fetch. READ-ONLY: it never changes a file.
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { readJsonList } = require('./fs-utils.js');
+
+function resolveUpdateServerCtx(root) {
+  let sFiles = { properties: {}, plugins: [], mods: [], datapacks: [] };
+  let target = { mc: null, loader: 'unknown', software: 'unknown' };
+  try {
+    sFiles = require('./server-files.js').serverFiles(root);
+    target = require('./server-compat.js').detectServerTarget(root, sFiles) || target;
+  } catch {}
+  const levelName = (sFiles.properties && sFiles.properties['level-name']) || 'world';
+  const modLoader = ['fabric', 'quilt', 'forge', 'neoforge'].includes(target.loader) ? target.loader : undefined;
+  const pluginLoader = target.loader === 'proxy' ? 'velocity' : (target.loader === 'paper' ? 'paper' : undefined);
+  return { sFiles, target, levelName, modLoader, pluginLoader };
+}
+
+function loaderForContentKind(kind, srvCtx) {
+  if (kind === 'datapack') return 'datapack';
+  if (['fabric', 'quilt', 'forge', 'neoforge'].includes(kind)) return kind;
+  if (kind === 'mod') return srvCtx.modLoader;
+  if (kind === 'plugin') return srvCtx.pluginLoader;
+  return undefined;
+}
+
+function sha1File(filePath) {
+  try {
+    const st = fs.statSync(filePath);
+    if (!st.isFile() || st.size === 0 || st.size > 64 * 1024 * 1024) return null;
+    return crypto.createHash('sha1').update(fs.readFileSync(filePath)).digest('hex');
+  } catch { return null; }
+}
+
+async function lookupModrinthByHashes(itemsWithPaths, opts = {}) {
+  if (typeof opts.lookupHashes === 'function') return opts.lookupHashes(itemsWithPaths);
+  // Keep offline unit tests injecting `opts.resolve` completely offline unless `lookupHashes` is provided.
+  if (opts.resolve) return {};
+  const hashToItem = new Map();
+  for (const it of itemsWithPaths.slice(0, 40)) {
+    const h = sha1File(it.absPath);
+    if (h) hashToItem.set(h, it);
+  }
+  if (!hashToItem.size) return {};
+  try {
+    const { json } = require('./http.js');
+    if (typeof json !== 'function') return {};
+    const res = await json(
+      'https://api.modrinth.com/v2/version_files',
+      { 'Content-Type': 'application/json' },
+      'POST',
+      JSON.stringify({ hashes: [...hashToItem.keys()], algorithm: 'sha1' })
+    );
+    const out = {};
+    for (const [h, ver] of Object.entries(res || {})) {
+      const it = hashToItem.get(h);
+      if (it && ver && ver.project_id && ver.id) {
+        out[it.fileName] = {
+          projectId: String(ver.project_id),
+          versionId: String(ver.id),
+          versionNumber: ver.version_number || null,
+          source: 'modrinth',
+        };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
 
 // Keep a bounded set of content backups so repeated updates do not litter plugins/ with .bak files.
 // Backups live in <folder>/observerlauncher-content-backups/ and the newest MAX are kept.
@@ -48,11 +115,8 @@ async function checkUpdates(root, opts) {
   const o = opts || {};
   const resolve = o.resolve || require('./marketplace.js').resolveMarketDownload;
   const entries = (readJsonList(root, 'observerlauncher-manifest.json') || []).filter(e => e && e.fileName);
-  // v6.0.0 FIX: only count entries whose file STILL exists in its folder. A manifest can hold a stale
-  // entry for a file the user deleted by hand, and counting it produced a bogus "N update(s)" on a
-  // server with zero installed content. Resolve the file's folder from its kind + level-name.
-  let levelName = 'world';
-  try { levelName = require('./server-files.js').serverFiles(root).properties['level-name'] || 'world'; } catch {}
+  const srvCtx = resolveUpdateServerCtx(root);
+  const { sFiles, levelName, target } = srvCtx;
   const { contentFolder } = require('./content-ops.js');
   const present = entries.filter(e => {
     try {
@@ -69,11 +133,10 @@ async function checkUpdates(root, opts) {
       items.push({ fileName: e.fileName, source: e.source || null, status: 'unknown', version, reason: 'installed before update tracking (no project id)' });
       continue;
     }
-    // Spigot has no public version API, so versionId is always null - report it explicitly instead
-    // of 'current' or a bogus 'update', so an AI does not keep guessing.
     if (u.source === 'spigot') { items.push({ fileName: e.fileName, source: 'spigot', status: 'manual', reason: 'Spigot has no version API - check the resource page manually.' }); continue; }
     try {
-      const dl = await resolve({ id: u.projectId, source: u.source, kind: u.kind, version: u.gameVersion || undefined });
+      const loader = loaderForContentKind(u.kind, srvCtx);
+      const dl = await resolve({ id: u.projectId, source: u.source, kind: u.kind, loader, version: u.gameVersion || target.mc || undefined });
       if (!dl || dl.versionId == null) { items.push({ fileName: e.fileName, source: u.source, status: 'unknown', current: u.versionId }); continue; }
       const newer = String(dl.versionId) !== String(u.versionId || '');
       items.push({
@@ -87,29 +150,57 @@ async function checkUpdates(root, opts) {
     }
   }
 
-  // v6.1.0 C1: inspect loose jars on disk that have no manifest entry so their versions appear on the UI
+  // v6.1.0 C1 / v11.0.0: inspect loose jars & datapack zips on disk with optional Modrinth SHA-1 matching
   const manifestFiles = new Set(present.map(e => String(e.fileName).toLowerCase()));
-  const sFiles = require('./server-files.js').serverFiles(root);
   const loose = [];
   for (const f of sFiles.plugins || []) {
-    if (!manifestFiles.has(String(f).toLowerCase())) loose.push({ fileName: f, kind: 'plugin' });
+    if (!manifestFiles.has(String(f).toLowerCase())) loose.push({ fileName: f, kind: 'plugin', absPath: path.join(root, contentFolder('plugin', levelName), f) });
   }
   for (const f of sFiles.mods || []) {
-    if (!manifestFiles.has(String(f).toLowerCase())) loose.push({ fileName: f, kind: 'mod' });
+    if (!manifestFiles.has(String(f).toLowerCase())) loose.push({ fileName: f, kind: 'mod', absPath: path.join(root, contentFolder('mod', levelName), f) });
   }
+  for (const f of sFiles.datapacks || []) {
+    if (/\.(zip|jar)(\.disabled)?$/i.test(String(f)) && !manifestFiles.has(String(f).toLowerCase())) {
+      loose.push({ fileName: f, kind: 'datapack', absPath: path.join(root, contentFolder('datapack', levelName), f) });
+    }
+  }
+  const hashMatches = loose.length ? await lookupModrinthByHashes(loose, o) : {};
+  let hashCheckedCount = 0;
   for (const it of loose) {
+    const matched = hashMatches[it.fileName];
+    if (matched) {
+      hashCheckedCount++;
+      try {
+        const loader = loaderForContentKind(it.kind, srvCtx);
+        const dl = await resolve({ id: matched.projectId, source: 'modrinth', kind: it.kind, loader, version: target.mc || undefined });
+        if (dl && dl.versionId != null) {
+          const newer = String(dl.versionId) !== String(matched.versionId);
+          items.push({
+            fileName: it.fileName, source: 'modrinth', status: newer ? 'update' : 'current',
+            current: matched.versionId, latest: String(dl.versionId),
+            version: matched.versionNumber || inspectJarVersion(path.dirname(it.absPath), it.fileName),
+            latestNumber: dl.versionNumber || null, latestFileName: dl.filename || null,
+            projectId: matched.projectId, matchedByHash: true,
+          });
+          continue;
+        }
+      } catch (err) {
+        items.push({ fileName: it.fileName, source: 'modrinth', status: 'error', error: err?.message || String(err) });
+        continue;
+      }
+    }
     const folder = contentFolder(it.kind, levelName);
-    const version = inspectJarVersion(path.join(root, folder), it.fileName);
+    const version = it.kind === 'datapack' ? null : inspectJarVersion(path.join(root, folder), it.fileName);
     items.push({
       fileName: it.fileName,
       source: null,
       status: 'unknown',
       version,
-      reason: 'manually installed jar (no project id)'
+      reason: it.kind === 'datapack' ? 'manually installed datapack (no project id)' : 'manually installed jar (no project id)'
     });
   }
 
-  return { ok: true, checked: present.length, updates: items.filter(i => i.status === 'update').length, items };
+  return { ok: true, checked: present.length + hashCheckedCount, updates: items.filter(i => i.status === 'update').length, items };
 }
 
 // Apply the updates checkUpdates found: download the newer build over the old, backing up the old
@@ -232,8 +323,8 @@ async function applyUpdates(root, opts) {
   const { safeTarget, readJsonList, writeJsonList, recordManifestEntry } = require('./fs-utils.js');
   const { contentFolder } = require('./content-ops.js');
   const fs = require('fs'), path = require('path');
-  let levelName = 'world';
-  try { levelName = require('./server-files.js').serverFiles(root).properties['level-name'] || 'world'; } catch {}
+  const srvCtx = resolveUpdateServerCtx(root);
+  const { levelName, target } = srvCtx;
   const targets = Array.isArray(o.names) && o.names.length ? o.names : null;
   // (5) optional MC-version override: resolving with a NEW game version lets an update also move the
   // pack to a different Minecraft version (a mod that has a build for the newer MC is picked).
@@ -247,9 +338,14 @@ async function applyUpdates(root, opts) {
     const u = updatable(e);
     if (!u) { out.skipped.push({ fileName: e.fileName, reason: 'no project id' }); continue; }
     try {
-      const dl = await resolve({ id: u.projectId, source: u.source, kind: u.kind, version: gameVersion || u.gameVersion || undefined });
+      const loader = loaderForContentKind(u.kind, srvCtx);
+      const dl = await resolve({ id: u.projectId, source: u.source, kind: u.kind, loader, version: gameVersion || u.gameVersion || target.mc || undefined });
       if (!dl || dl.versionId == null) { out.skipped.push({ fileName: e.fileName, reason: 'no version' }); continue; }
       if (String(dl.versionId) === String(u.versionId || '')) { out.skipped.push({ fileName: e.fileName, reason: 'current' }); continue; }
+      if (!o.download) {
+        const { isSafeDownloadUrl } = require('./validate.js');
+        if (!isSafeDownloadUrl(dl.url)) { out.errors.push({ fileName: e.fileName, error: 'Refused: download URL is not on an allowlisted public host.' }); continue; }
+      }
       const folder = contentFolder(u.kind, levelName);
       const newName = path.basename(dl.filename || e.fileName);
       const destNew = safeTarget(root, path.join(folder, newName));

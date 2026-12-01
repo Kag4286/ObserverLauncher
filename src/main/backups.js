@@ -7,8 +7,24 @@ const fs = require('fs');
 const path = require('path');
 const { serverFiles } = require('./server-files.js');
 const { safeTarget } = require('./fs-utils.js');
-const { isSafeBackupName } = require('./validate.js');
+const { isSafeBackupName, isSafeArchiveEntry } = require('./validate.js');
 const platform = require('./platform');
+
+// SECURITY (v11.0.0): inspect backup ZIP central directory before restoring so a corrupted or
+// zip-slip archive (../, drive letters, NUL bytes) is rejected before touching world folders.
+function verifyBackupZipSafety(zipPath) {
+  try {
+    const { openJar } = require('./jar-reader.js');
+    const handle = openJar(zipPath);
+    const entries = handle.list();
+    if (!Array.isArray(entries) || !entries.length) return { ok: false, error: 'Backup archive is empty or unreadable.' };
+    const bad = entries.find(e => !isSafeArchiveEntry(e));
+    if (bad) return { ok: false, error: `Backup archive contains an unsafe path ("${bad}") — restore refused for safety.` };
+    return { ok: true, entryCount: entries.length };
+  } catch (e) {
+    return { ok: false, error: `Backup archive appears corrupted: ${e?.message || 'invalid zip'}` };
+  }
+}
 
 function resolveBackupFile(ctx, name) {
   // SECURITY: `name` used to go straight into path.join() with only a .zip
@@ -70,6 +86,7 @@ async function createBackupInternal(ctx, opts = {}) {
       try { require('./webhook.js').fireForContext(ctx, { type: 'backup', detail: path.basename(out), auto: !!opts.auto, sizeBytes }); } catch {}
       return { ok: true, files: serverFiles(root), name: path.basename(out) };
     }
+    try { if (fs.existsSync(out)) fs.rmSync(out, { force: true }); } catch {}
     return { ok: false, error: r.error };
   } finally {
     try { if (ctx.serverProcess) await sendBackupCommand(ctx, 'save-on'); } catch {}
@@ -130,6 +147,8 @@ function registerBackups(ipcMain, ctx) {
     if (ctx.backupInProgress) return { ok: false, error: 'A backup is currently being created — wait for it to finish before restoring.' };
     const backup = resolveBackupFile(ctx, name);
     if (!backup || !fs.existsSync(backup)) return { ok: false, error: 'Backup not found.' };
+    const safe = verifyBackupZipSafety(backup);
+    if (!safe.ok) return { ok: false, error: safe.error };
     const r = await platform.restoreBackup({ destPath: ctx.currentServerPath, zipPath: backup });
     return r.ok ? { ok: true, files: serverFiles(ctx.currentServerPath) } : { ok: false, error: r.error };
   });
@@ -141,4 +160,4 @@ function registerBackups(ipcMain, ctx) {
   });
 }
 
-module.exports = { createBackupInternal, startAutoBackupWatcher, registerBackups, resolveBackupFile, pruneBackups };
+module.exports = { createBackupInternal, startAutoBackupWatcher, registerBackups, resolveBackupFile, pruneBackups, verifyBackupZipSafety };

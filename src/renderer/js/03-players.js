@@ -761,6 +761,7 @@ function renderPlayers(){
     const meta=[
       p.online ? `<span class="ply-online-txt">${t('ply.online')}</span>` : `<span class="ply-offline-txt">${t('ply.offline')}</span>`,
       p.online ? (p.hasData ? `<span>${t('ply.hasData')}</span>` : null) : `<span>${p.hasData ? t('ply.hasData') : t('ply.noData')}</span>`,
+      p.banned && p.banReason ? `<span class="ply-ban-reason" title="${esc(p.banReason)}">${esc(String(p.banReason).slice(0,32))}</span>` : null,
       p.uuid ? `<span class="ply-uuid-snip">UUID ${esc(p.uuid.slice(0,8))}…</span>` : null
     ].filter(Boolean).join('<span class="ply-meta-dot">•</span>');
     const isSelected = selectedPlayer && (selectedPlayer.name === p.name || (selectedPlayer.uuid && selectedPlayer.uuid === p.uuid));
@@ -1677,7 +1678,9 @@ async function renderPlayer3D(canvas,status,uuid,name,armor){
   }
   return null;
 }
+let _playerInspectSeq=0;
 async function openPlayerInspector(uuid,name,opts){
+  const reqSeq=++_playerInspectSeq;
   opts=opts||{};
   if (!name && uuid) {
     const p = (state.files?.knownPlayers || []).find(x => x.uuid === uuid);
@@ -1711,7 +1714,10 @@ async function openPlayerInspector(uuid,name,opts){
   const isWl = pName ? (f.whitelist || []).some(x => String(typeof x==='string'?x:x?.name||'').toLowerCase() === pName) : false;
   const refreshBtn = $('#inspectHeaderRefreshBtn');
   if (refreshBtn) {
-    refreshBtn.onclick = () => withBusy(refreshBtn, () => openPlayerInspector(uuid, name, { preserveTab: true }));
+    refreshBtn.onclick = () => withBusy(refreshBtn, () => {
+      if (uuid) { delete headAvatarCache[uuid]; pendingHeadFetches.delete(uuid); }
+      return openPlayerInspector(uuid, name, { preserveTab: true });
+    });
   }
   const opBtn = $('#inspectHeaderOpBtn');
   if (opBtn) {
@@ -1758,6 +1764,7 @@ async function openPlayerInspector(uuid,name,opts){
 
   let r;
   try{r=await window.observer.playerRead(uuid, name)}catch(e){ r={ ok: false, error: t('ply.readError', { m: e?.message || e }) }; }
+  if (reqSeq !== _playerInspectSeq || !selectedPlayer || selectedPlayer.name !== name) return;
   if((!r||!r.ok) && !isOnline){
     if(!uuid){ const uuidEl=$('#inspectUuid'); if(uuidEl){ uuidEl.textContent=t('ply.uuidUnknown'); uuidEl.hidden=false; uuidEl.setAttribute('data-tip', t('ply.uuidNone')); uuidEl.onclick=null; } $('#playerDataError').textContent=t('ply.noUuidLong',{n:name}); }
     else { $('#playerDataError').textContent=r?.error||t('ply.unknownReadError'); }

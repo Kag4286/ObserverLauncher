@@ -56,6 +56,7 @@ function renderPerfDiagnostics(){
   const jar=String(state.files?.jar||'');
   const proxy=/velocity|bungee|waterfall/i.test(jar);
   const paperLike=/paper|purpur|leaf|folia/i.test(jar)||!!state.files?.hasSpigotConfig;
+  const hasSpark=[...(state.files?.mods||[]),...(state.files?.plugins||[])].some(m=>/spark/i.test(String(m))&&!/\.(disabled|deactivated)$/i.test(String(m)));
   const isPumpkin = (state.files?.target && state.files.target.software === 'pumpkin') || /pumpkin/i.test(state.files?.nativeBinary || '') || !!state.files?.hasPumpkinConfig;
   const isNat = (state.files?.engineType === 'native') || !!state.files?.nativeBinary || (state.files?.target && (state.files.target.software === 'horizon' || state.files.target.software === 'pumpkin')) || isPumpkin;
   if(isNat){
@@ -68,12 +69,13 @@ function renderPerfDiagnostics(){
     return;
   }
   if(proxy){n.innerHTML=`<div class="diag-head"><span class="diag-icon">◆</span><div><b>${t('perf.proxyTitle')}</b><p>${t('perf.proxyBody')}</p></div><span class="diag-badge">N/A</span></div>`;return}
+  const fullTick=paperLike||hasSpark;
   const L={full:t('perf.badgeFull'),partial:t('perf.badgePartial'),bodyF:t('perf.diagBodyFull'),bodyP:t('perf.diagBodyPartial'),list:t('perf.diagListBtn'),spark:t('perf.diagSparkBtn')};
   n.innerHTML=`
-    <div class="diag-head"><span class="diag-icon ${paperLike?'ok':''}">${paperLike?'✓':'◆'}</span><div><b>${t('perf.diagT')}</b><p>${paperLike?L.bodyF:L.bodyP}</p></div><span class="diag-badge ${paperLike?'ok':''}">${paperLike?L.full:L.partial}</span></div>
+    <div class="diag-head"><span class="diag-icon ${fullTick?'ok':''}">${fullTick?'✓':'◆'}</span><div><b>${t('perf.diagT')}</b><p>${fullTick?L.bodyF:L.bodyP}</p></div><span class="diag-badge ${fullTick?'ok':''}">${fullTick?L.full:L.partial}</span></div>
     <div class="diag-actions">
       <button class="btn secondary sm" data-command="list">${L.list}</button>
-      <button class="btn secondary sm" data-tab-jump="marketplace">${L.spark}</button>
+      ${hasSpark?`<button class="btn secondary sm" data-command="spark tps">spark tps</button>`:`<button class="btn secondary sm" data-tab-jump="marketplace">${L.spark}</button>`}
     </div>`;
   n.querySelectorAll('[data-command]').forEach(b=>b.onclick=()=>command(b.dataset.command));
   n.querySelectorAll('[data-tab-jump]').forEach(b=>b.onclick=()=>switchTab(b.dataset.tabJump));
@@ -163,7 +165,7 @@ $('#javaAutoInstall').hidden=isNatSetting||!!(j.ok&&sPathSet&&!mismatch&&!tooNew
       fsEl.className='field-hint folder-status '+((f.jar||f.launchScript||f.nativeBinary)?'ok':'');
     }
   }
-  renderJvmPreview();renderSetupSteps();
+  renderJvmPreview();if(typeof syncRamOverviewDirty==='function')syncRamOverviewDirty();renderSetupSteps();
   // Java compatibility banner — proactive warning + one-click fix
   const jw=$('#javaWarnBanner');
   if(jw){

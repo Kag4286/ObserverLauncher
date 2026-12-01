@@ -10,13 +10,13 @@ let marketSourceUserChanged=false;
 let _lastMarketSrvSig='';
 
 const MARKET_QUICK_CHIPS={
-  fabric:['Fabric API','Sodium','Lithium','FerriteCore','Simple Voice Chat','LuckPerms'],
-  quilt:['QFAPI','Sodium','Lithium','FerriteCore','Simple Voice Chat'],
-  neoforge:['JEI','Sodium','FerriteCore','Create','Kotlin for Forge','Simple Voice Chat'],
-  forge:['JEI','Sodium','FerriteCore','Create','Kotlin for Forge','Simple Voice Chat'],
-  mod:['Sodium','JEI','FerriteCore','Simple Voice Chat','LuckPerms','Cloth Config'],
+  fabric:['Fabric API','Lithium','FerriteCore','C2ME','ScalableLux','ServerCore','SkinsRestorer'],
+  quilt:['QFAPI','Lithium','FerriteCore','Simple Voice Chat'],
+  neoforge:['JEI','FerriteCore','Create','Kotlin for Forge','Simple Voice Chat','Spark'],
+  forge:['JEI','FerriteCore','Create','Kotlin for Forge','Simple Voice Chat','Spark'],
+  mod:['Lithium','FerriteCore','C2ME','Simple Voice Chat','LuckPerms','Cloth Config'],
   modpack:['Fabulously Optimized','Simply Optimized','Better MC','Cobblemon','Prominence'],
-  datapack:['Terralith','Incendium','Nullscape','BlazeandCave','Vanilla Tweaks'],
+  datapack:['Terralith','Incendium','Nullscape','Dungeons and Taverns','BlazeandCave'],
   plugin:['EssentialsX','LuckPerms','ViaVersion','Spark','WorldEdit','Vault'],
   pumpkin:['WorldEdit','PumpkinTAB','PumpkinVoice','TinyAC','SimpleHolograms','Carve']
 };
@@ -156,6 +156,7 @@ function syncMarketControls(force){
       else if(srv.loader==='fabric')kindEl.value='fabric';
       else if(srv.loader==='forge')kindEl.value='forge';
       else if(srv.loader==='quilt')kindEl.value='quilt';
+      else if(srv.loader==='horizon'||srv.loader==='vanilla')kindEl.value='datapack';
       else if(/paper|purpur|leaf|folia|spigot|proxy|pumpkin/.test(srv.loader))kindEl.value='plugin';
     }
   }

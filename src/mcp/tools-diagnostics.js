@@ -43,13 +43,19 @@ async function tDiagnoseServer(ctx) {
   let portFree = null;
   if (ctx.serverStatus === 'stopped') { try { portFree = (await doctor.checkPortFree(port)).free; } catch {} }
   const lastCrash = doctor.latestCrashReport(root);
-  const isNative = files.engineType === 'native' || !!files.nativeBinary || (files.hasHorizonConfig && !files.jar && !files.launchScript);
+  const isPumpkin = files.target?.software === 'pumpkin' || !!files.hasPumpkinConfig || /pumpkin/i.test(files.nativeBinary || '');
+  const isNative = files.engineType === 'native' || !!files.nativeBinary || isPumpkin || (files.hasHorizonConfig && !files.jar && !files.launchScript);
+  const isEnabledSpark = m => /spark/i.test(String(m || '')) && !/\.(disabled|deactivated)$/i.test(String(m || ''));
+  const hasSpark = (files.mods || []).some(isEnabledSpark) || (files.plugins || []).some(isEnabledSpark);
   const result = doctor.diagnoseFromData({
     serverPath: root, hasJar: !!files.jar, isNative, hasNativeBinary: !!files.nativeBinary, nativeBinary: files.nativeBinary,
-    software: isNative ? 'horizon' : undefined, engineType: files.engineType, jar: files.jar,
+    software: files.target?.software || (isPumpkin ? 'pumpkin' : isNative ? 'horizon' : undefined),
+    loader: files.target?.loader || undefined,
+    engineType: files.engineType, jar: files.jar,
     hasLaunchScript: !!files.launchScript, launchScript: files.launchScript,
     java: ctx.javaInfo, javaMajor: javaMajor(ctx.javaInfo?.version), javaRequired, eulaAccepted, port, portFree,
-    worlds: files.worlds, backups: files.backups, memoryMax: s.memoryMax, modsCount: files.mods?.length || 0,
+    worlds: files.worlds, backups: files.backups, memoryMax: s.memoryMax, jvmArgs: s.jvmArgs || '',
+    modsCount: files.mods?.length || 0, pluginsCount: files.plugins?.length || 0, hasSpark,
     lastCrash: lastCrash ? lastCrash.name : null,
   });
   return { ok: true, result };

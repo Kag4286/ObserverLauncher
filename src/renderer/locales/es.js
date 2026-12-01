@@ -515,4 +515,14 @@ window.LOCALES.es = {
   'propErr.pumpkin-tps': "El TPS objetivo debe ser un número entre 1 y 100.",
   'propErr.pumpkin-autosave': "Los ticks de autoguardado deben ser un entero entre 0 y 720000.",
   'propErr.fixInvalid': "Corrige {n} campo(s) no válido(s) antes de guardar.",
+
+  'im.depConflictActive': "¡Conflicto con paquete instalado!",
+  'im.depOptional': "Opcional",
+  'im.warnConflict': "Incompatible con contenido ya instalado: {n}",
+  'wld.ageJustNow': "ahora mismo",
+  'wld.ageMins': "hace {n} min",
+  'wld.ageHours': "hace {n} h",
+  'wld.ageDays': "hace {n} d",
+  'wld.typeAuto': "Auto",
+  'wld.typeManual': "Manual",
 };

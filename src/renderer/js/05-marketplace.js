@@ -160,6 +160,9 @@ function imDetectServer(){
   if(state.files?.hasPumpkinConfig || /pumpkin/i.test(String(state.files?.nativeBinary||''))){
     return {mc:'latest',loader:'pumpkin',software:'pumpkin'};
   }
+  if(state.files?.hasHorizonConfig || /horizon/i.test(String(state.files?.nativeBinary||''))){
+    return {mc:'26.3',loader:'horizon',software:'horizon'};
+  }
   const jar=String(state.files?.jar||'');
   const mc=(jar.match(/\b(1\.\d{1,2}(?:\.\d{1,2})?|26\.\d{1,2})\b/)||[])[1]||null;
   let loader='unknown',software='unknown';
@@ -168,10 +171,11 @@ function imDetectServer(){
   else if(/leaf/i.test(jar)){loader='paper';software='leaf'}
   else if(/folia/i.test(jar)){loader='paper';software='folia'}
   else if(/paper/i.test(jar)){loader='paper';software='paper'}
-  else if(state.files?.hasSpigotConfig){loader='paper';software='paper'}
   else if(/neoforge/i.test(jar)){loader='neoforge';software='neoforge'}
   else if(/forge/i.test(jar)){loader='forge';software='forge'}
-  else if(/fabric|quilt/i.test(jar)){loader='fabric';software='fabric'}
+  else if(/quilt/i.test(jar)){loader='quilt';software='quilt'}
+  else if(/fabric/i.test(jar)){loader='fabric';software='fabric'}
+  else if(state.files?.hasSpigotConfig){loader='paper';software='spigot'}
   else if(jar){loader='vanilla';software='vanilla'}
   return {mc,loader,software};
 }
@@ -179,8 +183,10 @@ function imLoaderMatches(targetList, srvLoader){
   if(!srvLoader||srvLoader==='unknown')return null;
   const lds=targetList.map(l=>String(l).toLowerCase());
   if(lds.includes('datapack')||srvLoader==='datapack')return true;
+  if(srvLoader==='horizon')return lds.includes('horizon');
+  if(srvLoader==='pumpkin')return lds.includes('pumpkin');
   if(srvLoader==='paper')return lds.some(l=>/paper|spigot|purpur|folia|bukkit/.test(l));
-  if(srvLoader==='fabric')return lds.includes('fabric')||lds.includes('quilt');
+  if(srvLoader==='fabric'||srvLoader==='quilt')return lds.includes('fabric')||lds.includes('quilt');
   if(srvLoader==='neoforge')return lds.includes('neoforge');
   if(srvLoader==='forge')return lds.includes('forge')&&!lds.includes('neoforge');
   if(srvLoader==='proxy')return lds.some(l=>/velocity|bungee|waterfall|proxy/.test(l));
@@ -322,6 +328,10 @@ function imRenderWarns(){
     if(!isDatapack&&itemLoaders.length&&srv.loader!=='unknown'&&imLoaderMatches(itemLoaders,srv.loader)===false){
       warns.push(t('im.warnLoader',{l:esc(itemLoaders.join('/')),s:esc(srv.loader)}));
     }
+    const activeConflicts=(chosen?.dependencies||[]).filter(d=>d.type==='incompatible'&&imDepInstalled(d));
+    if(activeConflicts.length){
+      warns.push(t('im.warnConflict',{n:esc(activeConflicts.map(d=>d.title||d.slug||d.projectId).join(', '))}));
+    }
     warns.push(t('mkt.installsInto',{p:esc(item.kind==='datapack'?(state.files?.datapackFolder||'world/datapacks'):item.kind==='plugin'?'plugins':'mods')}));
   }
   el.innerHTML=warns.map(w=>`<li>${w}</li>`).join('');
@@ -337,7 +347,14 @@ const DEP_SLUG_ALIASES={
   owolib:['owo'],
   fabricapi:['fabric','quiltedfabricapi'],
   kotlinforforge:['kffmod'],
-  puzzleslib:['puzzleslib']
+  puzzleslib:['puzzleslib'],
+  clothconfig:['clothconfig2','clothconfigapi'],
+  geckolib:['geckolib3','geckolib4'],
+  essentialcommands:['essentialcommands'],
+  letmedespawn:['lmd'],
+  c2mefabric:['c2me'],
+  vmpfabric:['vmp'],
+  ferritecore:['ferritecore'],
 };
 function imDepCandidates(dep){
   const out=new Set();
@@ -366,7 +383,7 @@ function imDepInstalled(dep){
   const meta=state.contentConflicts?.metadata||{};
   return active.some(fn=>{
     const m=meta[fn];if(!m)return false;
-    const ids=[m.modId,...(m.provides||[]),...(m.embeddedIds||[])].filter(Boolean).map(x=>String(x).toLowerCase().replace(/[^a-z0-9]/g,''));
+    const ids=[m.modId,m.name,...(m.provides||[]),...(m.embeddedIds||[])].filter(Boolean).map(x=>String(x).toLowerCase().replace(/[^a-z0-9]/g,''));
     return ids.some(id=>cands.includes(id));
   });
 }
@@ -376,20 +393,26 @@ function imRenderDeps(){
   const chosen=imChosenVersion();
   const isDatapack=(installState.item?.kind==='datapack'||(chosen?.loaders||[]).map(l=>String(l).toLowerCase()).includes('datapack'));
   if(isDatapack){sec.hidden=true;return}
-  const deps=(chosen?.dependencies||[]).filter(d=>d.type==='required'||d.type==='incompatible');
-  if(!deps.length){sec.hidden=true;return}
+  const allDeps=Array.isArray(chosen?.dependencies)?chosen.dependencies:[];
+  const incompat=allDeps.filter(d=>d.type==='incompatible');
+  const required=allDeps.filter(d=>d.type==='required');
+  const optional=allDeps.filter(d=>d.type==='optional').slice(0,6);
+  const deps=[...incompat,...required,...optional];
+  if(!deps.length){sec.hidden=true;installState.deps=[];return}
   installState.deps=deps;
   sec.hidden=false;
-  list.innerHTML=deps.map((d,i)=>{
+  list.innerHTML=deps.map(d=>{
     const name=d.title||d.slug||(d.projectId?('project '+String(d.projectId).slice(0,8)):t('im.depUnknown'));
     const bad=d.type==='incompatible';
-    const done=!bad&&imDepInstalled(d);
-    return `<li class="im-dep${bad?' bad':''}${done?' done':''}">${d.icon?`<img src="${esc(d.icon)}" alt="">`:''}<span class="im-dep-name">${esc(name)}</span><span class="im-dep-tag">${bad?esc(t('im.depIncompat')):done?esc(t('im.depInstalled')):esc(t('im.depRequired'))}</span></li>`;
+    const opt=d.type==='optional';
+    const present=imDepInstalled(d);
+    const activeConflict=bad&&present;
+    const done=!bad&&present;
+    const tag=activeConflict?t('im.depConflictActive'):bad?t('im.depIncompat'):done?t('im.depInstalled'):opt?t('im.depOptional'):t('im.depRequired');
+    return `<li class="im-dep${bad?' bad':''}${activeConflict?' conflict':''}${done?' done':''}${opt?' opt':''}">${d.icon?`<img src="${esc(d.icon)}" alt="">`:''}<span class="im-dep-name">${esc(name)}</span><span class="im-dep-tag">${esc(tag)}</span></li>`;
   }).join('');
-  const need=deps.filter(d=>d.type==='required'&&!imDepInstalled(d)).length;
+  const need=required.filter(d=>!imDepInstalled(d)).length;
   // v5.3.0: CurseForge has no official relationType table, so its deps are best-effort (uncertain).
-  // List them, but never offer the one-click auto-install for a CurseForge item (matches the MCP
-  // planner, which also refuses to auto-install uncertain CF deps).
   const cfNoAuto=installState.item?.source==='curseforge';
   btn.hidden=cfNoAuto||need===0;
   btn.textContent=t('im.installDeps',{n:need});
@@ -642,13 +665,46 @@ async function startInstall(){
 // install IPC is one-file-at-a-time). Each dep is fetched by its project id + the current MC
 // version. Failures are collected and reported, never silently swallowed. The main item is NOT
 // reinstalled here — this only fills the missing deps.
+async function imCollectTransitiveDeps(rootDeps, srv, mc, kind, maxDepth=2){
+  const visited=new Set();
+  const ordered=[];
+  const walk=async(list, depth)=>{
+    for(const d of list){
+      if(!d||d.type!=='required'||!d.projectId)continue;
+      const pid=String(d.projectId);
+      if(visited.has(pid)||imDepInstalled(d))continue;
+      visited.add(pid);
+      if(depth<maxDepth && installState.item?.source==='modrinth'){
+        try{
+          const det=await window.observer.marketDetail({id:pid,source:'modrinth',kind,loader:srv.loader!=='unknown'?srv.loader:undefined,version:mc||undefined});
+          const vs=Array.isArray(det?.versions)?det.versions:[];
+          const picked=(d.versionId&&vs.find(v=>v.id===d.versionId))
+            || vs.find(v=>(!mc||imMcStatus(mc,v.gameVersions||[]).ok)&&imVersionMatchesLoader(v,srv.loader))
+            || vs[0];
+          if(picked&&Array.isArray(picked.dependencies)&&picked.dependencies.length){
+            await walk(picked.dependencies, depth+1);
+          }
+        }catch{}
+      }
+      ordered.push(d);
+    }
+  };
+  await walk(rootDeps, 0);
+  return ordered;
+}
 async function imInstallDeps(){
-  const deps=(installState.deps||[]).filter(d=>d.type==='required'&&!imDepInstalled(d));
+  const direct=(installState.deps||[]).filter(d=>d.type==='required'&&!imDepInstalled(d));
+  if(!direct.length)return;
+  const srv=imDetectServer();
+  const mc=$('#marketVersion')?.value||srv.mc||installState.item?.version||'';
+  const depKind=installState.item.kind==='modpack'?'mod':installState.item.kind;
+  imSetBusy(true,t('im.depsInstalling'));
+  let deps=direct;
+  try{ deps=await imCollectTransitiveDeps(direct,srv,mc,depKind,2); }catch{ deps=direct; }
+  imSetBusy(false);$('#imProgressSection').hidden=true;
   if(!deps.length)return;
   const conf=await confirmDialog({title:t('im.installDepsTitle'),body:t('im.installDepsConfirm',{n:deps.length}),ok:t('im.install')});
   if(!conf)return;
-  const srv=imDetectServer();
-  const mc=$('#marketVersion')?.value||srv.mc||installState.item?.version||'';
   imSetBusy(true,t('im.depsInstalling'));
   $('#imBar').style.width='0%';$('#imBar').classList.remove('ok','bad');
   let done=0,lastFiles=null;const failed=[];
@@ -656,7 +712,8 @@ async function imInstallDeps(){
     try{
       const r=await window.observer.marketInstall({
         id:d.projectId,
-        kind:installState.item.kind==='modpack'?'mod':installState.item.kind,
+        source:installState.item?.source==='modrinth'?'modrinth':(installState.item?.source||'modrinth'),
+        kind:depKind,
         loader:srv.loader!=='unknown'?srv.loader:undefined,
         version:mc||undefined,
         versionId:d.versionId||undefined,

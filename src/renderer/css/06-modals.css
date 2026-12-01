@@ -584,6 +584,12 @@ details.prop-group .properties-grid{padding:var(--space-2) 0 var(--space-4)}
 .im-dep .im-dep-tag{font:600 10px var(--font-mono);color:var(--text-3)}
 .im-dep.done .im-dep-tag{color:var(--success)}
 .im-dep.bad .im-dep-tag{color:var(--danger)}
+.im-dep.conflict{border-color:var(--danger);background:var(--danger-weak)}
+.im-dep.opt{opacity:.82}
+.bk-type{font:600 9.5px var(--font-mono);text-transform:uppercase;letter-spacing:.05em;padding:2px 6px;border-radius:var(--r-xs);border:1px solid var(--border);background:var(--field);color:var(--text-3)}
+.bk-type.auto{border-color:var(--brand);color:var(--brand);background:var(--brand-soft)}
+.bk-age{font:500 11px var(--font-mono);color:var(--text-3)}
+.ply-ban-reason{color:var(--danger);font:500 11px var(--font-ui);max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .im-link{color:var(--brand);font:500 12px var(--font-ui);text-decoration:none;transition:opacity var(--dur-micro) var(--ease-snap)}
 .im-link:hover{text-decoration:underline;opacity:.88}
 #imBar{transition:width var(--dur-fast) var(--ease-out)}
