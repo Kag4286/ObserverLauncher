@@ -737,6 +737,22 @@ function renderPlayers(){
       deselectPlayer();
     }
   }
+  const filterCounts = {
+    online: all.filter(p => p.online).length,
+    offline: all.filter(p => !p.online).length,
+    whitelist: all.filter(p => p.whitelisted).length,
+    banned: all.filter(p => p.banned).length,
+    ops: all.filter(p => p.op).length,
+    all: all.length,
+  };
+  $$('.player-filters [data-player-filter]').forEach(btn => {
+    const key = btn.dataset.playerFilter;
+    const badge = btn.querySelector('.chip-count');
+    if (!badge || !(key in filterCounts)) return;
+    const val = String(filterCounts[key]);
+    if (badge.textContent !== val) badge.textContent = val;
+    badge.hidden = false;
+  });
   let list=playerFilter==='online'?all.filter(p=>p.online):playerFilter==='offline'?all.filter(p=>!p.online):playerFilter==='whitelist'?all.filter(p=>p.whitelisted):playerFilter==='banned'?all.filter(p=>p.banned):playerFilter==='ops'?all.filter(p=>p.op):all;
   const q=playerSearchQuery.trim().toLowerCase();
   if(q) list=list.filter(p=>String(p.name).toLowerCase().includes(q));

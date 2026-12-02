@@ -10,8 +10,9 @@ const { safeTarget } = require('./fs-utils.js');
 
 // Where a kind's files live, relative to the server root.
 function contentFolder(kind, levelName) {
-  if (kind === 'datapack') return path.join(levelName || 'world', 'datapacks');
-  if (kind === 'mod') return 'mods';
+  const k = String(kind || '').toLowerCase();
+  if (k === 'datapack') return path.join(levelName || 'world', 'datapacks');
+  if (k === 'mod' || k === 'fabric' || k === 'forge' || k === 'neoforge' || k === 'quilt') return 'mods';
   return 'plugins';
 }
 

@@ -111,6 +111,7 @@ function isSafeDownloadUrl(url) {
   let u;
   try { u = new URL(String(url)); } catch { return false; }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+  if (u.username || u.password) return false;
   const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
   if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return false;
   // CurseForge CDN (used for the download URLs its API returns) is a legitimate public host.

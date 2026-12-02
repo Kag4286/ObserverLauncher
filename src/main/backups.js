@@ -10,19 +10,115 @@ const { safeTarget } = require('./fs-utils.js');
 const { isSafeBackupName, isSafeArchiveEntry } = require('./validate.js');
 const platform = require('./platform');
 
-// SECURITY (v11.0.0): inspect backup ZIP central directory before restoring so a corrupted or
-// zip-slip archive (../, drive letters, NUL bytes) is rejected before touching world folders.
+// SECURITY (v11.0.0 / v11.0.1): inspect backup ZIP central directory before restoring so a
+// corrupted, zip-slip (../, drive letters, NUL bytes), or symlink archive is rejected before
+// touching world folders. Also returns validated top-level entries for atomic staging.
 function verifyBackupZipSafety(zipPath) {
   try {
     const { openJar } = require('./jar-reader.js');
     const handle = openJar(zipPath);
     const entries = handle.list();
     if (!Array.isArray(entries) || !entries.length) return { ok: false, error: 'Backup archive is empty or unreadable.' };
-    const bad = entries.find(e => !isSafeArchiveEntry(e));
-    if (bad) return { ok: false, error: `Backup archive contains an unsafe path ("${bad}") — restore refused for safety.` };
-    return { ok: true, entryCount: entries.length };
+    const topLevelSet = new Set();
+    for (const e of entries) {
+      if (!isSafeArchiveEntry(e)) {
+        return { ok: false, error: `Backup archive contains an unsafe path ("${e}") — restore refused for safety.` };
+      }
+      const meta = handle.entries && handle.entries.get(e);
+      if (meta && meta.isSymlink) {
+        return { ok: false, error: `Backup archive contains a symbolic link ("${e}") — restore refused for safety.` };
+      }
+      const seg = String(e).replace(/\\/g, '/').split('/').find(Boolean);
+      if (seg) topLevelSet.add(seg);
+    }
+    return { ok: true, entryCount: entries.length, topLevel: [...topLevelSet] };
   } catch (e) {
     return { ok: false, error: `Backup archive appears corrupted: ${e?.message || 'invalid zip'}` };
+  }
+}
+
+function moveEntrySync(src, dest) {
+  try {
+    fs.renameSync(src, dest);
+  } catch (err) {
+    if (err && err.code === 'EXDEV') {
+      fs.cpSync(src, dest, { recursive: true });
+      fs.rmSync(src, { recursive: true, force: true });
+      return;
+    }
+    throw err;
+  }
+}
+
+// ATOMIC RESTORE (v11.0.1): verify archive safety, stage existing matching top-level world dirs
+// out of the way before extraction so stale newer chunks cannot linger, and roll back cleanly if
+// extraction fails.
+async function restoreBackupSafe({ destPath, zipPath, extractFn } = {}) {
+  if (!destPath || !fs.existsSync(destPath)) return { ok: false, error: 'Server folder not found.' };
+  const safe = verifyBackupZipSafety(zipPath);
+  if (!safe.ok) return { ok: false, error: safe.error };
+
+  const root = path.resolve(destPath);
+  const targets = [];
+  for (const name of safe.topLevel || []) {
+    if (name === 'observerlauncher-backups' || name.startsWith('.observer-restore-stage-')) {
+      return { ok: false, error: `Backup archive targets protected path ("${name}") — restore refused.` };
+    }
+    const targetPath = safeTarget(root, name);
+    if (!targetPath || path.dirname(targetPath) !== root) {
+      return { ok: false, error: `Backup archive resolves outside server folder ("${name}").` };
+    }
+    if (fs.existsSync(targetPath)) {
+      const lst = fs.lstatSync(targetPath);
+      if (lst.isSymbolicLink()) {
+        return { ok: false, error: `Destination "${name}" is a symbolic link — restore refused for safety.` };
+      }
+    }
+    targets.push({ name, targetPath });
+  }
+
+  const stageDir = path.join(root, `.observer-restore-stage-${process.pid}-${Date.now()}`);
+  const staged = [];
+
+  const rollbackStaged = () => {
+    for (const item of targets) {
+      try { if (fs.existsSync(item.targetPath)) fs.rmSync(item.targetPath, { recursive: true, force: true }); } catch {}
+    }
+    for (const item of staged) {
+      try {
+        if (fs.existsSync(item.stagePath)) moveEntrySync(item.stagePath, item.targetPath);
+      } catch {}
+    }
+    try { fs.rmSync(stageDir, { recursive: true, force: true }); } catch {}
+  };
+
+  try {
+    const existing = targets.filter(item => fs.existsSync(item.targetPath));
+    if (existing.length) {
+      fs.mkdirSync(stageDir, { recursive: true });
+      for (const item of existing) {
+        const stagePath = path.join(stageDir, item.name);
+        moveEntrySync(item.targetPath, stagePath);
+        staged.push({ ...item, stagePath });
+      }
+    }
+  } catch (err) {
+    rollbackStaged();
+    return { ok: false, error: `Could not stage existing world data before restore: ${err?.message || err}`, rolledBack: true };
+  }
+
+  const doExtract = typeof extractFn === 'function' ? extractFn : platform.restoreBackup;
+  try {
+    const r = await doExtract({ destPath: root, zipPath });
+    if (r && r.ok) {
+      try { if (fs.existsSync(stageDir)) fs.rmSync(stageDir, { recursive: true, force: true }); } catch {}
+      return { ok: true, stagedCount: staged.length, topLevel: safe.topLevel };
+    }
+    rollbackStaged();
+    return { ok: false, error: (r && r.error) || 'Restore failed.', rolledBack: true };
+  } catch (err) {
+    rollbackStaged();
+    return { ok: false, error: err?.message || 'Restore failed.', rolledBack: true };
   }
 }
 
@@ -147,9 +243,7 @@ function registerBackups(ipcMain, ctx) {
     if (ctx.backupInProgress) return { ok: false, error: 'A backup is currently being created — wait for it to finish before restoring.' };
     const backup = resolveBackupFile(ctx, name);
     if (!backup || !fs.existsSync(backup)) return { ok: false, error: 'Backup not found.' };
-    const safe = verifyBackupZipSafety(backup);
-    if (!safe.ok) return { ok: false, error: safe.error };
-    const r = await platform.restoreBackup({ destPath: ctx.currentServerPath, zipPath: backup });
+    const r = await restoreBackupSafe({ destPath: ctx.currentServerPath, zipPath: backup });
     return r.ok ? { ok: true, files: serverFiles(ctx.currentServerPath) } : { ok: false, error: r.error };
   });
   ipcMain.handle('backup:delete', async (_, name) => {
@@ -160,4 +254,4 @@ function registerBackups(ipcMain, ctx) {
   });
 }
 
-module.exports = { createBackupInternal, startAutoBackupWatcher, registerBackups, resolveBackupFile, pruneBackups, verifyBackupZipSafety };
+module.exports = { createBackupInternal, startAutoBackupWatcher, registerBackups, resolveBackupFile, pruneBackups, verifyBackupZipSafety, restoreBackupSafe };

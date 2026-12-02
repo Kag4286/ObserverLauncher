@@ -99,6 +99,68 @@ function updatable(entry) {
   return { kind: entry.kind || 'plugin', projectId: entry.projectId, versionId: entry.versionId || null, gameVersion: entry.gameVersion || null, source: entry.source };
 }
 
+function isZipArchiveFile(filePath) {
+  let fd;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    const buf = Buffer.alloc(4);
+    const n = fs.readSync(fd, buf, 0, 4, 0);
+    if (n < 4) return false;
+    return buf[0] === 0x50 && buf[1] === 0x4b && (
+      (buf[2] === 0x03 && buf[3] === 0x04) ||
+      (buf[2] === 0x05 && buf[3] === 0x06) ||
+      (buf[2] === 0x07 && buf[3] === 0x08)
+    );
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) { try { fs.closeSync(fd); } catch {} }
+  }
+}
+
+async function mapWithConcurrency(list, limit, worker) {
+  if (!Array.isArray(list) || list.length === 0) return [];
+  const results = new Array(list.length);
+  let idx = 0;
+  const workers = Math.max(1, Math.min(limit, list.length));
+  async function runner() {
+    while (true) {
+      const i = idx++;
+      if (i >= list.length) break;
+      results[i] = await worker(list[i], i);
+    }
+  }
+  await Promise.all(Array.from({ length: workers }, () => runner()));
+  return results;
+}
+
+function manifestEntryExistsOnDisk(root, levelName, entry) {
+  if (!entry || !entry.fileName) return false;
+  try {
+    const { contentFolder } = require('./content-ops.js');
+    const dir = contentFolder(entry.kind || 'plugin', levelName);
+    return fs.existsSync(path.join(root, dir, entry.fileName));
+  } catch { return false; }
+}
+
+function collectLooseContentFiles(root, srvCtx, manifestFiles) {
+  const { sFiles, levelName } = srvCtx;
+  const { contentFolder } = require('./content-ops.js');
+  const loose = [];
+  for (const f of sFiles.plugins || []) {
+    if (!manifestFiles.has(String(f).toLowerCase())) loose.push({ fileName: f, kind: 'plugin', absPath: path.join(root, contentFolder('plugin', levelName), f) });
+  }
+  for (const f of sFiles.mods || []) {
+    if (!manifestFiles.has(String(f).toLowerCase())) loose.push({ fileName: f, kind: 'mod', absPath: path.join(root, contentFolder('mod', levelName), f) });
+  }
+  for (const f of sFiles.datapacks || []) {
+    if (/\.(zip|jar)(\.disabled)?$/i.test(String(f)) && !manifestFiles.has(String(f).toLowerCase())) {
+      loose.push({ fileName: f, kind: 'datapack', absPath: path.join(root, contentFolder('datapack', levelName), f) });
+    }
+  }
+  return loose;
+}
+
 function inspectJarVersion(folder, fileName) {
   if (/\.(?:wasm|dll|so|dylib)(?:\.(?:disabled|deactivated))?$/i.test(String(fileName || ''))) return null;
   try {
@@ -114,59 +176,45 @@ function inspectJarVersion(folder, fileName) {
 async function checkUpdates(root, opts) {
   const o = opts || {};
   const resolve = o.resolve || require('./marketplace.js').resolveMarketDownload;
+  const concurrency = Number(o.concurrency) > 0 ? Math.min(10, Number(o.concurrency)) : 5;
   const entries = (readJsonList(root, 'observerlauncher-manifest.json') || []).filter(e => e && e.fileName);
   const srvCtx = resolveUpdateServerCtx(root);
-  const { sFiles, levelName, target } = srvCtx;
+  const { levelName, target } = srvCtx;
   const { contentFolder } = require('./content-ops.js');
-  const present = entries.filter(e => {
-    try {
-      const dir = contentFolder(e.kind || 'plugin', levelName);
-      return fs.existsSync(path.join(root, dir, e.fileName));
-    } catch { return false; }
-  });
-  const items = [];
-  for (const e of present) {
+  const present = entries.filter(e => manifestEntryExistsOnDisk(root, levelName, e));
+
+  const manifestItems = await mapWithConcurrency(present, concurrency, async (e) => {
     const u = updatable(e);
     if (!u) {
       const folder = contentFolder(e.kind || 'plugin', levelName);
       const version = e.version || inspectJarVersion(path.join(root, folder), e.fileName);
-      items.push({ fileName: e.fileName, source: e.source || null, status: 'unknown', version, reason: 'installed before update tracking (no project id)' });
-      continue;
+      return { fileName: e.fileName, source: e.source || null, status: 'unknown', version, reason: 'installed before update tracking (no project id)' };
     }
-    if (u.source === 'spigot') { items.push({ fileName: e.fileName, source: 'spigot', status: 'manual', reason: 'Spigot has no version API - check the resource page manually.' }); continue; }
+    if (u.source === 'spigot') {
+      return { fileName: e.fileName, source: 'spigot', status: 'manual', reason: 'Spigot has no version API - check the resource page manually.' };
+    }
     try {
       const loader = loaderForContentKind(u.kind, srvCtx);
       const dl = await resolve({ id: u.projectId, source: u.source, kind: u.kind, loader, version: u.gameVersion || target.mc || undefined });
-      if (!dl || dl.versionId == null) { items.push({ fileName: e.fileName, source: u.source, status: 'unknown', current: u.versionId }); continue; }
+      if (!dl || dl.versionId == null) return { fileName: e.fileName, source: u.source, status: 'unknown', current: u.versionId };
       const newer = String(dl.versionId) !== String(u.versionId || '');
-      items.push({
+      return {
         fileName: e.fileName, source: u.source, status: newer ? 'update' : 'current',
         current: u.versionId, latest: String(dl.versionId),
         version: e.version || null, latestNumber: dl.versionNumber || null,
         latestFileName: dl.filename || null,
-      });
+      };
     } catch (err) {
-      items.push({ fileName: e.fileName, source: u.source, status: 'error', error: err?.message || String(err) });
+      return { fileName: e.fileName, source: u.source, status: 'error', error: err?.message || String(err) };
     }
-  }
+  });
 
-  // v6.1.0 C1 / v11.0.0: inspect loose jars & datapack zips on disk with optional Modrinth SHA-1 matching
+  // v6.1.0 C1 / v11.0.0 / v11.0.1: inspect loose jars & datapack zips on disk with Modrinth SHA-1 matching (parallelized)
   const manifestFiles = new Set(present.map(e => String(e.fileName).toLowerCase()));
-  const loose = [];
-  for (const f of sFiles.plugins || []) {
-    if (!manifestFiles.has(String(f).toLowerCase())) loose.push({ fileName: f, kind: 'plugin', absPath: path.join(root, contentFolder('plugin', levelName), f) });
-  }
-  for (const f of sFiles.mods || []) {
-    if (!manifestFiles.has(String(f).toLowerCase())) loose.push({ fileName: f, kind: 'mod', absPath: path.join(root, contentFolder('mod', levelName), f) });
-  }
-  for (const f of sFiles.datapacks || []) {
-    if (/\.(zip|jar)(\.disabled)?$/i.test(String(f)) && !manifestFiles.has(String(f).toLowerCase())) {
-      loose.push({ fileName: f, kind: 'datapack', absPath: path.join(root, contentFolder('datapack', levelName), f) });
-    }
-  }
+  const loose = collectLooseContentFiles(root, srvCtx, manifestFiles);
   const hashMatches = loose.length ? await lookupModrinthByHashes(loose, o) : {};
   let hashCheckedCount = 0;
-  for (const it of loose) {
+  const looseItems = await mapWithConcurrency(loose, concurrency, async (it) => {
     const matched = hashMatches[it.fileName];
     if (matched) {
       hashCheckedCount++;
@@ -175,31 +223,30 @@ async function checkUpdates(root, opts) {
         const dl = await resolve({ id: matched.projectId, source: 'modrinth', kind: it.kind, loader, version: target.mc || undefined });
         if (dl && dl.versionId != null) {
           const newer = String(dl.versionId) !== String(matched.versionId);
-          items.push({
+          return {
             fileName: it.fileName, source: 'modrinth', status: newer ? 'update' : 'current',
             current: matched.versionId, latest: String(dl.versionId),
             version: matched.versionNumber || inspectJarVersion(path.dirname(it.absPath), it.fileName),
             latestNumber: dl.versionNumber || null, latestFileName: dl.filename || null,
             projectId: matched.projectId, matchedByHash: true,
-          });
-          continue;
+          };
         }
       } catch (err) {
-        items.push({ fileName: it.fileName, source: 'modrinth', status: 'error', error: err?.message || String(err) });
-        continue;
+        return { fileName: it.fileName, source: 'modrinth', status: 'error', error: err?.message || String(err) };
       }
     }
     const folder = contentFolder(it.kind, levelName);
     const version = it.kind === 'datapack' ? null : inspectJarVersion(path.join(root, folder), it.fileName);
-    items.push({
+    return {
       fileName: it.fileName,
       source: null,
       status: 'unknown',
       version,
       reason: it.kind === 'datapack' ? 'manually installed datapack (no project id)' : 'manually installed jar (no project id)'
-    });
-  }
+    };
+  });
 
+  const items = manifestItems.concat(looseItems);
   return { ok: true, checked: present.length + hashCheckedCount, updates: items.filter(i => i.status === 'update').length, items };
 }
 
@@ -330,13 +377,44 @@ async function applyUpdates(root, opts) {
   // pack to a different Minecraft version (a mod that has a build for the newer MC is picked).
   const gameVersion = String(o.version || '').trim() || null;
   const manifest = readJsonList(root, 'observerlauncher-manifest.json') || [];
+  const presentManifest = manifest.filter(e => manifestEntryExistsOnDisk(root, levelName, e));
+  const manifestFiles = new Set(presentManifest.map(e => String(e.fileName).toLowerCase()));
+  const candidates = presentManifest.map(e => ({ entry: e, fromManifest: true }));
+
+  // v11.0.1: also allow updating manually installed mods/plugins/datapacks matched by Modrinth SHA-1 hash
+  const looseAll = collectLooseContentFiles(root, srvCtx, manifestFiles);
+  const looseToCheck = targets ? looseAll.filter(it => targets.includes(it.fileName)) : looseAll;
+  if (looseToCheck.length) {
+    const hashMatches = await lookupModrinthByHashes(looseToCheck, o);
+    for (const it of looseToCheck) {
+      const matched = hashMatches[it.fileName];
+      if (!matched || !matched.projectId) continue;
+      candidates.push({
+        fromManifest: false,
+        entry: {
+          fileName: it.fileName,
+          kind: it.kind,
+          source: matched.source || 'modrinth',
+          projectId: matched.projectId,
+          versionId: matched.versionId || null,
+          version: matched.versionNumber || null,
+          matchedByHash: true,
+        },
+      });
+    }
+  }
+
   const out = { ok: true, updated: [], skipped: [], errors: [] };
   const sessionItems = [];
-  for (const e of manifest) {
+  const enforceArchiveMagic = !o.download || o.verifyMagic === true;
+
+  for (const cand of candidates) {
+    const e = cand.entry;
     if (!e || !e.fileName) continue;
     if (targets && !targets.includes(e.fileName)) continue;
     const u = updatable(e);
     if (!u) { out.skipped.push({ fileName: e.fileName, reason: 'no project id' }); continue; }
+    let tmpPath = null;
     try {
       const loader = loaderForContentKind(u.kind, srvCtx);
       const dl = await resolve({ id: u.projectId, source: u.source, kind: u.kind, loader, version: gameVersion || u.gameVersion || target.mc || undefined });
@@ -356,32 +434,48 @@ async function applyUpdates(root, opts) {
       if (oldPath && fs.existsSync(oldPath)) {
         try { backupRel = writeContentBackup(path.dirname(oldPath), oldPath, e.fileName); } catch {}
       }
-      await download(dl.url, destNew, null, null, { maxBytes: 512 * 1024 * 1024 });
-      const vh = verify(destNew, dl.hashes);
-      if (!vh.ok) { try { fs.rmSync(destNew, { force: true }); } catch {} out.errors.push({ fileName: e.fileName, error: vh.error }); continue; }
-      if ((u.source === 'pumpkin' || /\.wasm$/i.test(newName)) && !require('./pumpkin-market.js').isWasmFile(destNew)) {
-        try { fs.rmSync(destNew, { force: true }); } catch {}
+      tmpPath = `${destNew}.oltmp-${process.pid}-${Date.now()}`;
+      await download(dl.url, tmpPath, null, null, { maxBytes: 512 * 1024 * 1024 });
+      const vh = verify(tmpPath, dl.hashes);
+      if (!vh.ok) { try { fs.rmSync(tmpPath, { force: true }); } catch {} out.errors.push({ fileName: e.fileName, error: vh.error }); continue; }
+      if ((u.source === 'pumpkin' || /\.wasm$/i.test(newName)) && !require('./pumpkin-market.js').isWasmFile(tmpPath)) {
+        try { fs.rmSync(tmpPath, { force: true }); } catch {}
         out.errors.push({ fileName: e.fileName, error: 'Downloaded file is not a valid WebAssembly (.wasm) plugin.' });
         continue;
       }
+      if (enforceArchiveMagic && /\.(?:jar|zip)$/i.test(newName) && !isZipArchiveFile(tmpPath)) {
+        try { fs.rmSync(tmpPath, { force: true }); } catch {}
+        out.errors.push({ fileName: e.fileName, error: 'Downloaded file is not a valid ZIP/JAR archive.' });
+        continue;
+      }
+      try {
+        fs.renameSync(tmpPath, destNew);
+      } catch {
+        fs.copyFileSync(tmpPath, destNew);
+        try { fs.rmSync(tmpPath, { force: true }); } catch {}
+      }
+      tmpPath = null;
       if (newName !== e.fileName && oldPath && fs.existsSync(oldPath)) { try { fs.rmSync(oldPath, { force: true }); } catch {} }
       recordManifestEntry(root, { kind: u.kind, fileName: newName, sourceUrl: dl.url, source: u.source, title: e.title, env: e.env, projectId: u.projectId, versionId: String(dl.versionId), gameVersion: gameVersion || u.gameVersion, version: dl.versionNumber || undefined, installedAt: new Date().toISOString() });
-      if (newName !== e.fileName) {
+      if (cand.fromManifest && newName !== e.fileName) {
         try {
           const list = (readJsonList(root, 'observerlauncher-manifest.json') || []).filter(x => x && x.fileName !== e.fileName);
           writeJsonList(root, 'observerlauncher-manifest.json', list);
         } catch {}
       }
-      out.updated.push({ from: e.fileName, to: newName });
+      out.updated.push({ from: e.fileName, to: newName, promoted: !cand.fromManifest });
       sessionItems.push({
         kind: u.kind,
         folder,
         from: e.fileName,
         to: newName,
         backupRel,
-        previousManifestEntry: { ...e }
+        previousManifestEntry: cand.fromManifest ? { ...e } : null
       });
-    } catch (err) { out.errors.push({ fileName: e.fileName, error: err?.message || String(err) }); }
+    } catch (err) {
+      if (tmpPath) { try { fs.rmSync(tmpPath, { force: true }); } catch {} }
+      out.errors.push({ fileName: e.fileName, error: err?.message || String(err) });
+    }
   }
 
   if (sessionItems.length > 0) {
@@ -402,6 +496,7 @@ async function applyUpdates(root, opts) {
 
 module.exports = {
   updatable,
+  isZipArchiveFile,
   checkUpdates,
   applyUpdates,
   writeContentBackup,

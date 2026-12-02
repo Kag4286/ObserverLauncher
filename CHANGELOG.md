@@ -10,6 +10,23 @@ All notable changes to ObserverLauncher are documented here. Format follows
 > sync: a change lands here and in the release summary. Starting with 1.3.0, no release ships
 > without its user-facing summary.
 
+## [11.0.1] - 2026-12-02
+
+**Patch Upgrade & Security Hardening — Hash-Matched Loose Content Updates & Parallel Checking, Atomic World Backup Restore with Rollback, Live Player Filter Counts, Docker PumpkinMC Support, and Download/Archive Security Hardening.**
+
+### Feature Upgrades & Bug Fixes:
+- **Fix Mod Updates Landing in `plugins/` (`src/main/content-ops.js`, `src/main/content-updates.js`):** Fixed `contentFolder(kind, levelName)` mapping loader-specific manifest kinds (`fabric`, `forge`, `neoforge`, `quilt`) to `'plugins'` instead of `'mods'`, which caused updating Fabric/Forge/NeoForge/Quilt mods (such as Fabric API) installed from Marketplace to download into `plugins/` while leaving the old jar in `mods/`. Also filtered `applyUpdates()` to only process manifest entries present on disk.
+- **Hash-Matched Loose Content Updates & Parallel Update Checks (`src/main/content-updates.js`):** Parallelized `checkUpdates()` with a bounded concurrency pool (default 5 concurrent resolves) for faster update checks on large modpacks; extended `applyUpdates()` to update manually installed mods, plugins, and datapacks matched via Modrinth SHA-1 hashes (`matchedByHash: true`), automatically promoting them into `observerlauncher-manifest.json` with full `Undo` / rollback support.
+- **Atomic World Backup Restore (`src/main/backups.js`, `src/mcp/tools-files.js`):** Introduced shared `restoreBackupSafe()` used by both the GUI (`backup:restore`) and MCP (`restore_backup`) to stage existing matching world directories before extraction (preventing leftover newer chunks) and automatically roll back original world data if extraction fails.
+- **Player List Filter Chip Counts (`src/renderer/index.html`, `src/renderer/js/03-players.js`, `src/renderer/css/04-players.css`):** Added live count badges (`.chip-count`) to all 6 Player filter chips (`Online`, `Offline`, `Whitelisted`, `Banned`, `Operators`, `All`) with i18n-safe `.chip-label` wrappers so switching languages preserves counts.
+- **Docker Export PumpkinMC Support & Software Detection Fix (`src/main/docker.js`, `src/main/integrations-handlers.js`):** Added `pumpkin` native Rust server support to Docker export (`node:20-bookworm-slim` base without JRE + updated `README.docker.md`) and fixed `docker:export` passing `files.jar` instead of the full `files` object to `detectSoftware(files)`.
+
+### Security Hardening:
+- **Embedded URL Credential Blocking (`src/main/validate.js`):** `isSafeDownloadUrl()` now rejects URLs containing embedded `username` or `password` credentials across downloads, webhooks, modpacks, and MCP tools.
+- **ZIP/JAR Magic Byte Verification (`src/main/content-updates.js`):** `applyUpdates()` now stages downloads to temporary `.oltmp` files and verifies ZIP/JAR magic bytes (`PK\x03\x04`) in addition to WASM magic checks before replacing files on disk.
+- **Backup Archive Symlink Rejection (`src/main/jar-reader.js`, `src/main/backups.js`):** `openJar()` now reads ZIP Central Directory `externalFileAttributes` to flag Unix symlinks (`S_IFLNK`), and `verifyBackupZipSafety()` / `restoreBackupSafe()` reject symlink archive entries and symlink destinations before touching world folders.
+- **Tests (`tests/v1101-upgrade.test.js`):** Added `35` unit/regression checks covering all v11.0.1 upgrades, mod-folder update fix, and security guards. Verified **200/200** unit test files and **23/23** Playwright Electron E2E tests pass.
+
 ## [11.0.0] - 2026-12-01
 
 **Quality, Reliability & Security Milestone — Fabric Spark Telemetry Fix, Marketplace Dependencies & Engine Detection Overhaul, Loader-Aware Content Updates, Server Doctor & Backup Hardening, Overview Memory/JVM Polish, and Player Inspector Reliability.**

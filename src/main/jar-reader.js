@@ -102,9 +102,11 @@ function parseCentralDir(cd, count) {
     const nameLen = cd.readUInt16LE(p + 28);
     const extraLen = cd.readUInt16LE(p + 30);
     const commentLen = cd.readUInt16LE(p + 32);
+    const extAttrs = cd.readUInt32LE(p + 38);
     const localOffset = cd.readUInt32LE(p + 42);
     const name = cd.toString('utf8', p + 46, p + 46 + nameLen);
-    entries.set(name, { method, compSize, localOffset });
+    const isSymlink = (((extAttrs >>> 16) & 0o170000) === 0o120000);
+    entries.set(name, { method, compSize, localOffset, isSymlink });
     p += 46 + nameLen + extraLen + commentLen;
   }
   return entries;

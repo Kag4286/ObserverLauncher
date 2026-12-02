@@ -175,10 +175,11 @@ async function tDeleteBackup(ctx, a) {
 
 async function tRestoreBackup(ctx, a) {
   if (ctx.serverProcess) return { ok: false, error: 'Stop the server before restoring.' };
+  if (ctx.backupInProgress) return { ok: false, error: 'A backup is currently being created — wait for it to finish before restoring.' };
   const b = needBackupFile(ctx, a);
   if (!b.ok) return b;
-  const platform = require('../main/platform');
-  const r = await platform.restoreBackup({ destPath: ctx.currentServerPath, zipPath: b.file });
+  const { restoreBackupSafe } = require('../main/backups.js');
+  const r = await restoreBackupSafe({ destPath: ctx.currentServerPath, zipPath: b.file });
   return r && r.ok ? { ok: true, result: { restored: b.name, ...r } } : (r || { ok: false, error: 'Restore failed' });
 }
 

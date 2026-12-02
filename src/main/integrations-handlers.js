@@ -29,7 +29,7 @@ function registerIntegrationHandlers(ipcMain, ctx) {
     const docker = require('./docker.js');
     const files = serverFiles(ctx.currentServerPath);
     const settings = loadSettings();
-    const software = detectSoftware(files.jar) || 'paper';
+    const software = detectSoftware(files) || 'paper';
     const port = Number((files.properties || {})['server-port']) || 25565;
     const opts = { type: software, version: 'latest', ram: settings.memoryMax || 4, port };
     try {
