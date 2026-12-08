@@ -123,7 +123,8 @@ side="BOTH"
   ck('metadata carries provides array', Array.isArray(scan.metadata['modB.jar']?.provides) && scan.metadata['modB.jar'].provides.includes('bonus-api'));
 
   // 4. MCP check_mod_compat ignores .disabled jars & flags missing fabric-api
-  const compatRes = await getTool('check_mod_compat').handler({ currentServerPath: srv });
+  const { tCheckModCompat } = require('../src/mcp/tools-content.js');
+  const compatRes = await tCheckModCompat({ currentServerPath: srv });
   ck('check_mod_compat excludes disabled jar from modsScanned', compatRes.ok && compatRes.result.modsScanned === 2);
   ck('check_mod_compat reports missing sharedlib and fabric-api', compatRes.result.missingDeps.some(d => d.modId === 'sharedlib') && compatRes.result.missingDeps.some(d => d.modId === 'fabric-api'));
 

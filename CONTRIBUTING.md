@@ -13,13 +13,13 @@ Thanks for taking a look. This project is small, so the process is intentionally
 
 ```bash
 npm install
+npm run build:ui # assemble src/renderer/index.html + bundle 3D player stage (runs automatically in prestart/pretest)
 npm start        # launch the app in development mode
-npm test         # unit/regression suite (node tests/run.js — 200 test files)
+npm test         # unit/regression suite (node tests/run.js - 198 test files)
 npm run test:e2e # Playwright smoke tests against the real Electron app
 ```
 
-The app is plain Electron — **no bundler, no build step for development**. There are three layers,
-plus a window-less entry point that reuses the exact same backend:
+The app uses Electron with curated pure-JS dependencies (`yauzl`, `yazl`, `smol-toml`, `yaml`, `skinview3d`, `prismarine-nbt`, and `esbuild` for the 3D stage bundle). There are three layers, plus a window-less entry point that reuses the exact same backend:
 
 - **Main process** (`src/main.js`) — the Electron entry point. It is a thin composition root: it
   creates the shared state object and registers feature modules. Almost all logic lives in
@@ -37,8 +37,8 @@ plus a window-less entry point that reuses the exact same backend:
     `validate.js` (IPC & SSRF guards covering IPv4/IPv6 loopback, link-local, ULA, multicast, and private ranges),
     `migrations.js`, `kill.js`, `server-metrics.js`, `server-poll.js`, `curseforge.js`
     (CurseForge API helpers + pure manifest/dependency mapping; the user supplies their own API key),
-    `server-compat.js` (loader detection for Vanilla, Paper/Purpur/Spigot/Bukkit, Fabric, Forge, NeoForge, Velocity, Horizon, Pumpkin),
-    `horizon-config.js` and `pumpkin-config.js` (native TOML configuration parsers and two-way synchronizers),
+    `server-compat.js` (loader detection for Vanilla, Paper/Purpur/Spigot/Bukkit, Fabric, Forge, NeoForge, Velocity, Pumpkin),
+    `pumpkin-config.js` and `yaml-config.js` (TOML and YAML parsers via `smol-toml` and `yaml`),
     `server-java.js`, `version-compare.js` (natural digit-aware version compare),
     `forge-versions.js`, `jar-read.js`, `mod-metadata.js` (reads `mods.toml`, `fabric.mod.json`, `mcmod.info`),
     `content-conflicts.js` (pre-flight mod conflict scanner, duplicate modId detector, missing dependency resolver),
@@ -56,13 +56,13 @@ plus a window-less entry point that reuses the exact same backend:
     `gamerules.js` (level.dat game rules), `geyser.js` (Geyser config inspect + line-level repair),
     `proxy-config.js` (velocity.toml line-level edit), `pinggy.js` (the Pinggy ssh adapter),
     `webhook.js` (Discord Rich Embeds / generic webhook alerts with `429` retry & SSRF filtering), `discord-rpc.js` (pure-Node local Discord IPC Rich Presence client), `http-guard.js` (shared Origin/Host/loopback guards),
-    `player-analytics.js` (playtime leaderboard), `skins.js` + `skinsrestorer.js` + `client-skins.js`
-    + `jar-reader.js` (the player skin chain), and `mods-index.js` (item icons read from mod jars).
+    `player-analytics.js` (playtime leaderboard), `player-snapshots.js` (inventory/armor snapshots),
+    `skins.js` + `skinsrestorer.js` + `client-skins.js` + `jar-reader.js` (the player skin chain), and `mods-index.js` (item icons read from mod jars).
   - `remote-ui/` — the Remote-access WEB dashboard (`index.html` / `style.css` / `app.js`), served by
     `remote.js` from a fixed in-memory asset map. Plain scripts, self-contained i18n (7 locales).
-  - `mcp/` — local-only AI integration (80 structured tools, see below).
+  - `mcp/` — local-only AI integration (30 curated core tools, see below).
   - `adapters/` — per-software download resolvers (vanilla, papermc, purpur, leaf, fabric, forge,
-    spigot, mojang, horizon, pumpkin, github-releases).
+    spigot, mojang, pumpkin, github-releases).
   - `platform/` — Windows/Linux process-tree walking, metrics and firewall (`win32.js`, `linux.js`,
     dispatched by `index.js`).
 
@@ -84,7 +84,7 @@ plus a window-less entry point that reuses the exact same backend:
   `window.observer.*` over `contextBridge`. `contextIsolation` is on and `nodeIntegration` is off,
   so the renderer never touches Node APIs directly.
 
-- **Renderer** (`src/renderer/`) — the UI. `index.html` is the shell and loads, **in numeric order**:
+- **Renderer** (`src/renderer/`) — the UI. `src/renderer/shell.html` and `src/renderer/partials/*.html` are assembled into `src/renderer/index.html` by `scripts/build-ui.js` (which also bundles `src/renderer/js/players/stage3d.entry.js` into `src/renderer/dist/player-stage3d.bundle.js` via `esbuild`). `index.html` loads, **in numeric order**:
   - `css/` — styles split by area (`01-tokens.css` … `06-modals.css`, `08-motion.css`, `10-dropdown.css`).
     Motion 2.0 ("Precision Hydraulics") lives in `08-motion.css` (GPU rail glide, directional tab depth,
     stagger, modal `@starting-style`, `<details>` disclosure transitions, and Lite/reduced-motion guards);

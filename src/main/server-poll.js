@@ -21,7 +21,7 @@ function shouldPollTps(tick, tps) {
 function pollCommandsFor(ctx, software, tick) {
   const cmds = ['list'];
   if (!shouldPollTps(tick, ctx.live && ctx.live.tps)) return cmds;
-  if (software === 'horizon' || software === 'proxy') return cmds;
+  if (software === 'proxy') return cmds;
   if (ctx.tpsUnsupported) {
     // 2.4.0: the primary tps command failed before. If the server has Spark, use `spark tps`
     // (its output `TPS from last 5s, 10s, 1m...` is already parsed by parseServerLine).

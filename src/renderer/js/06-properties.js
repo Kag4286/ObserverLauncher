@@ -9,7 +9,6 @@ function activeConfigFileName(){
   if(f.configFile)return f.configFile;
   if(isProxyServer())return 'velocity.toml';
   if(f.target?.software==='pumpkin'||f.hasPumpkinConfig||/pumpkin/i.test(f.nativeBinary||''))return 'pumpkin.toml';
-  if(f.target?.software==='horizon'||f.hasHorizonConfig||/horizon/i.test(f.nativeBinary||''))return 'server.toml';
   return 'server.properties';
 }
 let propViewMode='visual';
@@ -74,11 +73,6 @@ const PROPERTY_META={
   'pumpkin.compression-enabled':{l:'prop.pumpkin-compression.l',h:'prop.pumpkin-compression.h',g:'engine'},
   'pumpkin.bedrock-enabled':{l:'prop.pumpkin-bedrock.l',h:'prop.pumpkin-bedrock.h',g:'engine'},
   'pumpkin.bedrock-port':{l:'prop.pumpkin-bedrock-port.l',h:'prop.pumpkin-bedrock-port.h',g:'engine'},
-  // Native Horizon settings (server.toml)
-  'horizon.restart-on-crash':{l:'prop.horizon-restart.l',h:'prop.horizon-restart.h',g:'engine'},
-  'horizon.backups-every':{l:'prop.horizon-backups-every.l',h:'prop.horizon-backups-every.h',g:'engine'},
-  'horizon.backups-keep':{l:'prop.horizon-backups-keep.l',h:'prop.horizon-backups-keep.h',g:'engine'},
-  'horizon.panel-allow-public':{l:'prop.horizon-panel-public.l',h:'prop.horizon-panel-public.h',g:'engine'},
 };
 const PROPERTY_GROUPS=[
   {id:'gameplay',i18n:'prop.group.gameplay'},
@@ -101,7 +95,6 @@ const PROP_BOOLEANS=new Set([
   'enable-jmx-monitoring','online-mode','white-list','enforce-whitelist','enable-command-block',
   'enable-rcon','broadcast-console-to-ops','broadcast-rcon-to-ops','enable-query','require-resource-pack',
   'pumpkin.encryption','pumpkin.compression-enabled','pumpkin.bedrock-enabled',
-  'horizon.restart-on-crash','horizon.panel-allow-public',
 ]);
 const PROP_SECRETS=new Set(['rcon.password']);
 

@@ -58,7 +58,7 @@ function renderPerfDiagnostics(){
   const paperLike=/paper|purpur|leaf|folia/i.test(jar)||!!state.files?.hasSpigotConfig;
   const hasSpark=[...(state.files?.mods||[]),...(state.files?.plugins||[])].some(m=>/spark/i.test(String(m))&&!/\.(disabled|deactivated)$/i.test(String(m)));
   const isPumpkin = (state.files?.target && state.files.target.software === 'pumpkin') || /pumpkin/i.test(state.files?.nativeBinary || '') || !!state.files?.hasPumpkinConfig;
-  const isNat = (state.files?.engineType === 'native') || !!state.files?.nativeBinary || (state.files?.target && (state.files.target.software === 'horizon' || state.files.target.software === 'pumpkin')) || isPumpkin;
+  const isNat = (state.files?.engineType === 'native') || !!state.files?.nativeBinary || (state.files?.target && state.files.target.software === 'pumpkin') || isPumpkin;
   if(isNat){
     n.innerHTML = `<div class="diag-head"><span class="diag-icon ok">✓</span><div><b>${t('perf.diagNativeTitle')}</b><p>${t('perf.diagNativeBody')}</p></div><span class="diag-badge ok">${isPumpkin?'Pumpkin':'Native'}</span></div>
     <div class="diag-actions">
@@ -134,7 +134,7 @@ const { mismatch, tooNew } = renderJavaNoticeUI(j, need, null);
 // exact version the server needs - e.g. downgrade Java 25 -> 21 for a 1.21.1 server).
 // Show Install when Java is missing, mismatched/too-new, OR still coming from PATH (no managed
 // javaPath set) - so a run.bat server with no jar can still pin a specific runtime.
-const isNatSetting=f.engineType==='native'||!!f.nativeBinary||(f.target&&(f.target.software==='horizon'||f.target.software==='pumpkin'));
+const isNatSetting=f.engineType==='native'||!!f.nativeBinary||(f.target&&f.target.software==='pumpkin');
   const docBtn=$('#doctorOpenBtn'); if(docBtn) docBtn.hidden=!s.serverPath;
   const upgBtn=$('#upgradeServerBtn'); if(upgBtn) upgBtn.hidden=!s.serverPath||isNatSetting||!(f.jar||f.launchScript);
 $('#javaAutoInstall').hidden=isNatSetting||!!(j.ok&&sPathSet&&!mismatch&&!tooNew);
@@ -150,7 +150,7 @@ $('#javaAutoInstall').hidden=isNatSetting||!!(j.ok&&sPathSet&&!mismatch&&!tooNew
     const noticeEl=$('#nativeNotice');
     if(noticeEl) noticeEl.textContent=isPumpkin?t('set.nativeNoticePumpkin'):t('set.nativeNotice');
     const nbb=$('#nativeBinBadge');
-    if(nbb) nbb.textContent=f.nativeBinary||(isPumpkin?'pumpkin.exe':'horizon-server.exe');
+    if(nbb) nbb.textContent=f.nativeBinary||'pumpkin.exe';
   }
   const shSub=$('#settingsHeadSub');
   if(shSub) shSub.textContent=isNatSetting?t('set.subNative'):t('set.sub');
@@ -169,7 +169,7 @@ $('#javaAutoInstall').hidden=isNatSetting||!!(j.ok&&sPathSet&&!mismatch&&!tooNew
   // Java compatibility banner — proactive warning + one-click fix
   const jw=$('#javaWarnBanner');
   if(jw){
-    const isNat=f.engineType==='native'||!!f.nativeBinary||(f.target&&(f.target.software==='horizon'||f.target.software==='pumpkin'));
+    const isNat=f.engineType==='native'||!!f.nativeBinary||(f.target&&f.target.software==='pumpkin');
     const need=isNat?null:(state.javaRequired||null);
     const have=(j.ok&&j.version)?(javaMajorOf(j.version)):null;
     const mismatch=!isNat&&need&&have&&have<need;
@@ -191,7 +191,7 @@ $('#javaAutoInstall').hidden=isNatSetting||!!(j.ok&&sPathSet&&!mismatch&&!tooNew
   const cd=$('#consoleLiveDot'), cl=$('#consoleLiveLabel'); if(cd&&cl){ cd.className='live-dot'+(state.status==='running'?' on':state.status==='starting'||state.status==='stopping'?' busy':''); cl.textContent={starting:t('top.starting'),running:t('con.live'),stopping:t('top.stopping'),stopped:t('top.offline')}[state.status||'stopped']||t('top.offline'); }
   if(typeof refreshConsoleChrome==='function')refreshConsoleChrome();
   // P0.1: disable Start when no folder / no runnable jar, highlight welcome card
-  const isNat=f.engineType==='native'||!!f.nativeBinary||(f.target&&(f.target.software==='horizon'||f.target.software==='pumpkin'));
+  const isNat=f.engineType==='native'||!!f.nativeBinary||(f.target&&f.target.software==='pumpkin');
   const isPumpkin=(f.target&&f.target.software==='pumpkin')||(f.nativeBinary&&/pumpkin/i.test(f.nativeBinary))||f.hasPumpkinConfig;
   const hasFolder=!!s.serverPath; const hasJar=!!(f.jar||f.launchScript||isNat); const startBtn=$('#startBtn'), stopBtn=$('#stopBtn'), welcomeCard=$('#welcomeCard');
   // 5.4.0: if the ACTIVE instance's folder is gone, Start is blocked with a specific hint.
@@ -266,7 +266,7 @@ function renderSetupSteps(){
   const card=$('#welcomeCard');if(card)card.classList.toggle('is-running',!!state.running);
   const s=state.settings||{},f=state.files||{},j=state.java||{};
   const base=s.serverPath?s.serverPath.split(/[\\/]/).filter(Boolean).pop():'';
-  const isNat=f.engineType==='native'||!!f.nativeBinary||(f.target&&(f.target.software==='horizon'||f.target.software==='pumpkin'));
+  const isNat=f.engineType==='native'||!!f.nativeBinary||(f.target&&f.target.software==='pumpkin');
   const isPumpkin=(f.target&&f.target.software==='pumpkin')||(f.nativeBinary&&/pumpkin/i.test(f.nativeBinary))||f.hasPumpkinConfig;
   const jar=f.jar||f.launchScript||f.nativeBinary;
   const jm=j.ok&&j.version?javaMajorOf(j.version):null;
@@ -274,7 +274,7 @@ function renderSetupSteps(){
     {t:base||t('top.noServer'),c:s.serverPath?'ok':'bad',title:s.serverPath||t('set.folderNone')},
     {t:jar||t('set.noJar'),c:jar?'ok':'bad',title:jar?tf('set.jarOk',{n:jar}):t('set.noJar')},
     (isNat||j.ok)
-      ? {t:isNat?t('nsw.nativeEngine'):('Java '+(jm||j.version)),c:'ok',title:isNat?(isPumpkin?t('set.nativeEnginePumpkinT'):'Native Horizon engine'):tf('set.javaOk',{v:j.version,p:j.path})}
+      ? {t:isNat?t('nsw.nativeEngine'):('Java '+(jm||j.version)),c:'ok',title:isNat?t('set.nativeEnginePumpkinT'):tf('set.javaOk',{v:j.version,p:j.path})}
       : {t:t('ov.fixJava'),c:'bad',title:t('set.javaBad',{m:j.message||''}),tab:'settings'},
     state.eulaAccepted
       ? {t:'EULA ✓',c:'ok',title:t('set.eulaOk')}
@@ -709,7 +709,7 @@ async function populateJavaPicker(j){
 function renderJvmPreview(){
   const el=$('#jvmPreview');if(!el)return;
   const s=state.settings||{},f=state.files||{};
-  const isNat=f.engineType==='native'||!!f.nativeBinary||(f.target&&(f.target.software==='horizon'||f.target.software==='pumpkin'));
+  const isNat=f.engineType==='native'||!!f.nativeBinary||(f.target&&f.target.software==='pumpkin');
   const jar=f.jar||f.launchScript||f.nativeBinary;
   if(isNat||!jar){el.hidden=true;return}
   const ji=$('#javaPathInput');

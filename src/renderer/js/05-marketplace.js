@@ -160,9 +160,6 @@ function imDetectServer(){
   if(state.files?.hasPumpkinConfig || /pumpkin/i.test(String(state.files?.nativeBinary||''))){
     return {mc:'latest',loader:'pumpkin',software:'pumpkin'};
   }
-  if(state.files?.hasHorizonConfig || /horizon/i.test(String(state.files?.nativeBinary||''))){
-    return {mc:'26.3',loader:'horizon',software:'horizon'};
-  }
   const jar=String(state.files?.jar||'');
   const mc=(jar.match(/\b(1\.\d{1,2}(?:\.\d{1,2})?|26\.\d{1,2})\b/)||[])[1]||null;
   let loader='unknown',software='unknown';
@@ -183,7 +180,6 @@ function imLoaderMatches(targetList, srvLoader){
   if(!srvLoader||srvLoader==='unknown')return null;
   const lds=targetList.map(l=>String(l).toLowerCase());
   if(lds.includes('datapack')||srvLoader==='datapack')return true;
-  if(srvLoader==='horizon')return lds.includes('horizon');
   if(srvLoader==='pumpkin')return lds.includes('pumpkin');
   if(srvLoader==='paper')return lds.some(l=>/paper|spigot|purpur|folia|bukkit/.test(l));
   if(srvLoader==='fabric'||srvLoader==='quilt')return lds.includes('fabric')||lds.includes('quilt');

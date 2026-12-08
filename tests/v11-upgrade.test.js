@@ -88,8 +88,8 @@ async function run() {
     const fabricNoSparkCmds = pollCommandsFor({ sparkAvailable: false, tpsUnsupported: false, live: { tps: null } }, 'fabric', 1);
     check('Fabric without Spark polls tick query', fabricNoSparkCmds.includes('tick query'), fabricNoSparkCmds);
 
-    const horizonCmds = pollCommandsFor({ sparkAvailable: true, tpsUnsupported: false, live: { tps: null } }, 'horizon', 1);
-    check('Horizon only polls list (never spark tps)', horizonCmds.length === 1 && horizonCmds[0] === 'list', horizonCmds);
+    const proxyCmds = pollCommandsFor({ sparkAvailable: true, tpsUnsupported: false, live: { tps: null } }, 'proxy', 1);
+    check('Proxy only polls list (never spark tps)', proxyCmds.length === 1 && proxyCmds[0] === 'list', proxyCmds);
 
     // RCON async empty reply for spark tps triggers stdin fallback
     const stdinWrites = [];

@@ -96,16 +96,15 @@ const ck = (n, c) => c ? (pass++, console.log('PASS', n)) : (fail++, console.log
   const sess2After = readJsonList(root, 'observerlauncher-update-sessions.json').find(s => s.id === sess2.id);
   ck('session2 status is confirmed', sess2After && sess2After.status === 'confirmed');
 
-  // 7. MCP Tool checks
-  const rbTool = getTool('rollback_content_update');
-  ck('rollback_content_update tool exists', !!rbTool);
-  ck('rollback_content_update risk is write', rbTool && rbTool.risk === 'write');
+  // 7. Internal rollback handler checks (v12 curated MCP)
+  const { tRollbackContentUpdate } = require('../src/mcp/tools-content.js');
+  ck('tRollbackContentUpdate handler exported', typeof tRollbackContentUpdate === 'function');
 
-  const blocked = await rbTool.handler({ currentServerPath: root, serverProcess: { pid: 999 } }, {});
+  const blocked = await tRollbackContentUpdate({ currentServerPath: root, serverProcess: { pid: 999 } }, {});
   ck('rollback_content_update refuses while server running', blocked && blocked.ok === false);
 
-  const allowed = await rbTool.handler({ currentServerPath: root, serverProcess: null }, { sessionId: sess2.id });
-  ck('rollback_content_update succeeds via MCP tool', allowed && allowed.ok === true && allowed.rolledBackCount === 1);
+  const allowed = await tRollbackContentUpdate({ currentServerPath: root, serverProcess: null }, { sessionId: sess2.id });
+  ck('rollback_content_update succeeds via handler', allowed && allowed.ok === true && allowed.rolledBackCount === 1);
 
   try { fs.rmSync(root, { recursive: true, force: true }); } catch {}
   console.log(`\n${pass} passed, ${fail} failed`);

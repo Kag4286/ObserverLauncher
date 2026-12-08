@@ -218,7 +218,7 @@ function parseManifestMf(mf) {
   }
   if (mc) {
     const mcv = mc[1].trim();
-    if (/\b1\.\d+/.test(mcv)) out.mcVersionRange = mcv;
+    if (/\b(?:1|26)\.\d+/.test(mcv)) out.mcVersionRange = mcv;
   }
   return out;
 }
@@ -360,6 +360,17 @@ function parseFabricProfile(content) {
     p.name = j.name || null;
     p.version = j.version || null;
     p.env = normalizeEnv(null, fabricEnv(j));
+    // v12.0.0: catch real-world Fabric client-only mods that omit `"environment": "client"`
+    // when their entrypoints ONLY declare `client` (and zero `main`/`server`/`preLaunch`).
+    if ((!j.environment || j.environment === '*') && j.entrypoints && typeof j.entrypoints === 'object') {
+      const epKeys = Object.keys(j.entrypoints).filter(k => Array.isArray(j.entrypoints[k]) ? j.entrypoints[k].length > 0 : !!j.entrypoints[k]);
+      const hasClientEp = epKeys.includes('client') || epKeys.includes('modmenu');
+      const hasServerOrMainEp = epKeys.some(k => k === 'main' || k === 'server' || k === 'preLaunch' || k === 'cardinal-components');
+      if (hasClientEp && !hasServerOrMainEp) {
+        p.envHint = 'client-only';
+        if (!j.environment) p.env = 'client-only';
+      }
+    }
     if (Array.isArray(j.provides)) p.provides = j.provides.filter(x => typeof x === 'string' && x.trim()).map(x => x.trim());
     if (Array.isArray(j.jars)) p.embeddedJarPaths = j.jars.map(x => x && x.file).filter(Boolean);
     const depKeys = Object.keys(j.depends || {}).map(k => k.toLowerCase());

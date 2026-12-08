@@ -198,6 +198,7 @@ async function main() {
   ]));
   const ctx = { currentServerPath: serverDir, serverStatus: 'stopped', javaInfo: { version: '17.0.9' } };
 
+  const { tSearchModpacks, tPlanModpack, tAssembleModpack } = require('../src/mcp/tools-content.js');
   // 1. search_marketplace inherits server MC, loader, defaultKind='mod', filters excludeClientOnly, marks alreadyInstalled
   const sr = await getTool('search_marketplace').handler(ctx, { query: 'opt', category: 'optimization', excludeClientOnly: true });
   check('search_marketplace succeeds', sr && sr.ok && sr.result);
@@ -209,13 +210,13 @@ async function main() {
 
   // 2. search_modpacks inherits loader + version
   capturedUrls.length = 0;
-  const mpRes = await getTool('search_modpacks').handler(ctx, { query: 'perf' });
+  const mpRes = await tSearchModpacks(ctx, { query: 'perf' });
   check('search_modpacks succeeds with serverContext', mpRes.ok && mpRes.result.serverContext.loader === 'fabric' && mpRes.result.items.length === 1);
   const mpUrl = decodeURIComponent(capturedUrls[0]);
   check('search_modpacks includes loaders:fabric and versions:1.20.1', mpUrl.includes('loaders:fabric') && mpUrl.includes('versions:1.20.1'));
 
   // 3. plan_modpack inherits mc/loader/kind when omitted, follows Modrinth required dep with versionId:null, fetches batch env
-  const planRes = await getTool('plan_modpack').handler(ctx, {
+  const planRes = await tPlanModpack(ctx, {
     items: [{ id: 'lithium' }, { id: 'clientMod' }],
   });
   check('plan_modpack succeeds without explicit kind/version/loader', planRes.ok && planRes.result.server.loader === 'fabric' && planRes.result.server.mc === '1.20.1');
@@ -228,12 +229,12 @@ async function main() {
   check('plan_modpack builds sideRequirement summary', planRes.result.summary.serverOnly === 2 && planRes.result.summary.clientOnly === 1);
 
   // 4. assemble_modpack inherits mc/loader/kind and runs postInstallCompat scanContentConflicts
-  const asmRes = await getTool('assemble_modpack').handler(ctx, { items: [{ id: 'lithium' }] });
+  const asmRes = await tAssembleModpack(ctx, { items: [{ id: 'lithium' }] });
   check('assemble_modpack installs into mods/ for fabric when kind omitted', asmRes.ok && asmRes.result.installed === 1 && asmRes.result.createdFiles[0] === 'mods/lithium-fabric-mc1.20.1-0.11.2.jar');
   check('assemble_modpack postInstallCompat detects missing fabric-api in real JAR', asmRes.result.postInstallCompat && asmRes.result.postInstallCompat.ok === false && asmRes.result.postInstallCompat.missingDependencies.some(d => d.modId === 'fabric-api'));
 
   // Install fabric-api too -> postInstallCompat becomes clean
-  const asmRes2 = await getTool('assemble_modpack').handler(ctx, { items: [{ id: 'fabric-api' }] });
+  const asmRes2 = await tAssembleModpack(ctx, { items: [{ id: 'fabric-api' }] });
   check('assemble_modpack second pass postInstallCompat ok:true', asmRes2.ok && asmRes2.result.postInstallCompat && asmRes2.result.postInstallCompat.ok === true);
 
   // 5. Tier 3 guide resource & prompt work

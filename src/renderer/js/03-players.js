@@ -1631,27 +1631,39 @@ async function renderPlayer3D(canvas,status,uuid,name,armor){
   status.textContent=t('pd.loadingSkin');
   canvas.style.opacity='0';
   let skinRes;
-  try{ skinRes=await window.observer.playerSkin(uuid||name); }catch{ skinRes=null; }
+  try{ skinRes=await window.observer.playerSkin(uuid||name, name); }catch{ skinRes=null; }
+  const srcBadge=$('#pd3dSkinSource');
+  if(srcBadge){
+    const srcLabels={fabrictailor:'FabricTailor',skinsrestorer:'SkinsRestorer',skinrestorer:'SkinRestorer',mojang:'Mojang'};
+    const lbl=skinRes&&skinRes.ok?(srcLabels[skinRes.source]||(skinRes.fallback?'Default':'')):'';
+    srcBadge.textContent=lbl;
+    srcBadge.hidden=!lbl;
+  }
   if(skinRes&&skinRes.ok&&skinRes.dataUri){
     status.hidden=true;
     canvas.style.opacity='1';
     // Only pass equipment if there is actually armor to render. Passing an empty
     // object causes the renderer to try loading texture files for 'undefined' materials.
-    let equipment=null;
+    let equipment={};
     if(armor&&armor.length>0){
-      equipment={
-        helmet:armor.find(x=>x.slot==='Helmet'),
-        chest:armor.find(x=>x.slot==='Chestplate'),
-        legs:armor.find(x=>x.slot==='Leggings'),
-        boots:armor.find(x=>x.slot==='Boots'),
-      };
-      if(!equipment.helmet&&!equipment.chest&&!equipment.legs&&!equipment.boots){
-        equipment=null;
-      }
+      equipment.helmet=armor.find(x=>x.slot==='Helmet');
+      equipment.chest=armor.find(x=>x.slot==='Chestplate');
+      equipment.legs=armor.find(x=>x.slot==='Leggings');
+      equipment.boots=armor.find(x=>x.slot==='Boots');
     }
+    const curData=typeof lastInspectData!=='undefined'?lastInspectData:null;
+    if(curData&&curData.offhand) equipment.offhand=curData.offhand;
+    if(curData&&Array.isArray(curData.inventory)){
+      const selSlot=Number(curData.selectedItemSlot||0);
+      const mh=curData.inventory.find(x=>Number(x.slot)===selSlot);
+      if(mh) equipment.mainhand=mh;
+    }
+    const hasArmor=!!(equipment.helmet||equipment.chest||equipment.legs||equipment.boots);
+    const hasAnyEquip=hasArmor||!!equipment.mainhand||!!equipment.offhand;
+    if(!hasAnyEquip) equipment=null;
     const toggleBtn=$('#pd3dToggleArmor');
     if(toggleBtn){
-      toggleBtn.hidden=!equipment;
+      toggleBtn.hidden=!hasArmor;
       toggleBtn.classList.add('active');
     }
     const armorIssues=new Map();
@@ -1675,9 +1687,12 @@ async function renderPlayer3D(canvas,status,uuid,name,armor){
       }
     };
     try{
-      const rModel=createPlayerRenderer(canvas,skinRes.dataUri,skinRes.model==='slim',equipment,{onArmorStatus});
+      const dimKey=$('#pd3dContainer')?.dataset?.dim||'overworld';
+      const rModel=createPlayerRenderer(canvas,skinRes.dataUri,skinRes.model==='slim',equipment,{onArmorStatus,dimension:dimKey,capeUrl:skinRes.capeDataUri||null});
       if(!rModel)throw new Error('WebGL not supported');
-      if(toggleBtn&&equipment){
+      const poseSel=$('#pd3dPoseSelect'); if(poseSel) poseSel.value='idle';
+      const outerBtn=$('#pd3dOuterToggle'); if(outerBtn) outerBtn.classList.add('active');
+      if(toggleBtn&&hasArmor){
         toggleBtn.onclick=()=>{
           if(rModel&&typeof rModel.toggleArmor==='function'){
             const on=rModel.toggleArmor();
@@ -1913,6 +1928,7 @@ async function openPlayerInspector(uuid,name,opts){
   renderPdAdvancements(d.advancements);
   syncLiveTpControls();
   renderPlayerBackups(uuid,name);
+  if(typeof window.refreshPlayerSnapshots==='function') window.refreshPlayerSnapshots(uuid,name);
 
   // v6.0.0 Track B: Render 3D Player non-blockingly so slow skin fetches never stall data inspection
   renderPlayer3D($('#pd3dCanvas'),$('#pd3dStatus'),uuid,name,d.armor).then(uri => {

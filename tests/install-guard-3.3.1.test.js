@@ -20,22 +20,21 @@ const mpSrc = src('main/marketplace.js');
   fs.mkdirSync(path.join(root, 'plugins'), { recursive: true });
   fs.writeFileSync(path.join(root, 'plugins', 'A.jar'), 'A');
 
-  const del = getTool('delete_content');
-  const rd = await del.handler({ currentServerPath: root }, { kind: 'plugin', name: 'A.jar' });
+  const { tDeleteContent, tToggleContent } = require('../src/mcp/tools-content.js');
+  const rd = await tDeleteContent({ currentServerPath: root }, { kind: 'plugin', name: 'A.jar' });
   ck('delete lean ok', rd && rd.ok === true);
   ck('delete lean has no files dump', rd && rd.result && !('files' in rd.result));
   ck('delete lean reports what changed', rd.result.deleted === 'A.jar' && rd.result.kind === 'plugin');
 
   fs.writeFileSync(path.join(root, 'plugins', 'B.jar'), 'B');
-  const rdv = await del.handler({ currentServerPath: root }, { kind: 'plugin', name: 'B.jar', verbose: true });
+  const rdv = await tDeleteContent({ currentServerPath: root }, { kind: 'plugin', name: 'B.jar', verbose: true });
   ck('delete verbose restores files', rdv && rdv.result && rdv.result.files && Array.isArray(rdv.result.files.plugins));
 
   fs.writeFileSync(path.join(root, 'plugins', 'C.jar'), 'C');
-  const tog = getTool('toggle_content');
-  const rt = await tog.handler({ currentServerPath: root }, { kind: 'plugin', name: 'C.jar', action: 'disable' });
+  const rt = await tToggleContent({ currentServerPath: root }, { kind: 'plugin', name: 'C.jar', action: 'disable' });
   ck('toggle lean ok + no files', rt && rt.ok === true && rt.result && !('files' in rt.result));
   ck('toggle lean reports from/to', rt.result.from === 'C.jar' && rt.result.to === 'C.jar.disabled');
-  const rtv = await tog.handler({ currentServerPath: root }, { kind: 'plugin', name: 'C.jar.disabled', action: 'enable', verbose: true });
+  const rtv = await tToggleContent({ currentServerPath: root }, { kind: 'plugin', name: 'C.jar.disabled', action: 'enable', verbose: true });
   ck('toggle verbose restores files', rtv && rtv.result && rtv.result.files && Array.isArray(rtv.result.files.plugins));
 
   // --- (b) source-level guarantees for the install gates (network-bound, so assert the code) ---

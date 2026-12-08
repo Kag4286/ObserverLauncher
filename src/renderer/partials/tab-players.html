@@ -1,0 +1,327 @@
+    <section id="players" class="tab">
+      <div id="playersProxyNotice" class="proxy-notice" hidden data-i18n-html="ply.proxyNotice">This server is a <b>proxy (Velocity)</b> — players connect to the backend servers behind it, not to this proxy directly. Player/whitelist/ban management isn't available here.</div>
+      <header class="tab-head">
+        <p class="sub" data-i18n="ply.sub">Manage online, offline, whitelisted and banned — works even while stopped.</p>
+        <div class="tab-head-actions"><span class="roster-count" id="rosterCount">— players</span><button class="btn secondary sm" id="toggleLeaderboardBtn" data-i18n="ply.leaderboard">Leaderboard</button><button class="btn secondary sm" id="refreshPlayersBtn" data-i18n="ply.refresh">Refresh list</button></div>
+      </header>
+      <!-- v6.0.0 Track B - B2: Leaderboard -->
+      <div id="playersLeaderboard" class="leaderboard-wrap" hidden>
+        <table class="leaderboard-table">
+          <thead><tr><th>#</th><th data-i18n="ply.colPlayer">Player</th><th data-i18n="ply.colPlaytime">Playtime</th><th data-i18n="ply.colDeaths">Deaths</th><th data-i18n="ply.colMobs">Mob Kills</th><th data-i18n="ply.colBlocks">Blocks</th></tr></thead>
+          <tbody id="leaderboardBody"></tbody>
+        </table>
+      </div>
+      <div class="players-split-layout" id="playersSplitLayout">
+        <aside class="players-roster-pane">
+          <div class="roster-toolbar"><div class="player-filters" role="group" aria-label="Player filters"><button class="filter-chip active" data-player-filter="online" aria-pressed="true"><span class="chip-label" data-i18n="ply.filterOnline">Online</span><span class="chip-count" hidden>0</span></button><button class="filter-chip" data-player-filter="offline" aria-pressed="false"><span class="chip-label" data-i18n="ply.filterOffline">Offline</span><span class="chip-count" hidden>0</span></button><button class="filter-chip" data-player-filter="whitelist" aria-pressed="false"><span class="chip-label" data-i18n="ply.filterWhitelist">Whitelisted</span><span class="chip-count" hidden>0</span></button><button class="filter-chip" data-player-filter="banned" aria-pressed="false"><span class="chip-label" data-i18n="ply.filterBanned">Banned</span><span class="chip-count" hidden>0</span></button><button class="filter-chip" data-player-filter="ops" aria-pressed="false"><span class="chip-label" data-i18n="ply.filterOps">Operators</span><span class="chip-count" hidden>0</span></button><button class="filter-chip" data-player-filter="all" aria-pressed="false"><span class="chip-label" data-i18n="ply.filterAll">All</span><span class="chip-count" hidden>0</span></button></div><div class="roster-search"><input id="playerSearch" data-i18n-placeholder="ply.searchPh" placeholder="Search player…" aria-label="Search players" autocomplete="off"><span aria-hidden="true">⌕</span></div></div>
+          <div id="playersList" class="players-table" role="list" aria-label="Players list"></div>
+          <div id="playersPager" class="player-pager" hidden><button class="btn secondary" id="playersPrevPage" aria-label="Previous page" data-i18n="mkt.prev">← Previous</button><span id="playersPageLabel" aria-live="polite">Page 1</span><button class="btn secondary" id="playersNextPage" aria-label="Next page" data-i18n="mkt.next">Next →</button></div>
+          <details class="player-manual" id="playerManual">
+            <summary class="player-manual-summary"><span data-i18n="ply.quick">Manage by name</span></summary>
+            <div class="player-manual-row" role="group" aria-label="Quick player actions"><input id="playerActionName" data-i18n-placeholder="ply.namePh" placeholder="Player name — e.g. Notch" aria-label="Player name for quick action" autocomplete="off"><div class="manual-btns"><button class="btn secondary sm" id="manualOpBtn" aria-label="Make player operator" data-i18n="ply.op">OP</button><button class="btn secondary sm" id="manualWhitelistBtn" aria-label="Whitelist player" data-i18n="ply.whitelist">Whitelist</button><button class="btn danger sm" id="manualBanBtn" aria-label="Ban player" data-i18n="ply.ban">Ban</button><button class="btn danger sm" id="manualKickBtn" aria-label="Kick player" data-i18n="ply.kick">Kick</button></div></div>
+          </details>
+        </aside>
+        <main class="players-detail-pane">
+          <div id="playerInspector">
+            <div id="playerDataEmpty" class="workspace-empty"><svg class="empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4.4 3.6-8 8-8s8 3.6 8 8"/></svg><h3 data-i18n="ply.emptyInspectTitle">Select a player</h3><p id="playerDataError" class="text-muted" data-i18n="ply.emptyInspectSub">Choose a player from the roster to inspect their 3D skin, equipment, inventory, and stats.</p></div>
+            <div id="playerDataForm" hidden>
+              <div class="inspect-header"><img id="inspectAvatar" class="inspect-avatar" alt=""><div class="inspect-title"><div class="inspect-name-row"><b id="inspectName">Player</b><span class="inspect-badge" id="inspectState" data-i18n="pd.stateOffline">Offline data</span><span class="inspect-badges" id="inspectBadges"></span></div><div class="inspect-meta-row"><span id="inspectDim">unknown dimension</span><span id="inspectPos" class="inspect-pos" hidden></span><button type="button" class="btn icon-btn xs pd-map-jump-btn" id="inspectMapJumpBtn" hidden title="View on map" aria-label="View on map"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg></button><small id="inspectUuid" class="inspect-uuid" data-tip="Click to copy full UUID">UUID: —</small><small id="inspectUpdatedAt" class="inspect-updated" hidden></small></div></div><div class="inspect-header-actions"><button type="button" class="btn secondary sm" id="inspectHeaderRefreshBtn" data-i18n="pd.refresh">Refresh</button><button type="button" class="btn secondary sm" id="inspectHeaderOpBtn" data-i18n="ply.op">OP</button><button type="button" class="btn secondary sm" id="inspectHeaderWlBtn" data-i18n="ply.whitelist">Whitelist</button><button type="button" class="btn danger sm" id="inspectHeaderKickBtn" data-i18n="ply.kick">Kick</button><button type="button" class="btn danger sm" id="inspectHeaderBanBtn" data-i18n="ply.ban">Ban</button><button type="button" class="btn icon-btn sm" id="playerInspectClose" data-i18n-title="ply.closeInspect" title="Close inspector" aria-label="Close inspector">✕</button></div></div>
+              <div class="inspect-tabs" role="tablist">
+                <button type="button" class="inspect-tab active" data-pd-tab="overview" role="tab" data-i18n="pd.tabOverview">Overview</button>
+                <button type="button" class="inspect-tab" data-pd-tab="inventory" role="tab" data-i18n="pd.tabInventory">Inventory</button>
+                <button type="button" class="inspect-tab" data-pd-tab="stats" role="tab" data-i18n="pd.tabStats">Stats</button>
+                <button type="button" class="inspect-tab" data-pd-tab="live" role="tab" data-i18n="pd.tabLive">Live actions</button>
+                <button type="button" class="inspect-tab" data-pd-tab="edit" role="tab" data-i18n="pd.tabOffline">Saved data (edit)</button>
+              </div>
+              <div class="inspect-panel active" id="pdPanelOverview">
+                <div class="pd-stage-overview">
+                  <div class="pd-stage-col">
+                    <div class="pd-stage-wrap">
+                      <div class="pd-stage-rail pd-rail-left" id="pdRailArmor" role="group" aria-label="Armor equipment">
+                        <div class="pd-slot-wrap" data-slot-key="Helmet"><div class="inv-cell empty" id="slotHelmet" data-tip="Helmet" tabindex="0"></div><span class="pd-slot-tag">HELM</span></div>
+                        <div class="pd-slot-wrap" data-slot-key="Chestplate"><div class="inv-cell empty" id="slotChestplate" data-tip="Chestplate" tabindex="0"></div><span class="pd-slot-tag">CHEST</span></div>
+                        <div class="pd-slot-wrap" data-slot-key="Leggings"><div class="inv-cell empty" id="slotLeggings" data-tip="Leggings" tabindex="0"></div><span class="pd-slot-tag">LEGS</span></div>
+                        <div class="pd-slot-wrap" data-slot-key="Boots"><div class="inv-cell empty" id="slotBoots" data-tip="Boots" tabindex="0"></div><span class="pd-slot-tag">FEET</span></div>
+                      </div>
+                      <div class="pd-3d-container" id="pd3dContainer">
+                        <canvas id="pd3dCanvas"></canvas>
+                        <div id="pd3dStatus" class="pd-3d-status" hidden></div>
+                        <div id="pd3dNotice" class="pd-3d-notice" hidden></div>
+                        <span id="pd3dSkinSource" class="pd-3d-skin-source" hidden></span>
+                        <button type="button" class="pd-3d-toggle active" id="pd3dToggleArmor" hidden data-i18n-title="pd.toggleArmor" title="Toggle 3D armor preview">
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                          <span data-i18n="pd.armorBtn">Armor</span>
+                        </button>
+                      </div>
+                      <div class="pd-stage-rail pd-rail-right" id="pdRailHands" role="group" aria-label="Hands and Defense">
+                        <div class="pd-slot-wrap" data-slot-key="Offhand"><div class="inv-cell empty" id="slotOffhand" data-tip="Offhand" tabindex="0"></div><span class="pd-slot-tag">OFFHAND</span></div>
+                        <div class="pd-slot-wrap" data-slot-key="Mainhand"><div class="inv-cell empty" id="slotMainhand" data-tip="Mainhand" tabindex="0"></div><span class="pd-slot-tag">MAIN</span></div>
+                        <div class="pd-defense-badge" id="pdDefenseBadge" title="Armor Defense Points">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                          <span id="pdDefenseValue">0</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="pd-3d-controls" id="pd3dControls">
+                      <select id="pd3dPoseSelect" class="ol-select" aria-label="3D Pose Animation">
+                        <option value="idle">Idle</option>
+                        <option value="walk">Walk</option>
+                        <option value="run">Run</option>
+                        <option value="fly">Fly</option>
+                        <option value="crouch">Crouch</option>
+                        <option value="wave">Wave</option>
+                        <option value="hit">Hit</option>
+                        <option value="swim">Swim</option>
+                      </select>
+                      <button type="button" class="btn secondary sm active" id="pd3dOuterToggle" title="Toggle skin outer layer">Outer</button>
+                    </div>
+                    <p class="pd-3d-scope" id="pd3dScope" data-i18n="pd.previewScope">Preview renders vanilla and standard humanoid mod armor; custom 3D models (GeckoLib/Curios), Elytra, and armor trims are simplified or omitted.</p>
+                  </div>
+                  <div class="pd-facts">
+                    <!-- Card 1: Vitals & Progression Deck -->
+                    <div class="pd-vitals-card" id="pdVitalsCard">
+                      <div class="pd-pills-row" id="pdDeckHead"></div>
+                      <div class="pd-gauges-grid" id="pdGaugesGrid"></div>
+                      <div class="pd-xp-deck" id="pdXpDeck"></div>
+                    </div>
+                    <!-- Active Status Effects (if any) -->
+                    <div class="pd-effects-card" id="pdEffectsSec" hidden>
+                      <div class="pd-telemetry-head"><span class="pd-card-title" data-i18n="pd.effectsT">Active effects</span><span class="inv-count" id="pdEffectsCount">0</span></div>
+                      <div id="pdEffectsList" class="pd-effects-strip"></div>
+                    </div>
+                    <!-- Spawn Point & Last Death Location -->
+                    <div class="pd-locations-card" id="pdLocationsSec" hidden>
+                      <div class="pd-telemetry-head"><span class="pd-card-title" data-i18n="pd.locationsT">Locations</span></div>
+                      <div class="pd-locations-grid" id="pdLocationsGrid"></div>
+                    </div>
+                    <!-- Card 2: Core Gameplay Telemetry -->
+                    <div class="pd-telemetry-card" id="pdOverviewStats">
+                      <div class="pd-telemetry-head">
+                        <span class="pd-card-title" data-i18n="pd.gameplayStats">Gameplay Statistics</span>
+                        <button type="button" class="pd-link-btn" id="pdViewAllStatsBtn" data-i18n="pd.viewAllStats">View all stats →</button>
+                      </div>
+                      <div class="pd-stats-mini-grid" id="pdStatsMiniGrid"></div>
+                    </div>
+                    <!-- Preserved legacy hooks for zero-breakage test and localization compatibility -->
+                    <div id="pdVitals" hidden></div>
+                    <div id="pdSupport" hidden></div>
+                    <details class="pd-more" id="pdMore" hidden>
+                      <summary data-i18n="pd.allStats">All stats</summary>
+                      <div class="pd-vitals" id="pdReadout"></div>
+                    </details>
+                  </div>
+                </div>
+                <div id="equipmentGrid" hidden data-i18n="pd.equipment"></div>
+              </div>
+              <div class="inspect-panel" id="pdPanelInventory">
+                <div class="inv-unified-toolbar">
+                  <div class="inv-view-switch" role="tablist" aria-label="Inventory storage">
+                    <button type="button" class="inv-switch-btn active" id="invSwitchInv" data-inv-view="inv" role="tab" aria-selected="true">
+                      <span data-i18n="pd.inventory">Inventory</span>
+                      <span class="inv-count" id="invCount">0 / 36</span>
+                    </button>
+                    <button type="button" class="inv-switch-btn" id="invSwitchEnder" data-inv-view="ender" role="tab" aria-selected="false">
+                      <span data-i18n="pd.ender">Ender Chest</span>
+                      <span class="inv-count" id="ecCount">0 / 27</span>
+                    </button>
+                  </div>
+                  <div class="inv-toolbar">
+                    <input id="invSearch" type="search" placeholder="Filter items…" data-i18n-placeholder="pd.searchPh" aria-label="Filter inventory">
+                    <input id="ecSearch" type="hidden" style="display:none !important">
+                    <label class="chk"><input type="checkbox" id="invShowEmpty"><span data-i18n="pd.showEmpty">Show empty slots</span></label>
+                    <input type="checkbox" id="ecShowEmpty" style="display:none !important" aria-label="Show empty Ender Chest slots">
+                    <select id="invSort" class="ol-select" aria-label="Sort">
+                      <option value="slot" data-i18n="pd.sortSlot">Slot</option>
+                      <option value="name" data-i18n="pd.sortName">Name</option>
+                      <option value="count" data-i18n="pd.sortCount">Count</option>
+                    </select>
+                    <select id="ecSort" style="display:none !important" aria-label="Sort" hidden>
+                      <option value="slot">Slot</option>
+                      <option value="name">Name</option>
+                      <option value="count">Count</option>
+                    </select>
+                  </div>
+                </div>
+                <div id="invViewMain" class="inv-view-container">
+                  <div class="inspect-section inv-sec">
+                    <div class="inspect-section-head"><h3 data-i18n="pd.inventory">Inventory</h3><div class="inv-bar"><i id="invBar" style="width:0%"></i></div></div>
+                    <div id="inventoryList" class="inv-grid inv-matrix"></div>
+                  </div>
+                  <div class="inspect-section inv-sec" style="margin-top:14px">
+                    <div class="inspect-section-head"><h3 data-i18n="pd.hotbar">Hotbar</h3><span class="inv-count" id="hotbarCount">0 / 9</span></div>
+                    <div id="hotbarList" class="inv-grid inv-matrix inv-matrix-hotbar"></div>
+                  </div>
+                </div>
+                <div id="invViewEnder" class="inv-view-container" hidden>
+                  <div class="inspect-section inv-sec">
+                    <div class="inspect-section-head"><h3 data-i18n="pd.ender">Ender Chest</h3><div class="inv-bar"><i id="ecBar" style="width:0%"></i></div></div>
+                    <div id="enderChestList" class="inv-grid inv-matrix inv-matrix-ender"></div>
+                  </div>
+                </div>
+                <div id="invItemDetail" class="inv-item-detail"></div>
+                <div class="inspect-section pd-snapshots-sec" id="pdSnapshotsSec" style="margin-top:14px">
+                  <div class="inspect-section-head">
+                    <h3>Inventory Snapshots</h3>
+                    <button type="button" class="btn secondary sm" id="pdSnapCaptureBtn">Capture Snapshot</button>
+                  </div>
+                  <div id="pdSnapDiffBox" class="pd-snap-diff" hidden style="margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid var(--border);font-size:12px"></div>
+                  <div id="pdSnapshotsList" class="pd-backups-list"></div>
+                </div>
+              </div>
+              <div class="inspect-panel" id="pdPanelStats">
+                <div class="pd-stats-head-bar">
+                  <div class="inv-view-switch" role="tablist" aria-label="Player progression view">
+                    <button type="button" class="inv-switch-btn active" id="statsSwitchStats" data-stats-view="stats" role="tab" aria-selected="true">
+                      <span data-i18n="pd.viewStats">Statistics</span>
+                    </button>
+                    <button type="button" class="inv-switch-btn" id="statsSwitchAdv" data-stats-view="advancements" role="tab" aria-selected="false">
+                      <span data-i18n="pd.viewAdvancements">Advancements</span>
+                      <span class="inv-count" id="pdAdvTabCount">0 / 0</span>
+                    </button>
+                  </div>
+                </div>
+                <div id="pdStatsView">
+                <div class="inspect-note" data-i18n="pd.statsNote">Statistics come straight from the world save — no server command needed.</div>
+                <div class="pd-stats-hero" id="pdStatsHero" hidden>
+                  <div class="pd-hero-stat pd-hero-playtime">
+                    <div class="pd-hero-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="9"/>
+                        <path d="M12 7v5l3.5 2"/>
+                      </svg>
+                    </div>
+                    <div class="pd-hero-body">
+                      <span class="pd-hero-label" data-i18n="pd.heroPlaytime">Playtime</span>
+                      <b class="pd-hero-val" id="pdHeroPlaytime">—</b>
+                      <span class="pd-hero-sub" id="pdHeroPlaytimeSub">0 sessions</span>
+                    </div>
+                  </div>
+                  <div class="pd-hero-stat pd-hero-combat">
+                    <div class="pd-hero-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/>
+                        <line x1="13" y1="19" x2="19" y2="13"/>
+                        <line x1="16" y1="16" x2="20" y2="20"/>
+                        <line x1="19" y1="21" x2="21" y2="19"/>
+                        <polyline points="14.5 6.5 18 3 21 3 21 6 17.5 9.5"/>
+                        <line x1="5" y1="14" x2="9" y2="18"/>
+                        <line x1="7" y1="17" x2="4" y2="20"/>
+                        <line x1="3" y1="19" x2="5" y2="21"/>
+                      </svg>
+                    </div>
+                    <div class="pd-hero-body">
+                      <span class="pd-hero-label" data-i18n="pd.heroCombat">Combat & K/D</span>
+                      <b class="pd-hero-val" id="pdHeroKd">—</b>
+                      <span class="pd-hero-sub" id="pdHeroCombatSub">0 kills · 0 deaths</span>
+                    </div>
+                  </div>
+                  <div class="pd-hero-stat pd-hero-travel">
+                    <div class="pd-hero-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="10"/>
+                        <polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/>
+                      </svg>
+                    </div>
+                    <div class="pd-hero-body">
+                      <span class="pd-hero-label" data-i18n="pd.heroTravel">Total Travel</span>
+                      <b class="pd-hero-val" id="pdHeroTravel">—</b>
+                      <span class="pd-hero-sub" id="pdHeroTravelSub">walk + sprint + fly</span>
+                    </div>
+                  </div>
+                  <div class="pd-hero-stat pd-hero-damage">
+                    <div class="pd-hero-icon" aria-hidden="true">
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M13 2L4 14h6l-1 8 9-12h-6z"/>
+                      </svg>
+                    </div>
+                    <div class="pd-hero-body">
+                      <span class="pd-hero-label" data-i18n="pd.heroDamage">Damage</span>
+                      <b class="pd-hero-val" id="pdHeroDamage">—</b>
+                      <span class="pd-hero-sub" id="pdHeroDamageSub">dealt / taken</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="pd-stats-toolbar" id="pdStatsToolbar" hidden>
+                  <div class="pd-stats-chips" id="pdStatsChips" role="group" aria-label="Statistic category filters">
+                    <button type="button" class="pd-stat-chip is-active" data-cat="all" aria-pressed="true"><span data-i18n="pd.statCatAll">All</span><i id="pdCatCountAll" class="chip-count">0</i></button>
+                    <button type="button" class="pd-stat-chip" data-cat="survival" aria-pressed="false"><span data-i18n="pd.statCatSurvival">Survival</span><i id="pdCatCountSurvival" class="chip-count">0</i></button>
+                    <button type="button" class="pd-stat-chip" data-cat="combat" aria-pressed="false"><span data-i18n="pd.statCatCombat">Combat</span><i id="pdCatCountCombat" class="chip-count">0</i></button>
+                    <button type="button" class="pd-stat-chip" data-cat="movement" aria-pressed="false"><span data-i18n="pd.statCatMovement">Movement</span><i id="pdCatCountMovement" class="chip-count">0</i></button>
+                    <button type="button" class="pd-stat-chip" data-cat="interaction" aria-pressed="false"><span data-i18n="pd.statCatInteraction">Interactions</span><i id="pdCatCountInteraction" class="chip-count">0</i></button>
+                  </div>
+                  <div class="pd-stats-search-wrap">
+                    <input type="search" id="pdStatsSearch" class="pd-stats-search-input" placeholder="Search stats…" data-i18n-placeholder="pd.searchStatsPh" aria-label="Search statistics">
+                    <span class="pd-stats-search-count" id="pdStatsCount"></span>
+                  </div>
+                </div>
+                <div class="pd-stats-grid" id="pdStatsGrid"><div class="inv-empty"><b data-i18n="pd.loadingStats">Loading stats…</b><span data-i18n="pd.loadingStatsSub">Reading the player's saved statistics.</span></div></div>
+                </div>
+                <div id="pdAdvView" hidden>
+                  <div class="pd-adv-progress-row" id="pdAdvProgressRow" hidden>
+                    <span class="pd-adv-summary" id="pdAdvSummary">0 / 0 completed (0%)</span>
+                    <div class="pd-adv-bar"><i id="pdAdvBar" style="width:0%"></i></div>
+                  </div>
+                  <div class="pd-stats-toolbar" id="pdAdvToolbar" hidden>
+                    <div class="pd-stats-chips" id="pdAdvChips" role="group" aria-label="Advancement category filters">
+                      <button type="button" class="pd-stat-chip is-active" data-adv-cat="all" aria-pressed="true"><span data-i18n="pd.advCatAll">All</span><i id="pdAdvCountAll" class="chip-count">0</i></button>
+                      <button type="button" class="pd-stat-chip" data-adv-cat="story" aria-pressed="false"><span data-i18n="pd.advCatStory">Story</span><i id="pdAdvCountStory" class="chip-count">0</i></button>
+                      <button type="button" class="pd-stat-chip" data-adv-cat="nether" aria-pressed="false"><span data-i18n="pd.advCatNether">Nether</span><i id="pdAdvCountNether" class="chip-count">0</i></button>
+                      <button type="button" class="pd-stat-chip" data-adv-cat="end" aria-pressed="false"><span data-i18n="pd.advCatEnd">The End</span><i id="pdAdvCountEnd" class="chip-count">0</i></button>
+                      <button type="button" class="pd-stat-chip" data-adv-cat="adventure" aria-pressed="false"><span data-i18n="pd.advCatAdventure">Adventure</span><i id="pdAdvCountAdventure" class="chip-count">0</i></button>
+                      <button type="button" class="pd-stat-chip" data-adv-cat="husbandry" aria-pressed="false"><span data-i18n="pd.advCatHusbandry">Husbandry</span><i id="pdAdvCountHusbandry" class="chip-count">0</i></button>
+                      <button type="button" class="pd-stat-chip" data-adv-cat="modded" aria-pressed="false"><span data-i18n="pd.advCatModded">Modded</span><i id="pdAdvCountModded" class="chip-count">0</i></button>
+                    </div>
+                    <div class="pd-stats-search-wrap">
+                      <select id="pdAdvStatus" class="ol-select" aria-label="Advancement status filter">
+                        <option value="all" data-i18n="pd.advFilterAll">All status</option>
+                        <option value="done" data-i18n="pd.advFilterDone">Done</option>
+                        <option value="progress" data-i18n="pd.advFilterProgress">In progress</option>
+                      </select>
+                      <input type="search" id="pdAdvSearch" class="pd-stats-search-input" placeholder="Search advancements…" data-i18n-placeholder="pd.advSearchPh" aria-label="Search advancements">
+                    </div>
+                  </div>
+                  <div class="pd-adv-list" id="pdAdvList"></div>
+                </div>
+              </div>
+              <div class="inspect-panel" id="pdPanelLive">
+                <div class="inspect-note" data-i18n="pd.liveNote">Live actions run as server commands and work while the server is running — the player must be online.</div>
+                <div class="pd-live-panel">
+                  <div class="pd-live-form">
+                    <label class="pd-live-field"><span data-i18n="pd.gamemode">Gamemode</span><div class="pd-live-row"><select id="liveGameType" class="ol-select" aria-label="Live gamemode"><option value="survival">Survival</option><option value="creative">Creative</option><option value="adventure">Adventure</option><option value="spectator">Spectator</option></select><button type="button" class="btn primary sm" data-live-cmd="gamemode">Apply</button></div></label>
+                    <label class="pd-live-field"><span data-i18n="pd.xp">XP level</span><div class="pd-live-row"><input id="liveXp" type="number" min="0" max="2000000"><button type="button" class="btn primary sm" data-live-cmd="xp">Set</button></div></label>
+                    <label class="pd-live-field pd-live-field-wide"><span data-i18n="pd.giveItem">Give item (id)</span><div class="pd-live-row"><input id="liveGiveId" placeholder="minecraft:diamond" autocomplete="off"><input id="liveGiveCount" class="pd-live-count" type="number" min="1" max="6400" value="1" data-i18n-title="pd.giveCount" title="Count" aria-label="Count"><button type="button" class="btn primary sm" data-live-cmd="give">Give</button></div></label>
+                    <div class="pd-live-field pd-live-field-wide"><span data-i18n="pd.teleport">Teleport</span><div class="pd-live-row pd-tp-row"><select id="liveTpMode" class="ol-select" aria-label="Teleport destination"><option value="coords" data-i18n="pd.tpModeCoords">Coordinates (X Y Z)</option><option value="player" data-i18n="pd.tpModePlayer">To online player</option><option value="spawn" data-i18n="pd.tpModeSpawn">To Spawn Point</option><option value="death" data-i18n="pd.tpModeDeath">To Last Death</option></select><input id="liveTp" placeholder="100 64 -200" aria-label="Teleport coordinates"><div id="liveTpPlayerWrap" class="pd-tp-player-wrap" hidden><select id="liveTpPlayer" class="ol-select" aria-label="Target player"></select></div><span id="liveTpTargetInfo" class="pd-tp-info" hidden></span><button type="button" class="btn primary sm" data-live-cmd="tp" data-i18n="pd.teleport">Teleport</button></div></div>
+                    <div class="pd-live-field pd-live-field-wide"><span data-i18n="pd.effectsLive">Status effect</span><div class="pd-live-row pd-effect-row"><select id="liveEffectId" class="ol-select" aria-label="Status effect"><option value="minecraft:speed">Speed</option><option value="minecraft:haste">Haste</option><option value="minecraft:strength">Strength</option><option value="minecraft:regeneration">Regeneration</option><option value="minecraft:resistance">Resistance</option><option value="minecraft:fire_resistance">Fire Resistance</option><option value="minecraft:water_breathing">Water Breathing</option><option value="minecraft:invisibility">Invisibility</option><option value="minecraft:night_vision">Night Vision</option><option value="minecraft:absorption">Absorption</option><option value="minecraft:saturation">Saturation</option><option value="minecraft:slow_falling">Slow Falling</option><option value="minecraft:glowing">Glowing</option><option value="minecraft:levitation">Levitation</option><option value="minecraft:weakness">Weakness</option><option value="minecraft:poison">Poison</option><option value="minecraft:wither">Wither</option><option value="minecraft:darkness">Darkness</option></select><input id="liveEffectDur" class="pd-live-count" type="number" min="1" max="1000000" value="60" data-i18n-title="pd.effectDuration" title="Duration (s)" aria-label="Duration in seconds"><input id="liveEffectAmp" class="pd-live-count" type="number" min="1" max="255" value="1" data-i18n-title="pd.effectAmp" title="Level" aria-label="Effect level"><button type="button" class="btn primary sm" data-live-cmd="effect-give" data-i18n="pd.effectGive">Give effect</button><button type="button" class="btn secondary sm" data-live-cmd="effect-clear" data-i18n="pd.effectClear">Clear effects</button></div></div>
+                  </div>
+                  <div class="pd-live-quick">
+                    <button type="button" class="btn secondary sm" data-live-cmd="heal" data-i18n="pd.heal">Heal</button>
+                    <button type="button" class="btn secondary sm" data-live-cmd="feed" data-i18n="pd.feed">Feed</button>
+                    <button type="button" class="btn secondary sm" data-live-cmd="clear" data-i18n="pd.clearInvBtn">Clear inventory</button>
+                    <button type="button" class="btn danger sm pd-live-danger" data-live-cmd="kick" data-i18n="ply.kick">Kick</button>
+                  </div>
+                </div>
+              </div>
+              <div class="inspect-panel" id="pdPanelEdit">
+                <div class="inspect-note" data-i18n="pd.editNote">Stop the server before editing saved data. A backup of the original .dat is saved automatically. While the server is running, use the Live actions tab instead.</div>
+                <div class="inspect-stats"><label><span data-i18n="pd.health">Health</span><input id="pdHealth" type="number" step="0.5" placeholder="0–20"></label><label><span data-i18n="pd.food">Food</span><input id="pdFood" type="number" min="0" max="20" placeholder="0–20"></label><label><span data-i18n="pd.saturation">Saturation</span><input id="pdSaturation" type="number" step="0.5" placeholder="0–20"></label><label><span data-i18n="pd.xp">XP level</span><input id="pdXpLevel" type="number" min="0"></label><label><span data-i18n="pd.totalXp">Total XP</span><input id="pdXpTotal" type="number" min="0"></label><label><span data-i18n="pd.gamemode">Gamemode</span><select id="pdGameType" class="ol-select" aria-label="Offline gamemode"><option value="0">Survival</option><option value="1">Creative</option><option value="2">Adventure</option><option value="3">Spectator</option></select></label></div>
+                <div class="pd-rescue-section">
+                  <div class="pd-rescue-head"><b data-i18n="pd.rescueTitle">Position &amp; Dimension rescue</b><small data-i18n="pd.rescueSub">Move a player stuck in a corrupt chunk or void loop (resets motion and fall distance).</small></div>
+                  <div class="pd-rescue-grid">
+                    <label><span data-i18n="pd.posX">X</span><input id="pdPosX" type="number" step="0.5" placeholder="0"></label>
+                    <label><span data-i18n="pd.posY">Y</span><input id="pdPosY" type="number" step="0.5" placeholder="64"></label>
+                    <label><span data-i18n="pd.posZ">Z</span><input id="pdPosZ" type="number" step="0.5" placeholder="0"></label>
+                    <label><span data-i18n="pd.dimension">Dimension</span><input id="pdDimension" placeholder="minecraft:overworld" autocomplete="off"></label>
+                  </div>
+                </div>
+                <label class="inspect-check"><input id="pdClearInventory" type="checkbox"><span data-i18n="pd.clearInv">Clear inventory, armor and offhand (Ender chest untouched)</span></label>
+                <div class="pd-offline-actions"><button class="btn primary" id="savePlayerData" data-i18n="pd.apply">Apply changes</button><span class="text-muted" id="pdOfflineHint"></span></div>
+                <div class="pd-backups-section" id="pdBackupsSec">
+                  <div class="pd-telemetry-head"><span class="pd-card-title" data-i18n="pd.backupsTitle">Player data backups</span><span class="inv-count" id="pdBackupsCount">0</span></div>
+                  <div id="pdBackupsList" class="pd-backups-list"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </section>

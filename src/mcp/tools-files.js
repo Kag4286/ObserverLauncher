@@ -54,8 +54,15 @@ async function tReadFile(ctx, a) {
       if (target && target.tool) {
         const { getTool } = require('./tools.js');
         const tool = getTool(target.tool);
-        if (tool) {
-          const res = await tool.handler(ctx, target.args || {});
+        const handler = tool
+          ? tool.handler
+          : (target.tool === 'get_metrics_history'
+            ? require('./tools-diagnostics.js').tGetMetricsHistory
+            : (target.tool === 'read_crash_report'
+              ? require('./tools-diagnostics.js').tReadCrashReport
+              : null));
+        if (handler) {
+          const res = await handler(ctx, target.args || {});
           const payload = res.result !== undefined ? res.result : res;
           const content = typeof payload === 'string' ? payload : JSON.stringify(payload, null, 2);
           const out = { path: p, content, size: Buffer.byteLength(content, 'utf8'), readOnly: true };

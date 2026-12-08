@@ -108,4 +108,30 @@ function listFiles(root) {
   return { ok: true, files: out, capped: out.length >= LIST_CAP };
 }
 
-module.exports = { openFile, saveFile, listFiles, ALLOWED, MAX_VIEW, MAX_EDIT, extAllowed, isSkippedPath };
+// Validate structured config files (.yml/.yaml/.toml/.json) using yaml / smol-toml / JSON.
+function validateConfigContent(rel, content) {
+  const ext = String(path.extname(String(rel || ''))).toLowerCase();
+  const body = String(content ?? '');
+  if (ext === '.yml' || ext === '.yaml') {
+    return require('./yaml-config.js').validateYaml(body);
+  }
+  if (ext === '.toml') {
+    try {
+      require('smol-toml').parse(body);
+      return { ok: true, errors: [], warnings: [] };
+    } catch (e) {
+      return { ok: false, errors: [{ message: e?.message || 'Invalid TOML syntax', line: e?.line || null, col: e?.column || null }], warnings: [] };
+    }
+  }
+  if (ext === '.json' || ext === '.mcmeta') {
+    try {
+      JSON.parse(body);
+      return { ok: true, errors: [], warnings: [] };
+    } catch (e) {
+      return { ok: false, errors: [{ message: e?.message || 'Invalid JSON syntax', line: null, col: null }], warnings: [] };
+    }
+  }
+  return { ok: true, errors: [], warnings: [] };
+}
+
+module.exports = { openFile, saveFile, listFiles, validateConfigContent, ALLOWED, MAX_VIEW, MAX_EDIT, extAllowed, isSkippedPath };

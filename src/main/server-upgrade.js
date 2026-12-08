@@ -116,7 +116,7 @@ async function preflightUpgrade(ctx, opts = {}, deps = {}) {
   const root = ctx.currentServerPath;
   const info = serverFiles(root);
   if (info.engineType === 'native' || info.nativeBinary) {
-    return { ok: false, error: 'Native Rust servers (Horizon / Pumpkin) update their binary directly instead of Minecraft JAR upgrades.' };
+    return { ok: false, error: 'Native Rust servers (Pumpkin) update their binary directly instead of Minecraft JAR upgrades.' };
   }
 
   const target = detectServerTarget(root, info);

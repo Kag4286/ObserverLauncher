@@ -214,8 +214,8 @@ async function run() {
       serverProcess: { stdin: { writable: true, write: () => { wrote = true; } } },
       appendLog: () => {},
     };
-    const kickTool = getTool('kick_player');
-    const r1 = await kickTool.handler(fakeCtx, { name: 'Steve', reason: 'rule break\nstop' });
+    const kickTool = getTool('player_action');
+    const r1 = await kickTool.handler(fakeCtx, { action: 'kick', name: 'Steve', reason: 'rule break\nstop' });
     assert.strictEqual(r1.ok, false);
     assert.strictEqual(wrote, false);
 
@@ -237,8 +237,8 @@ async function run() {
         assert.strictEqual(res.ok, false, `expected write_file to refuse ${badPath}`);
       }
 
-      const searchTool = getTool('search_files');
-      const sr = await searchTool.handler(ctx, { query: 'rcon.password' });
+      const { tSearchFiles } = require('../src/mcp/tools-files.js');
+      const sr = await tSearchFiles(ctx, { query: 'rcon.password' });
       assert.strictEqual(sr.ok, true);
       assert.ok(sr.result.hits.length >= 1, 'search_files must find hits when editor.listFiles returns { path, size, ext } objects');
       assert.ok(!JSON.stringify(sr.result.hits).includes('TopSecretPass999'), 'search_files must mask secrets in matched lines');

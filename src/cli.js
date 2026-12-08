@@ -23,7 +23,7 @@ const pkg = require('../package.json');
 const COMMANDS = {
   status: { tool: 'get_status', desc: 'Show server status, folder, jar and Java info.' },
   players: { tool: 'list_players', desc: 'List online/whitelisted/banned/op players.' },
-  metrics: { tool: 'get_metrics_history', desc: 'Show recent metrics (TPS, RAM, CPU, players).', build: (f) => ({ minutes: f.minutes ? Number(f.minutes) : 30 }) },
+  metrics: { tool: 'check_performance', desc: 'Show live performance metrics (TPS, MSPT, RAM, CPU, players).', build: () => ({}) },
   logs: { tool: 'read_console', desc: 'Show recent console lines.', build: (f) => ({ lines: f.lines ? Number(f.lines) : 200 }) },
   start: { tool: 'start_server', desc: 'Start the server.' },
   stop: { tool: 'stop_server', desc: 'Gracefully stop the server.' },
@@ -341,7 +341,7 @@ function printHuman(cmdName, result, log, errlog) {
   if (cmdName === 'cmd' || cmdName === 'command') { log(d.result || d.message || 'command sent'); return; }
   if (cmdName === 'players') { const n = (d.online || d.players || []).length; log(`${n} online`); return; }
   if (cmdName === 'doctor') { log(d.summary || 'health report ready (use --json for full output)'); return; }
-  if (cmdName === 'metrics') { log(`${d.count || 0} samples over the last ${d.spanMinutes || 0} minutes`); return; }
+  if (cmdName === 'metrics') { log(`running=${d.running} tps=${d.tps ?? 'n/a'} mspt=${d.mspt ?? 'n/a'} cpu=${d.cpu ?? 'n/a'} ram=${d.ram ?? 'n/a'}`); return; }
   log('ok');
 }
 

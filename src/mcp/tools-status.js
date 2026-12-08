@@ -78,12 +78,11 @@ async function tSetProperty(ctx, a) {
   if (!key) return { ok: false, error: 'key is required.' };
   const bad = require('./doctor.js').propertyValueError(key, val);
   if (bad) return { ok: false, error: bad };
-  const { resolveActiveConfigFile, syncPumpkinToml, syncHorizonToml } = require('../main/content-handlers.js');
+  const { resolveActiveConfigFile, syncPumpkinToml } = require('../main/content-handlers.js');
   const cfg = resolveActiveConfigFile(root);
   const f = { ...(serverFiles(root).properties || {}) };
   f[key] = val;
   if (cfg.kind === 'pumpkin') syncPumpkinToml(root, f, true);
-  else if (cfg.kind === 'horizon') syncHorizonToml(root, f, true);
   else writeFileAtomic(path.join(root, 'server.properties'), buildPropertiesContent(root, f));
   return { ok: true, result: { key, value: val, fileName: cfg.fileName } };
 }

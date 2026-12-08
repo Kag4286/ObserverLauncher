@@ -31,16 +31,18 @@ const check = (name, cond) => cond ? (pass++, console.log('PASS', name)) : (fail
   fs.writeFileSync(path.join(tmp, 'plugins', 'MyPlugin.jar'), 'dummy-plugin');
 
   // --- 1. tDeleteContent path traversal ---
-  const delTool = getTool('delete_content');
-  const evilDel1 = await delTool.handler(ctx, { kind: 'plugin', name: '../server.properties' });
+  const { tDeleteContent, tExportModpack } = require('../src/mcp/tools-content.js');
+  const { tReadManyFiles } = require('../src/mcp/tools-files.js');
+  const { tSetSetting } = require('../src/mcp/tools-status.js');
+  const evilDel1 = await tDeleteContent(ctx, { kind: 'plugin', name: '../server.properties' });
   check('delete_content rejects ../ traversal', evilDel1.ok === false && evilDel1.error === 'Invalid file name.');
   check('server.properties still exists', fs.existsSync(path.join(tmp, 'server.properties')));
 
-  const evilDel2 = await delTool.handler(ctx, { kind: 'mod', name: '..\\server.properties' });
+  const evilDel2 = await tDeleteContent(ctx, { kind: 'mod', name: '..\\server.properties' });
   check('delete_content rejects ..\\ traversal', evilDel2.ok === false && evilDel2.error === 'Invalid file name.');
 
   // Legitimate delete works
-  const goodDel = await delTool.handler(ctx, { kind: 'plugin', name: 'MyPlugin.jar' });
+  const goodDel = await tDeleteContent(ctx, { kind: 'plugin', name: 'MyPlugin.jar' });
   check('delete_content accepts safe file name', goodDel.ok === true && goodDel.result.deleted === 'MyPlugin.jar');
   check('MyPlugin.jar is deleted', !fs.existsSync(path.join(tmp, 'plugins', 'MyPlugin.jar')));
 
@@ -58,8 +60,7 @@ const check = (name, cond) => cond ? (pass++, console.log('PASS', name)) : (fail
   check('read_file does NOT leak SecretForwardToken456', !readToml.content.includes('SecretForwardToken456'));
 
   // Multi-file read
-  const readManyTool = getTool('read_many_files');
-  const readMany = await readManyTool.handler(ctx, { paths: ['server.properties', 'velocity.toml'] });
+  const readMany = await tReadManyFiles(ctx, { paths: ['server.properties', 'velocity.toml'] });
   check('read_many_files succeeds', readMany.ok === true);
   const f1 = readMany.result.files.find(f => f.path === 'server.properties');
   const f2 = readMany.result.files.find(f => f.path === 'velocity.toml');
@@ -67,20 +68,18 @@ const check = (name, cond) => cond ? (pass++, console.log('PASS', name)) : (fail
   check('read_many_files masks velocity.toml secrets', f2 && f2.content.includes('[redacted]') && !f2.content.includes('SecretForwardToken456'));
 
   // --- 3. Privilege escalation defense in set_setting ---
-  const setTool = getTool('set_setting');
-  const autoAllowAttempt = await setTool.handler(ctx, { key: 'mcpAutoAllowWrite', value: true });
+  const autoAllowAttempt = await tSetSetting(ctx, { key: 'mcpAutoAllowWrite', value: true });
   check('set_setting refuses mcpAutoAllowWrite', autoAllowAttempt.ok === false && /not settable over MCP/i.test(autoAllowAttempt.error));
 
-  const readOnlyAttempt = await setTool.handler(ctx, { key: 'mcpReadOnly', value: false });
+  const readOnlyAttempt = await tSetSetting(ctx, { key: 'mcpReadOnly', value: false });
   check('set_setting refuses mcpReadOnly', readOnlyAttempt.ok === false && /not settable over MCP/i.test(readOnlyAttempt.error));
 
   // --- 4. Export modpack system directory defense ---
-  const expTool = getTool('export_modpack');
   if (process.platform === 'win32') {
-    const sysExp = await expTool.handler(ctx, { path: 'C:\\Windows\\System32\\evil.mrpack' });
+    const sysExp = await tExportModpack(ctx, { path: 'C:\\Windows\\System32\\evil.mrpack' });
     check('export_modpack blocks C:\\Windows destination', sysExp.ok === false && /Cannot export to a system directory/i.test(sysExp.error));
   } else {
-    const sysExp = await expTool.handler(ctx, { path: '/etc/evil.mrpack' });
+    const sysExp = await tExportModpack(ctx, { path: '/etc/evil.mrpack' });
     check('export_modpack blocks /etc destination', sysExp.ok === false && /Cannot export to a system directory/i.test(sysExp.error));
   }
 

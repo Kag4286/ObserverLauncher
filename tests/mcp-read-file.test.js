@@ -41,13 +41,12 @@ const check = (name, cond) => cond ? (pass++, console.log('PASS', name)) : (fail
   const emptyOk = unpack({ ok: true });
   check('empty ok returns { ok: true }', emptyOk.ok === true && Object.keys(emptyOk).length === 1);
 
-  // Test 3: list_prompts and get_prompt tools
-  const lp = getTool('list_prompts');
-  const lpRes = await lp.handler(ctx, {});
+  // Test 3: list_prompts and get_prompt internal handlers
+  const { tListPrompts, tGetPrompt } = require('../src/mcp/tools-status.js');
+  const lpRes = await tListPrompts(ctx, {});
   check('list_prompts returns prompts', lpRes && lpRes.ok && Array.isArray(lpRes.result?.prompts) && lpRes.result.prompts.length === 10);
 
-  const gp = getTool('get_prompt');
-  const gpRes = await gp.handler(ctx, { name: 'diagnose_server' });
+  const gpRes = await tGetPrompt(ctx, { name: 'diagnose_server' });
   check('get_prompt returns messages', gpRes && gpRes.ok && Array.isArray(gpRes.result?.messages) && gpRes.result.messages.length > 0);
 
   // Test 4: read_file resolves virtual resources server/status and crash-reports/latest
@@ -60,8 +59,8 @@ const check = (name, cond) => cond ? (pass++, console.log('PASS', name)) : (fail
   // Test 5: callTool pre-validates path traversal before confirmation prompt
   const { callTool } = require('../src/mcp/server.js');
   const guardCtx = { activeInstanceId: 'default', runInInstance: (id, fn) => fn(), onMcpConfirm: () => { throw new Error('should not ask confirm'); } };
-  const evilDel = await callTool(guardCtx, 'delete_content', { name: '../server.properties' }, {});
-  check('callTool pre-validates traversal without prompt', evilDel && evilDel.ok === false && evilDel.error === 'Invalid file name.');
+  const evilDel = await callTool(guardCtx, 'restore_backup', { name: '../server.properties' }, {});
+  check('callTool pre-validates traversal without prompt', evilDel && evilDel.ok === false && /invalid/i.test(evilDel.error || ''));
 
   fs.rmSync(tmpDir, { recursive: true, force: true });
 

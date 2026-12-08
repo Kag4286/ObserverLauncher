@@ -53,7 +53,64 @@ function safeServerFolderToDelete(folder) {
   return { ok: true };
 }
 
+// v12.0.0 (Issue #2): pre-flight check before moving/relinking a server folder across drives.
+// Detects cross-drive (EXDEV) changes, write permissions, and available disk space.
+function checkFolderMoveSafety(srcPath, destPath) {
+  const src = String(srcPath || '').trim();
+  const dest = String(destPath || '').trim();
+  if (!dest) return { ok: false, error: 'Destination folder path is required.' };
+  let srcRoot = null, destRoot = null, crossDrive = false;
+  try { destRoot = path.parse(path.resolve(dest)).root.toLowerCase(); } catch {}
+  if (src) {
+    try { srcRoot = path.parse(path.resolve(src)).root.toLowerCase(); } catch {}
+  }
+  if (process.platform === 'win32') {
+    crossDrive = !!(srcRoot && destRoot && srcRoot !== destRoot);
+  } else if (src && fs.existsSync(src)) {
+    try {
+      const sDev = fs.statSync(src).dev;
+      const dProbe = fs.existsSync(dest) ? dest : path.dirname(path.resolve(dest));
+      if (fs.existsSync(dProbe)) crossDrive = sDev !== fs.statSync(dProbe).dev;
+    } catch {}
+  }
+
+  let writable = true;
+  let freeBytes = null;
+  const probe = fs.existsSync(dest) ? dest : path.dirname(path.resolve(dest));
+  if (fs.existsSync(probe)) {
+    try { fs.accessSync(probe, fs.constants.W_OK); } catch { writable = false; }
+    try {
+      if (typeof fs.statfsSync === 'function') {
+        const st = fs.statfsSync(probe);
+        freeBytes = Number(st.bavail || 0) * Number(st.bsize || 0);
+      }
+    } catch {}
+  }
+
+  const warnings = [];
+  if (crossDrive) {
+    warnings.push(`Cross-drive path change detected (${srcRoot || 'source'} → ${destRoot || 'destination'}). Moving large worlds across drives copies all files instead of an instant rename (EXDEV).`);
+  }
+  if (!writable) {
+    warnings.push('Destination folder does not appear writable by the current user.');
+  }
+  if (freeBytes !== null && freeBytes < 512 * 1024 * 1024) {
+    warnings.push(`Low free disk space on destination drive (${Math.round(freeBytes / (1024 * 1024))} MB free).`);
+  }
+
+  return { ok: true, crossDrive, writable, freeBytes, warnings };
+}
+
+  // Register check-move IPC inside registerInstanceHandlers below.
+function registerMoveCheckIpc(ipcMain) {
+  ipcMain.handle('instances:check-move', async (_, { srcPath, destPath } = {}) => {
+    try { return checkFolderMoveSafety(srcPath, destPath); }
+    catch (e) { return { ok: false, error: e?.message || 'Could not inspect folder move.' }; }
+  });
+}
+
 function registerInstanceHandlers(ipcMain, ctx) {
+  registerMoveCheckIpc(ipcMain);
   ipcMain.handle('instances:list', async () => listInstances());
 
   function statusOf(id) {
@@ -228,4 +285,4 @@ function registerInstanceHandlers(ipcMain, ctx) {
   });
 }
 
-module.exports = { registerInstanceHandlers, safeServerFolderToDelete };
+module.exports = { registerInstanceHandlers, safeServerFolderToDelete, checkFolderMoveSafety };

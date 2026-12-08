@@ -24,19 +24,7 @@ function resolveActiveConfigFile(serverPath) {
     const p = resolvePumpkinTomlPath(serverPath);
     return { kind: 'pumpkin', fileName: p.fileName, filePath: p.path };
   }
-  if (sw === 'horizon' || info.hasHorizonConfig || /horizon/i.test(info.nativeBinary || '')) {
-    return { kind: 'horizon', fileName: 'server.toml', filePath: path.join(serverPath, 'server.toml') };
-  }
   return { kind: 'java', fileName: 'server.properties', filePath: path.join(serverPath, 'server.properties') };
-}
-
-function syncHorizonToml(serverPath, props, createIfMissing) {
-  const tomlPath = path.join(serverPath, 'server.toml');
-  if (!createIfMissing && !fs.existsSync(tomlPath)) return;
-  const { syncPropertiesToToml } = require('./horizon-config.js');
-  const existing = fs.existsSync(tomlPath) ? fs.readFileSync(tomlPath, 'utf8') : '';
-  const updated = syncPropertiesToToml(existing, props || {});
-  writeFileAtomic(tomlPath, updated);
 }
 
 function syncPumpkinToml(serverPath, props, createIfMissing) {
@@ -110,8 +98,6 @@ function registerContent(ipcMain, ctx) {
       snapshotActiveConfig(ctx, cfg);
       if (cfg.kind === 'pumpkin') {
         syncPumpkinToml(ctx.currentServerPath, props, true);
-      } else if (cfg.kind === 'horizon') {
-        syncHorizonToml(ctx.currentServerPath, props, true);
       } else {
         writeFileAtomic(cfg.filePath, buildPropertiesContent(ctx.currentServerPath, props));
       }
@@ -170,13 +156,16 @@ function registerContent(ipcMain, ctx) {
     } catch (e) { return { ok: false, error: e?.message || String(e) }; }
   });
 
-  ipcMain.handle('player:skin', async (_, { input } = {}) => {
+  ipcMain.handle('player:skin', async (_, { input, name } = {}) => {
     try {
-      // Try SkinsRestorer first: on an offline-mode server it holds the skin the players actually
-      // see, while the Mojang lookup for an offline UUID always 404s. Falls through to the normal
-      // chain (Mojang -> client jar -> mirror) when the plugin is absent or has no record.
-      const sr = await require('./skinsrestorer.js').getSkinFromSkinsRestorer(ctx.currentServerPath, String(input || ''));
-      if (sr && sr.ok) return sr;
+      // v12.0.1 priority: FabricTailor NBT -> SkinsRestorer (Mod + Plugin) -> Suiranoil SkinRestorer
+      // -> Mojang API -> Default client jar / mirror Steve.
+      const modSkin = await require('./skinsrestorer.js').resolveServerModSkin(
+        ctx.currentServerPath,
+        String(input || ''),
+        name ? String(name) : undefined
+      );
+      if (modSkin && modSkin.ok) return modSkin;
       return await require('./skins.js').getSkin(String(input || ''));
     }
     catch (e) { return { ok: false, error: e?.message || String(e) }; }
@@ -547,6 +536,22 @@ function registerContent(ipcMain, ctx) {
     if (!ctx.currentServerPath) return { ok: false, error: 'Choose a server folder first.' };
     return await waypointSync.exportWaypoints(ctx.currentServerPath, args || {});
   });
+
+  // v12.0.0: Datapack duplicate namespace detector & Server Resource Pack merger/SHA-1 applier
+  ipcMain.handle('content:datapack-duplicates', async () => {
+    if (!ctx.currentServerPath) return { ok: true, datapacks: [], duplicates: [] };
+    try { return require('./content-ops.js').scanDatapackDuplicates(ctx.currentServerPath); }
+    catch (e) { return { ok: false, error: e?.message || 'Could not scan datapacks.' }; }
+  });
+  ipcMain.handle('resourcepack:build-server', async (_, opts) => {
+    if (!ctx.currentServerPath) return { ok: false, error: 'Choose a server folder first.' };
+    try {
+      const instId = typeof ctx.inst === 'function' ? ctx.inst() : 'default';
+      return await resourcePack.buildServerResourcePack(ctx.currentServerPath, { ...(opts || {}), instId });
+    } catch (e) {
+      return { ok: false, error: e?.message || 'Could not build server resource pack.' };
+    }
+  });
 }
 
-module.exports = { registerContent, resolveActiveConfigFile, syncHorizonToml, syncPumpkinToml };
+module.exports = { registerContent, resolveActiveConfigFile, syncPumpkinToml };

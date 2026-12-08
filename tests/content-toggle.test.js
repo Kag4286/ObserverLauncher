@@ -42,14 +42,12 @@ ck('file restored', fs.existsSync(path.join(root, 'plugins', 'LuckPerms.jar')));
 ck('path escape refused', toggleContent(root, 'plugin', '../evil.jar', 'disable').ok === false);
 ck('missing file refused', toggleContent(root, 'plugin', 'nope.jar', 'disable').ok === false);
 
-// MCP tool wired + in registry
-const tool = getTool('toggle_content');
-ck('toggle_content tool exists', !!tool);
-ck('toggle_content is write', tool && tool.risk === 'write');
-ck('toggle_content handler present', tool && typeof tool.handler === 'function');
+// Internal MCP toggle handler works
+const { tToggleContent } = require('../src/mcp/tools-content.js');
+ck('tToggleContent handler present', typeof tToggleContent === 'function');
 
 (async () => {
-  const tr = await tool.handler({ currentServerPath: root }, { kind: 'plugin', name: 'LuckPerms.jar', action: 'disable' });
+  const tr = await tToggleContent({ currentServerPath: root }, { kind: 'plugin', name: 'LuckPerms.jar', action: 'disable' });
   ck('tool disable works', tr && tr.ok === true);
   try { fs.rmSync(root, { recursive: true, force: true }); } catch {}
   console.log(`\n${pass} passed, ${fail} failed`);

@@ -156,9 +156,97 @@ function readPackTexture(zipPath, kind, file) {
   return null;
 }
 
+// v12.0.0: streaming SHA-1 computation and Server Resource Pack merger/applier.
+const crypto = require('crypto');
+
+function computeFileSha1(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha1');
+    const rs = fs.createReadStream(filePath);
+    rs.on('error', reject);
+    rs.on('data', chunk => hash.update(chunk));
+    rs.on('end', () => resolve(hash.digest('hex')));
+  });
+}
+
+/**
+ * Merge 1 or more client resource pack .zip files (when >1), compute exact SHA-1,
+ * and optionally sync `resource-pack` + `resource-pack-sha1` (+ prompt/require) into
+ * the server's active config (server.properties or pumpkin.toml) with history snapshot.
+ */
+async function buildServerResourcePack(serverPath, opts = {}) {
+  const zips = (Array.isArray(opts.zipPaths) ? opts.zipPaths : []).filter(p => typeof p === 'string' && p.trim() && fs.existsSync(p));
+  if (!zips.length) return { ok: false, error: 'Select at least one valid .zip resource pack.' };
+
+  let outputPath = zips[0];
+  let entryCount = null;
+  let merged = false;
+
+  if (zips.length > 1 || opts.outputName) {
+    const safeName = path.basename(String(opts.outputName || 'server-resource-pack.zip')).replace(/[^a-zA-Z0-9._-]/g, '_');
+    const outName = /\.zip$/i.test(safeName) ? safeName : `${safeName}.zip`;
+    const outDir = serverPath ? path.join(serverPath, 'resource-packs') : path.dirname(zips[0]);
+    outputPath = path.join(outDir, outName);
+    const { mergeZips } = require('./jar-reader.js');
+    const mRes = await mergeZips(zips, outputPath, { description: opts.description || undefined });
+    if (!mRes.ok) return mRes;
+    entryCount = mRes.entryCount;
+    merged = zips.length > 1;
+  }
+
+  let sha1;
+  try {
+    sha1 = await computeFileSha1(outputPath);
+  } catch (e) {
+    return { ok: false, error: e?.message || 'Could not compute SHA-1.' };
+  }
+
+  let propertiesUpdated = false;
+  let files = null;
+  const url = String(opts.downloadUrl || '').trim();
+  if (serverPath && url) {
+    try {
+      const { serverFiles, buildPropertiesContent } = require('./server-files.js');
+      const { resolveActiveConfigFile, syncPumpkinToml } = require('./content-handlers.js');
+      const { writeFileAtomic } = require('./fs-utils.js');
+      const cfg = resolveActiveConfigFile(serverPath);
+      if (cfg && fs.existsSync(cfg.filePath)) {
+        try {
+          require('./properties-history.js').recordSnapshot(opts.instId || 'default', fs.readFileSync(cfg.filePath, 'utf8'));
+        } catch {}
+      }
+      const curProps = { ...(serverFiles(serverPath).properties || {}) };
+      curProps['resource-pack'] = url;
+      curProps['resource-pack-sha1'] = sha1;
+      if (opts.prompt !== undefined) curProps['resource-pack-prompt'] = String(opts.prompt);
+      if (opts.required !== undefined) curProps['require-resource-pack'] = opts.required ? 'true' : 'false';
+      if (cfg.kind === 'pumpkin') syncPumpkinToml(serverPath, curProps, true);
+      else writeFileAtomic(cfg.filePath, buildPropertiesContent(serverPath, curProps));
+      propertiesUpdated = true;
+      files = serverFiles(serverPath);
+    } catch (e) {
+      return { ok: false, error: `Pack built (SHA-1: ${sha1}), but failed to update server config: ${e?.message || e}` };
+    }
+  }
+
+  return {
+    ok: true,
+    outputPath,
+    fileName: path.basename(outputPath),
+    sha1,
+    merged,
+    sourceCount: zips.length,
+    entryCount,
+    propertiesUpdated,
+    files,
+  };
+}
+
 module.exports = {
   inspectResourcePack,
   readPackTexture,
   clearPackCache,
+  computeFileSha1,
+  buildServerResourcePack,
 };
 

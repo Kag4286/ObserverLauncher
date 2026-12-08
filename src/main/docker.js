@@ -12,10 +12,10 @@
 
 // Map a server type to the wizard's software id (they match today, but keep it explicit so a rename
 // in one place cannot silently break the generated Dockerfile).
-const TYPE_TO_SOFTWARE = { vanilla: 'vanilla', paper: 'paper', purpur: 'purpur', leaf: 'leaf', fabric: 'fabric', forge: 'forge', neoforge: 'neoforge', spigot: 'spigot', horizon: 'horizon', pumpkin: 'pumpkin' };
+const TYPE_TO_SOFTWARE = { vanilla: 'vanilla', paper: 'paper', purpur: 'purpur', leaf: 'leaf', fabric: 'fabric', forge: 'forge', neoforge: 'neoforge', spigot: 'spigot', pumpkin: 'pumpkin' };
 
 function isNativeType(type) {
-  return type === 'horizon' || type === 'pumpkin';
+  return type === 'pumpkin';
 }
 
 function normalizeOpts(opts) {
@@ -140,7 +140,7 @@ The launcher runs headless inside the container; the server folder (\`./server\`
 
 ## Notes
 
-- ${o.type === 'horizon' ? 'Horizon (Rust Native) runs directly on Linux without any Java runtime.' : (o.type === 'pumpkin' ? 'PumpkinMC (Rust Native) runs directly on Linux without any Java runtime.' : `Java ${o.javaVersion} is baked into the image - no runtime Java download inside the container.`)}
+- ${o.type === 'pumpkin' ? 'PumpkinMC (Rust Native) runs directly on Linux without any Java runtime.' : `Java ${o.javaVersion} is baked into the image - no runtime Java download inside the container.`}
 - The MCP server binds 127.0.0.1 INSIDE the container on a RANDOM port, so publishing a port does
   NOT reach it. To use MCP with this container, run the bridge inside it, e.g.
   docker exec -it <container> node src/mcp/bridge.js (its config/token is the volume file

@@ -8,30 +8,46 @@ const path = require('path');
 const { serverFiles } = require('./server-files.js');
 const { safeTarget } = require('./fs-utils.js');
 const { isSafeBackupName, isSafeArchiveEntry } = require('./validate.js');
-const platform = require('./platform');
+const { inspectZipEntries, extractZipSafe, createZipFromDirs } = require('./jar-reader.js');
 
-// SECURITY (v11.0.0 / v11.0.1): inspect backup ZIP central directory before restoring so a
+function validateBackupEntries(list) {
+  if (!Array.isArray(list) || !list.length) return { ok: false, error: 'Backup archive is empty or unreadable.' };
+  const topLevelSet = new Set();
+  for (const item of list) {
+    if (!isSafeArchiveEntry(item.name)) {
+      return { ok: false, error: `Backup archive contains an unsafe path ("${item.name}") — restore refused for safety.` };
+    }
+    if (item.isSymlink) {
+      return { ok: false, error: `Backup archive contains a symbolic link ("${item.name}") — restore refused for safety.` };
+    }
+    const seg = String(item.name).replace(/\\/g, '/').split('/').find(Boolean);
+    if (seg) topLevelSet.add(seg);
+  }
+  return { ok: true, entryCount: list.length, topLevel: [...topLevelSet] };
+}
+
+// SECURITY (v11.0.0 / v12.0.0): inspect backup ZIP central directory before restoring so a
 // corrupted, zip-slip (../, drive letters, NUL bytes), or symlink archive is rejected before
 // touching world folders. Also returns validated top-level entries for atomic staging.
 function verifyBackupZipSafety(zipPath) {
   try {
     const { openJar } = require('./jar-reader.js');
     const handle = openJar(zipPath);
-    const entries = handle.list();
-    if (!Array.isArray(entries) || !entries.length) return { ok: false, error: 'Backup archive is empty or unreadable.' };
-    const topLevelSet = new Set();
-    for (const e of entries) {
-      if (!isSafeArchiveEntry(e)) {
-        return { ok: false, error: `Backup archive contains an unsafe path ("${e}") — restore refused for safety.` };
-      }
-      const meta = handle.entries && handle.entries.get(e);
-      if (meta && meta.isSymlink) {
-        return { ok: false, error: `Backup archive contains a symbolic link ("${e}") — restore refused for safety.` };
-      }
-      const seg = String(e).replace(/\\/g, '/').split('/').find(Boolean);
-      if (seg) topLevelSet.add(seg);
-    }
-    return { ok: true, entryCount: entries.length, topLevel: [...topLevelSet] };
+    const items = handle.list().map(name => ({
+      name,
+      isSymlink: !!(handle.entries && handle.entries.get(name)?.isSymlink),
+    }));
+    return validateBackupEntries(items);
+  } catch (e) {
+    return { ok: false, error: `Backup archive appears corrupted: ${e?.message || 'invalid zip'}` };
+  }
+}
+
+// Streaming async variant powered by yauzl@3.4.0 (handles multi-GB & ZIP64 world backups cleanly).
+async function verifyBackupZipSafetyAsync(zipPath) {
+  try {
+    const raw = await inspectZipEntries(zipPath);
+    return validateBackupEntries(raw.map(m => ({ name: m.fileName, isSymlink: m.isSymlink })));
   } catch (e) {
     return { ok: false, error: `Backup archive appears corrupted: ${e?.message || 'invalid zip'}` };
   }
@@ -55,7 +71,7 @@ function moveEntrySync(src, dest) {
 // extraction fails.
 async function restoreBackupSafe({ destPath, zipPath, extractFn } = {}) {
   if (!destPath || !fs.existsSync(destPath)) return { ok: false, error: 'Server folder not found.' };
-  const safe = verifyBackupZipSafety(zipPath);
+  const safe = await verifyBackupZipSafetyAsync(zipPath);
   if (!safe.ok) return { ok: false, error: safe.error };
 
   const root = path.resolve(destPath);
@@ -107,7 +123,9 @@ async function restoreBackupSafe({ destPath, zipPath, extractFn } = {}) {
     return { ok: false, error: `Could not stage existing world data before restore: ${err?.message || err}`, rolledBack: true };
   }
 
-  const doExtract = typeof extractFn === 'function' ? extractFn : platform.restoreBackup;
+  const doExtract = typeof extractFn === 'function'
+    ? extractFn
+    : ({ destPath: d, zipPath: z }) => extractZipSafe(z, d);
   try {
     const r = await doExtract({ destPath: root, zipPath });
     if (r && r.ok) {
@@ -175,7 +193,7 @@ async function createBackupInternal(ctx, opts = {}) {
     // deliberate user action and must never be deleted by the rotation.
     const prefix = opts.auto ? 'world-backup-auto-' : 'world-backup-';
     const out = path.join(dir, `${prefix}${stamp}.zip`);
-    const r = await platform.createBackup({ serverPath: root, worlds: info.worlds, destZip: out });
+    const r = await createZipFromDirs(root, info.worlds, out);
     if (r.ok) {
       let sizeBytes = 0;
       try { sizeBytes = fs.statSync(out).size; } catch {}
@@ -254,4 +272,4 @@ function registerBackups(ipcMain, ctx) {
   });
 }
 
-module.exports = { createBackupInternal, startAutoBackupWatcher, registerBackups, resolveBackupFile, pruneBackups, verifyBackupZipSafety, restoreBackupSafe };
+module.exports = { createBackupInternal, startAutoBackupWatcher, registerBackups, resolveBackupFile, pruneBackups, verifyBackupZipSafety, verifyBackupZipSafetyAsync, restoreBackupSafe };

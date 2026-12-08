@@ -1,0 +1,61 @@
+    <section id="properties" class="tab">
+      <header class="tab-head">
+        <div class="prop-head-meta">
+          <span class="prop-config-badge" id="propConfigFileBadge">server.properties</span>
+          <p class="sub" id="propertiesHint" data-i18n-html="prop.sub">Tune <code>server.properties</code> — changes apply only when you hit Apply changes.</p>
+        </div>
+        <div class="tab-head-actions">
+          <div class="prop-mode-seg" id="propModeSeg" role="tablist" aria-label="Editor mode">
+            <button type="button" class="prop-mode-btn active" data-prop-mode="visual" role="tab" aria-selected="true" data-i18n="prop.modeVisual">Visual</button>
+            <button type="button" class="prop-mode-btn" data-prop-mode="raw" role="tab" aria-selected="false" data-i18n="prop.modeRaw">Raw</button>
+          </div>
+          <button class="btn primary" id="saveProperties" data-i18n="prop.apply">Apply changes</button>
+        </div>
+      </header>
+      <div class="flat-wrap">
+        <div id="propRunningNotice" class="prop-running-banner" hidden>
+          <span class="prop-running-dot" aria-hidden="true"></span>
+          <span data-i18n="prop.runningNotice">Server is running — most configuration changes take effect after a restart.</span>
+        </div>
+        <div class="prop-toolbar" id="propToolbar">
+          <input id="propertiesSearch" class="properties-search" type="search" data-i18n-placeholder="prop.searchPh" placeholder="Search — e.g. motd, max-players, view-distance" aria-label="Search server properties">
+          <div class="prop-chips">
+            <button type="button" class="filter-chip active" data-prop-filter="all" data-i18n="prop.chipAll">All</button>
+            <button type="button" class="filter-chip" id="propModifiedChip" data-prop-filter="modified" hidden><span data-i18n="prop.chipModified">Modified</span> <span class="prop-modified-badge" id="propModifiedCount">0</span></button>
+            <button type="button" class="filter-chip" data-prop-filter="gameplay" data-i18n="prop.chipGameplay">Gameplay</button>
+            <button type="button" class="filter-chip" data-prop-filter="world" data-i18n="prop.chipWorld">World</button>
+            <button type="button" class="filter-chip" data-prop-filter="network" data-i18n="prop.chipNetwork">Network</button>
+            <button type="button" class="filter-chip" data-prop-filter="security" data-i18n="prop.chipSecurity">Security</button>
+            <button type="button" class="filter-chip" id="propEngineChip" data-prop-filter="engine" hidden data-i18n="prop.chipEngine">Engine</button>
+            <button type="button" class="filter-chip" id="propAdvancedChip" data-prop-filter="advanced" hidden data-i18n="prop.advanced">Advanced</button>
+          </div>
+          <button type="button" class="btn secondary sm" id="propToggleFoldBtn" style="margin-left:auto" data-i18n="prop.collapseAll">Collapse all</button>
+          <button type="button" class="btn secondary sm" id="propHistoryBtn" data-i18n="prop.history">History</button>
+          <button type="button" class="btn secondary sm" id="saveAsTemplateBtn" data-i18n="prop.saveAsTemplate">Save as template</button>
+        </div>
+        <div class="prop-body">
+          <div id="propertiesGrid" class="properties-groups"></div>
+          <div id="propertiesNoResults" class="properties-no-results" hidden>No properties match “<span id="propertiesNoResultsQuery"></span>” — try a different search.</div>
+          <!-- v6.0.0 E1: Velocity backend servers panel. Hidden unless the active server is a proxy. -->
+          <div id="proxyServersPanel" class="proxy-servers" hidden>
+            <div class="sec-head"><h3 data-i18n="prx.serversT">Backend servers</h3><small data-i18n="prx.serversSub">The servers behind this proxy, in priority order.</small></div>
+            <div id="proxyServersList" class="proxy-servers-list"></div>
+            <p id="proxyServersEmpty" class="proxy-servers-empty" data-i18n="prx.empty" hidden>No backend servers yet — add one below.</p>
+            <form id="proxyServerAddForm" class="proxy-add-form">
+              <input id="proxyServerName" type="text" placeholder="Name (e.g. lobby)" data-i18n-placeholder="prx.namePh" aria-label="Backend server name" required>
+              <input id="proxyServerAddr" type="text" placeholder="127.0.0.1:25565" data-i18n-placeholder="prx.addrPh" aria-label="Backend server address" required>
+              <button type="submit" class="btn primary sm" data-i18n="prx.add">Add</button>
+            </form>
+          </div>
+          <div class="sec-head proxy-raw-head" id="proxyRawHead" hidden><h3 id="propRawTitle" data-i18n="prx.rawTitle">Configuration file (velocity.toml)</h3><small id="propRawSub" data-i18n="prx.rawSub">Direct TOML configuration for advanced proxy settings.</small></div>
+          <textarea id="propertiesRaw" class="raw-editor" hidden spellcheck="false" placeholder="velocity.toml will appear here after the server has been started once (Velocity generates it on first run)." aria-label="Raw configuration editor"></textarea>
+        </div>
+      </div>
+      <div id="propStickyBar" class="prop-sticky-bar" hidden>
+        <span class="prop-sticky-info"><span class="prop-sticky-dot" aria-hidden="true"></span><span id="propDirtyCount"></span></span>
+        <div class="prop-sticky-actions">
+          <button type="button" class="btn secondary sm" id="discardProperties" data-i18n="prop.discard">Discard</button>
+          <button type="button" class="btn primary sm" id="savePropertiesSticky" data-i18n="prop.apply">Apply changes</button>
+        </div>
+      </div>
+    </section>

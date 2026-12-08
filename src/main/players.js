@@ -45,8 +45,8 @@ function checkPlayerInput({ name, reason, uuid }) {
 let _lastSaveAll = 0, _saveAllBusy = false;
 async function ensurePlayerDataFresh(ctx) {
   if (_saveAllBusy || !ctx.serverProcess) return;
-  // Skip save-all flush for native engines (Horizon, Pumpkin) which don't support it
-  if (ctx.isNative || ctx.currentSoftware === 'horizon' || ctx.currentSoftware === 'pumpkin') return;
+  // Skip save-all flush for native engines (Pumpkin) which don't support it
+  if (ctx.isNative || ctx.currentSoftware === 'pumpkin') return;
   if (Date.now() - _lastSaveAll < 5000) return;
   _lastSaveAll = Date.now();
   _saveAllBusy = true;
@@ -144,6 +144,29 @@ function registerPlayers(ipcMain, ctx) {
   ipcMain.handle('player:save', async (_, args) => savePlayer(ctx, args));
   ipcMain.handle('player:backups', async (_, args) => listPlayerBackups(ctx, args || {}));
   ipcMain.handle('player:restore-backup', async (_, args) => restorePlayerBackup(ctx, args || {}));
+
+  // v12.0.0 Player Inspector 3.0: Inventory Snapshots & Live RCON Slot Clear
+  const snapshots = require('./player-snapshots.js');
+  ipcMain.handle('player:snapshots:list', async (_, { uuid } = {}) => {
+    const instId = typeof ctx.inst === 'function' ? ctx.inst() : 'default';
+    return snapshots.listPlayerSnapshots(instId, uuid);
+  });
+  ipcMain.handle('player:snapshots:capture', async (_, payload) => snapshots.capturePlayerSnapshot(ctx, payload || {}));
+  ipcMain.handle('player:snapshots:diff', async (_, { uuid, name, snapId } = {}) => {
+    const instId = typeof ctx.inst === 'function' ? ctx.inst() : 'default';
+    const snapRes = snapshots.getPlayerSnapshot(instId, uuid, snapId);
+    if (!snapRes.ok) return snapRes;
+    const liveRes = await readPlayer(ctx, uuid, name);
+    if (!liveRes.ok) return liveRes;
+    const current = snapshots.buildSnapshotPayload(liveRes.data, { uuid, name });
+    return { ok: true, snapshot: snapRes.snapshot, diff: snapshots.diffSnapshots(snapRes.snapshot, current) };
+  });
+  ipcMain.handle('player:snapshots:restore', async (_, payload) => snapshots.restorePlayerSnapshot(ctx, payload || {}));
+  ipcMain.handle('player:snapshots:delete', async (_, { uuid, snapId } = {}) => {
+    const instId = typeof ctx.inst === 'function' ? ctx.inst() : 'default';
+    return snapshots.deletePlayerSnapshot(instId, uuid, snapId);
+  });
+  ipcMain.handle('player:live:clear-slot', async (_, payload) => snapshots.clearOnlinePlayerSlot(ctx, payload || {}));
 }
 
 // Pure: apply validated edits to a player's .dat (backup first). Shared by IPC + MCP.

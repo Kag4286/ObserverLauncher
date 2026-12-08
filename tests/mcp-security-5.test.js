@@ -53,11 +53,11 @@ fs.rmSync(root, { recursive: true, force: true });
   check('autoAllow: stop_server did NOT prompt', confirmCalls === 0);
   check('autoAllow: stop_server not denied', !/denied/i.test(withAllow.error || ''));
 
-  // autoAllowWrite ON but a NON-lifecycle destroy (delete_backup) MUST still prompt.
+  // autoAllowWrite ON but a NON-lifecycle destroy (restore_backup) MUST still prompt.
   confirmCalls = 0;
-  const d = await callTool(ctx, 'delete_backup', { name: 'x.zip' }, { autoAllowWrite: true, readOnly: false });
-  check('autoAllow: delete_backup STILL prompts', confirmCalls === 1);
-  check('autoAllow: delete_backup denied after prompt', /denied/i.test(d.error || ''));
+  const d = await callTool(ctx, 'restore_backup', { name: 'x.zip' }, { autoAllowWrite: true, readOnly: false });
+  check('autoAllow: restore_backup STILL prompts', confirmCalls === 1);
+  check('autoAllow: restore_backup denied after prompt', /denied/i.test(d.error || ''));
 
   // autoAllowWrite OFF: stop_server MUST prompt (and be denied by our cb).
   confirmCalls = 0;

@@ -38,7 +38,7 @@ function findPlayerDataFile(root, properties, uuid, name) {
   return null;
 }
 function emptyServerFiles() {
-  return { jar: null, launchScript: null, nativeBinary: null, hasHorizonConfig: false, hasPumpkinConfig: false, configFile: 'server.properties', engineType: 'java', target: { mc: null, loader: 'unknown', software: 'unknown', engineType: 'java' }, plugins: [], mods: [], datapacks: [], datapackFolder: null, worlds: [], backups: [], knownPlayers: [], whitelist: [], banned: [], ops: [], hasSpigotConfig: false, properties: {}, geyser: false };
+  return { jar: null, launchScript: null, nativeBinary: null, hasPumpkinConfig: false, configFile: 'server.properties', engineType: 'java', target: { mc: null, loader: 'unknown', software: 'unknown', engineType: 'java' }, plugins: [], mods: [], datapacks: [], datapackFolder: null, worlds: [], backups: [], knownPlayers: [], whitelist: [], banned: [], ops: [], hasSpigotConfig: false, properties: {}, geyser: false };
 }
 // server.properties is read by Java's java.util.Properties, which decodes a backslash escape
 // before the game ever sees the value. The most common one by far is \uXXXX, used for the
@@ -99,14 +99,12 @@ function serverFiles(root) {
     || runnable.find(x => /(purpur|paper|leaf|folia|velocity|craftbukkit|neoforge|forge|fabric|quilt)/i.test(x))
     || runnable.find(x => /server/i.test(x))
     || runnable[0] || null;
-  const nativeBinary = list(root).find(x => x.isFile() && /^(horizon-server|pumpkin)(\.exe)?$/i.test(x.name))?.name || null;
-  const hasHorizonConfig = fs.existsSync(path.join(root, 'server.toml'));
+  const nativeBinary = list(root).find(x => x.isFile() && /^pumpkin(\.exe)?$/i.test(x.name))?.name || null;
   const hasPumpkinConfig = fs.existsSync(path.join(root, 'Pumpkin.toml')) || fs.existsSync(path.join(root, 'pumpkin.toml'));
   const fileNames = folder => list(path.join(root, folder)).filter(x => x.isFile()).map(x => x.name);
   const dirNames = folder => list(path.join(root, folder)).filter(x => x.isDirectory()).map(x => x.name);
   const isPumpkinNative = hasPumpkinConfig || !!(nativeBinary && /pumpkin/i.test(nativeBinary));
-  const isHorizonNative = !isPumpkinNative && (hasHorizonConfig || !!(nativeBinary && /horizon/i.test(nativeBinary)));
-  const isVelocityProxy = !isPumpkinNative && !isHorizonNative && /velocity|bungee|waterfall/i.test(String(jar || ''));
+  const isVelocityProxy = !isPumpkinNative && /velocity|bungee|waterfall/i.test(String(jar || ''));
   let configFile = 'server.properties';
   let properties = {};
 
@@ -117,14 +115,6 @@ function serverFiles(root) {
       configFile = pInfo.fileName;
       const tomlText = pInfo.exists ? fs.readFileSync(pInfo.path, 'utf8') : '';
       properties = syncPumpkinTomlToProperties(tomlText);
-    } catch {}
-  } else if (isHorizonNative) {
-    configFile = 'server.toml';
-    try {
-      const { syncTomlToProperties, getDefaultHorizonToml } = require('./horizon-config.js');
-      const tomlPath = path.join(root, 'server.toml');
-      const tomlText = fs.existsSync(tomlPath) ? fs.readFileSync(tomlPath, 'utf8') : getDefaultHorizonToml();
-      properties = syncTomlToProperties(tomlText);
     } catch {}
   } else {
     if (isVelocityProxy) configFile = 'velocity.toml';
@@ -219,27 +209,25 @@ function serverFiles(root) {
   let target = { mc: null, loader: 'unknown', software: 'unknown' };
   try {
     const { detectServerTarget } = require('./server-compat.js');
-    const dt = detectServerTarget(root, { jar, launchScript, nativeBinary, hasHorizonConfig, hasPumpkinConfig, hasSpigotConfig });
+    const dt = detectServerTarget(root, { jar, launchScript, nativeBinary, hasPumpkinConfig, hasSpigotConfig });
     let soft = dt.loader;
     const name = String(jar || launchScript || nativeBinary || '').toLowerCase();
     if (/pumpkin/.test(name) || (hasPumpkinConfig && !jar && !launchScript)) soft = 'pumpkin';
-    else if (/horizon/.test(name) || dt.loader === 'horizon' || nativeBinary || (hasHorizonConfig && !jar && !launchScript)) soft = 'horizon';
     if (/purpur/.test(name)) soft = 'purpur';
     else if (/leaf/.test(name)) soft = 'leaf';
     else if (/folia/.test(name)) soft = 'folia';
     else if (/paper/.test(name)) soft = 'paper';
     else if (/spigot/.test(name) || (hasSpigotConfig && (dt.loader === 'paper' || dt.loader === 'vanilla'))) soft = 'spigot';
     else if (/velocity|bungee|waterfall/.test(name)) soft = 'velocity';
-    target = { mc: dt.mc || (soft === 'horizon' ? '26.3' : soft === 'pumpkin' ? 'latest' : null), loader: dt.loader || (soft === 'horizon' ? 'horizon' : soft === 'pumpkin' ? 'pumpkin' : 'unknown'), software: soft || dt.loader || 'unknown', engineType: (soft === 'horizon' || soft === 'pumpkin' || nativeBinary) ? 'native' : (dt.engineType || 'java') };
+    target = { mc: dt.mc || (soft === 'pumpkin' ? 'latest' : null), loader: dt.loader || (soft === 'pumpkin' ? 'pumpkin' : 'unknown'), software: soft || dt.loader || 'unknown', engineType: (soft === 'pumpkin' || nativeBinary) ? 'native' : (dt.engineType || 'java') };
   } catch {}
-  const isNative = (target.software === 'horizon' || target.software === 'pumpkin' || !!nativeBinary || (hasHorizonConfig && !jar && !launchScript) || (hasPumpkinConfig && !jar && !launchScript));
+  const isNative = (target.software === 'pumpkin' || !!nativeBinary || (hasPumpkinConfig && !jar && !launchScript));
   const engineType = isNative ? 'native' : 'java';
-  return { jar: isNative ? null : jar, launchScript: isNative ? null : launchScript, nativeBinary, hasHorizonConfig, hasPumpkinConfig, configFile, engineType, target, plugins, mods, datapacks: datapackEntries, datapackFolder, worlds, backups, knownPlayers, whitelist, banned, ops, hasSpigotConfig, properties, geyser };
+  return { jar: isNative ? null : jar, launchScript: isNative ? null : launchScript, nativeBinary, hasPumpkinConfig, configFile, engineType, target, plugins, mods, datapacks: datapackEntries, datapackFolder, worlds, backups, knownPlayers, whitelist, banned, ops, hasSpigotConfig, properties, geyser };
 }
 function detectSoftware(info) {
   const name = String(info.jar || info.launchScript || info.nativeBinary || '');
   if (/pumpkin/i.test(name) || (info.hasPumpkinConfig && !info.jar && !info.launchScript)) return 'pumpkin';
-  if (/horizon/i.test(name) || (info.nativeBinary && !/pumpkin/i.test(info.nativeBinary)) || (info.hasHorizonConfig && !info.jar && !info.launchScript)) return 'horizon';
   if (/velocity|bungee|waterfall/i.test(name)) return 'proxy';
   if (/paper|purpur|leaf|folia|spigot|bukkit|craftbukkit/i.test(name)) return 'paper-like';
   if (info.hasSpigotConfig) return 'paper-like';

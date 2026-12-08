@@ -1,0 +1,17 @@
+    <section id="worlds" class="tab">
+      <div id="worldsProxyNotice" class="proxy-notice" hidden data-i18n-html="wld.proxyNotice">This server is a <b>proxy (Velocity)</b> — it doesn't have worlds or backups of its own. Manage worlds on the backend servers it connects to instead.</div>
+      <header class="tab-head">
+        <p class="sub" data-i18n="wld.sub">World folders and ZIP snapshots — stored locally inside your server folder.</p>
+      </header>
+      <section class="section wld-worlds">
+        <div class="section-head"><div><h3><span data-i18n="wld.foldersT">World folders</span> <span class="badge" id="worldsCountPill">0</span></h3><p class="sub" data-i18n-html="wld.foldersHint">from <code>level-name</code></p></div><button class="btn sm secondary" data-open="." data-i18n="wld.serverFolder">Server folder ↗</button></div>
+        <div id="worldsList" class="wld-list"></div>
+        <p class="sec-note" data-i18n-html="wld.note">Folders live on disk — change <code>level-name</code> in Server properties to switch worlds.</p>
+      </section>
+      <section class="section wld-backups">
+        <div class="section-head"><div><h3><span data-i18n="wld.backupsT">Backups</span> <span class="badge" id="backupsCountPill">0</span></h3><p class="sub" data-i18n-html="wld.backupsHint"><code>save-off</code> safe · <span id="autoBackupStatus" class="auto-backup-status"></span></p></div><button class="btn sm primary" id="createBackup" data-i18n="wld.create">+ Create backup</button></div>
+        <div class="backups-total" id="backupsTotal" hidden></div>
+        <div id="backupsList" class="bk-timeline"></div>
+        <div class="empty" id="backupEmpty" hidden><span class="empty-icon">◈</span><b data-i18n="wld.noBackups">No backups yet</b><span data-i18n-html="wld.noBackupsSub">Create your first snapshot — the server is saved (<code>save-all</code>) before the zip starts.</span><button class="btn sm primary" data-create-backup data-i18n="wld.create">+ Create backup</button></div>
+      </section>
+    </section>

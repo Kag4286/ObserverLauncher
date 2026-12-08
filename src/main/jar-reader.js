@@ -159,4 +159,222 @@ function openJar(filePath) {
   }
 }
 
-module.exports = { openJar, JarHandle, listEntries, readEntry };
+// ============ v12.0.0 STREAMING ZIP UTILITIES (yauzl + yazl) ============
+// Pure-JS streaming ZIP inspection, creation, extraction, and merging.
+// Handles multi-GB archives (including ZIP64) without loading bodies into RAM, works identically
+// on Windows/Linux/macOS without calling PowerShell Compress-Archive/Expand-Archive or `unzip`.
+
+const path = require('path');
+const { pipeline } = require('stream/promises');
+const yauzl = require('yauzl');
+const yazl = require('yazl');
+
+function isEntrySymlink(entry) {
+  const extAttrs = Number(entry?.externalFileAttributes || 0);
+  return (((extAttrs >>> 16) & 0o170000) === 0o120000);
+}
+
+async function forEachZipEntry(zipPath, openOpts, onEntry) {
+  const zipfile = await yauzl.openPromise(zipPath, { lazyEntries: true, autoClose: false, ...openOpts });
+  try {
+    await new Promise((resolve, reject) => {
+      let settled = false;
+      const fail = (err) => { if (!settled) { settled = true; reject(err); } };
+      zipfile.on('error', fail);
+      zipfile.on('end', () => { if (!settled) { settled = true; resolve(); } });
+      zipfile.on('entry', (entry) => {
+        Promise.resolve(onEntry(entry, zipfile))
+          .then(() => { if (!settled) zipfile.readEntry(); })
+          .catch(fail);
+      });
+      zipfile.readEntry();
+    });
+  } finally {
+    try { zipfile.close(); } catch {}
+  }
+}
+
+async function finalizeZipToFile(zip, destZip, meta) {
+  fs.mkdirSync(path.dirname(destZip), { recursive: true });
+  const tmpZip = `${destZip}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    const outStream = fs.createWriteStream(tmpZip);
+    const done = pipeline(zip.outputStream, outStream);
+    zip.end();
+    await done;
+    try { fs.renameSync(tmpZip, destZip); }
+    catch { fs.copyFileSync(tmpZip, destZip); fs.rmSync(tmpZip, { force: true }); }
+    return { ok: true, ...meta, path: destZip };
+  } catch (e) {
+    try { if (fs.existsSync(tmpZip)) fs.rmSync(tmpZip, { force: true }); } catch {}
+    return { ok: false, error: e?.message || 'Could not write zip archive.' };
+  }
+}
+
+/**
+ * Inspect all entries in a ZIP file via yauzl streaming (no body read, ZIP64-safe).
+ * Decodes raw filenames so callers can detect & report unsafe paths with custom messages.
+ */
+async function inspectZipEntries(zipPath) {
+  const entries = [];
+  await forEachZipEntry(zipPath, { decodeStrings: false }, (entry) => {
+    const fileName = Buffer.isBuffer(entry.fileName)
+      ? entry.fileName.toString('utf8')
+      : String(entry.fileName || '');
+    entries.push({
+      fileName,
+      isDirectory: fileName.endsWith('/'),
+      isSymlink: isEntrySymlink(entry),
+      uncompressedSize: entry.uncompressedSize || 0,
+    });
+  });
+  return entries;
+}
+
+/**
+ * Safely extract a ZIP archive to `destDir` using yauzl streaming.
+ * Rejects zip-slip paths and symlinks before writing any file.
+ */
+async function extractZipSafe(zipPath, destDir, opts = {}) {
+  const { isSafeArchiveEntry } = require('./validate.js');
+  const { safeTarget } = require('./fs-utils.js');
+  const root = path.resolve(destDir);
+  const filter = typeof opts.filter === 'function' ? opts.filter : null;
+
+  // Pass 1: validate every entry before touching the destination directory.
+  const metaList = await inspectZipEntries(zipPath);
+  if (!metaList.length) return { ok: false, error: 'Archive is empty or unreadable.' };
+  for (const m of metaList) {
+    if (!isSafeArchiveEntry(m.fileName)) {
+      return { ok: false, error: `Archive contains an unsafe path ("${m.fileName}") — extraction refused.` };
+    }
+    if (m.isSymlink) {
+      return { ok: false, error: `Archive contains a symbolic link ("${m.fileName}") — extraction refused.` };
+    }
+  }
+
+  // Pass 2: stream-extract validated entries.
+  fs.mkdirSync(root, { recursive: true });
+  let extracted = 0;
+  try {
+    await forEachZipEntry(zipPath, { decodeStrings: true }, async (entry, zipfile) => {
+      const name = String(entry.fileName || '').replace(/\\/g, '/');
+      if (filter && !filter(name, entry)) return;
+      const target = safeTarget(root, name);
+      if (!target) throw new Error(`Unsafe extraction target: ${name}`);
+      if (name.endsWith('/')) {
+        fs.mkdirSync(target, { recursive: true });
+        return;
+      }
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      const readStream = await zipfile.openReadStreamPromise(entry);
+      const writeStream = fs.createWriteStream(target);
+      await pipeline(readStream, writeStream);
+      extracted++;
+    });
+    return { ok: true, extracted };
+  } catch (e) {
+    return { ok: false, error: e?.message || 'Could not extract archive.' };
+  }
+}
+
+/**
+ * Stream-compress one or more subdirectories of `rootDir` into `destZip` using yazl.
+ * Skips symlinks and Minecraft `session.lock` files so live/locked worlds archive cleanly.
+ */
+async function createZipFromDirs(rootDir, folderNames, destZip, opts = {}) {
+  const root = path.resolve(rootDir);
+  const dirs = Array.isArray(folderNames) ? folderNames : [];
+  const skipLocks = opts.skipSessionLock !== false;
+  const { safeTarget } = require('./fs-utils.js');
+
+  const zip = new yazl.ZipFile();
+  let fileCount = 0;
+
+  const walk = (absDir, relPrefix) => {
+    let items;
+    try { items = fs.readdirSync(absDir, { withFileTypes: true }); } catch { return; }
+    if (!items.length) {
+      zip.addEmptyDirectory(relPrefix.endsWith('/') ? relPrefix : `${relPrefix}/`);
+      return;
+    }
+    for (const item of items) {
+      if (item.isSymbolicLink()) continue;
+      if (skipLocks && item.name === 'session.lock') continue;
+      const absChild = path.join(absDir, item.name);
+      const relChild = `${relPrefix}/${item.name}`.replace(/\\/g, '/');
+      if (item.isDirectory()) {
+        walk(absChild, relChild);
+      } else if (item.isFile()) {
+        try {
+          // Verify file is readable before enqueueing into yazl stream
+          fs.accessSync(absChild, fs.constants.R_OK);
+          zip.addFile(absChild, relChild);
+          fileCount++;
+        } catch {}
+      }
+    }
+  };
+
+  for (const folder of dirs) {
+    const abs = safeTarget(root, folder);
+    if (!abs || !fs.existsSync(abs)) continue;
+    const st = fs.lstatSync(abs);
+    if (st.isSymbolicLink()) continue;
+    const cleanName = String(folder).replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (st.isDirectory()) walk(abs, cleanName);
+    else if (st.isFile()) { zip.addFile(abs, cleanName); fileCount++; }
+  }
+
+  return await finalizeZipToFile(zip, destZip, { fileCount });
+}
+
+/**
+ * Merge 1 or more ZIP archives into `destZip` using yauzl + yazl.
+ * Later archives override earlier duplicate entries; `pack.mcmeta` is preserved from the highest
+ * pack_format (or overridden via `opts.packMcmeta`).
+ */
+async function mergeZips(zipPaths, destZip, opts = {}) {
+  const { isSafeArchiveEntry } = require('./validate.js');
+  const list = (Array.isArray(zipPaths) ? zipPaths : []).filter(Boolean);
+  if (!list.length) return { ok: false, error: 'No source archives provided.' };
+
+  const entryMap = new Map(); // entryName -> Buffer
+  let bestMcmeta = null;
+  let bestFormat = -1;
+
+  for (const zp of list) {
+    await forEachZipEntry(zp, { decodeStrings: true }, async (entry, zipfile) => {
+      const name = String(entry.fileName || '').replace(/\\/g, '/');
+      if (name.endsWith('/') || !isSafeArchiveEntry(name) || isEntrySymlink(entry)) return;
+      const rs = await zipfile.openReadStreamPromise(entry);
+      const chunks = [];
+      for await (const c of rs) chunks.push(c);
+      const buf = Buffer.concat(chunks);
+      if (name === 'pack.mcmeta') {
+        try {
+          const parsed = JSON.parse(buf.toString('utf8'));
+          const fmt = Number(parsed?.pack?.pack_format || parsed?.pack?.max_format?.[0] || 0);
+          if (fmt >= bestFormat) { bestFormat = fmt; bestMcmeta = parsed; }
+        } catch {}
+      } else {
+        entryMap.set(name, buf);
+      }
+    });
+  }
+
+  const mcmetaObj = opts.packMcmeta || bestMcmeta || { pack: { pack_format: 64, description: 'Merged Resource Pack (ObserverLauncher)' } };
+  if (opts.description && mcmetaObj.pack) mcmetaObj.pack.description = opts.description;
+  entryMap.set('pack.mcmeta', Buffer.from(JSON.stringify(mcmetaObj, null, 2) + '\n', 'utf8'));
+
+  const zip = new yazl.ZipFile();
+  for (const [name, buf] of entryMap.entries()) {
+    zip.addBuffer(buf, name);
+  }
+  return await finalizeZipToFile(zip, destZip, { entryCount: entryMap.size });
+}
+
+module.exports = {
+  openJar, JarHandle, listEntries, readEntry,
+  inspectZipEntries, extractZipSafe, createZipFromDirs, mergeZips,
+};

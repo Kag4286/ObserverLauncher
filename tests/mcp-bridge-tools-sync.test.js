@@ -15,7 +15,7 @@ function check(label, cond) {
 const liveNames = TOOLS.map(t => t.name);
 const staticNames = STATIC_TOOLS.map(t => t.name);
 
-check('TOOLS and STATIC_TOOLS have identical count (80)', liveNames.length === staticNames.length && liveNames.length === 80);
+check('TOOLS and STATIC_TOOLS have identical count (30)', liveNames.length === staticNames.length && liveNames.length === 30);
 check('Every tool in tools.js exists in STATIC_TOOLS', liveNames.every(n => staticNames.includes(n)));
 check('Every tool in STATIC_TOOLS exists in tools.js', staticNames.every(n => liveNames.includes(n)));
 check('Sorted tool sets are identical with no duplicates',
@@ -24,9 +24,9 @@ check('Sorted tool sets are identical with no duplicates',
   JSON.stringify([...liveNames].sort()) === JSON.stringify([...staticNames].sort())
 );
 
-// Verify README.md mentions 80 server-management tools
+// Verify README.md mentions 30 core server-management tools
 const readme = fs.readFileSync(path.join(__dirname, '..', 'README.md'), 'utf8');
-check('README.md documents 80 server-management tools', /exposes 80 server-management tools/i.test(readme));
+check('README.md documents 30 server-management tools', /exposes 30(?: core)? server-management tools/i.test(readme));
 
 // Test readConfig() bounds (Item 5)
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ob-bridge-cfg-'));

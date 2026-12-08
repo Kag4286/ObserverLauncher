@@ -307,46 +307,25 @@ function check(name, cond) {
       && fs.existsSync(path.join(srvDir, 'plugins', 'LegacyPlugin.jar.disabled')));
   }
 
-  // ===== Track A: README.md parity check (all 18 mandatory backfilled features + CLI + MCP + security) =====
+  // ===== Track A: README.md concise navigation & core doc/feature links =====
   {
     const readme = fs.readFileSync(path.join(__dirname, '../README.md'), 'utf8');
     const mustContain = [
       'docs/release-',
+      'CHANGELOG.md',
+      'CONTRIBUTING.md',
+      'SECURITY.md',
       'BuildTools',
-      'survival-5',
-      'modded-performance',
-      'Orphan Process',
-      '3-tier telemetry',
-      'Start-All / Stop-All',
-      '120-second stability timer',
-      'Datapack ZIP Validator',
-      'DataPacks.Enabled',
       'SHA-256',
       'SkinsRestorer',
-      'Player Analytics',
-      'clone worlds',
-      'reset Nether',
-      '20-snapshot history',
-      'mtime conflict guard',
       'ui://observerlauncher/dashboard',
-      'observer://guides/mod-stacks',
-      'plan_modpack',
-      'assemble_modpack',
-      'mcp-audit.log',
-      'observer logs',
-      'observer metrics',
-      'observer cmd',
-      'observer templates',
-      'observer modpack verify',
-      'observer modpack build',
       'assertPublicHost',
-      '0o600',
       'Server Doctor',
-      'Upgrade Assistant',
-      'countdown broadcast warnings',
+      'docs/remote.md',
+      'docs/docker.md',
     ];
     const missing = mustContain.filter(needle => !readme.includes(needle));
-    check(`Track A: README.md contains all ${mustContain.length} mandatory capability markers (missing: ${missing.join(', ') || 'none'})`, missing.length === 0);
+    check(`Track A: README.md contains all ${mustContain.length} core doc/feature markers (missing: ${missing.join(', ') || 'none'})`, missing.length === 0);
   }
 
   try { fs.rmSync(tmpBase, { recursive: true, force: true }); } catch {}

@@ -87,7 +87,7 @@ const freshSt = () => ({ consecutiveMisses: 0, lastMetrics: { serverMemory: 0, c
   }
 
   {
-    const ctx = makeCtx({ serverProcess: { pid: 9999 }, currentSoftware: 'horizon' });
+    const ctx = makeCtx({ serverProcess: { pid: 9999 }, currentSoftware: 'pumpkin' });
     const st = freshSt();
     metricsResult = { memoryMB: 450, cpuTime: 12.0 };
     await metricsTick(ctx, st);

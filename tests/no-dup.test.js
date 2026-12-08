@@ -51,7 +51,7 @@ function walk(dir, exts, out) {
   let entries;
   try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
   for (const e of entries) {
-    if (e.name === 'node_modules' || e.name === '.git') continue;
+    if (e.name === 'node_modules' || e.name === '.git' || e.name === 'dist') continue;
     const p = path.join(dir, e.name);
     if (e.isDirectory()) walk(p, exts, out);
     else if (exts.some((x) => e.name.endsWith(x))) out.push(p);

@@ -156,7 +156,7 @@ function syncMarketControls(force){
       else if(srv.loader==='fabric')kindEl.value='fabric';
       else if(srv.loader==='forge')kindEl.value='forge';
       else if(srv.loader==='quilt')kindEl.value='quilt';
-      else if(srv.loader==='horizon'||srv.loader==='vanilla')kindEl.value='datapack';
+      else if(srv.loader==='vanilla')kindEl.value='datapack';
       else if(/paper|purpur|leaf|folia|spigot|proxy|pumpkin/.test(srv.loader))kindEl.value='plugin';
     }
   }

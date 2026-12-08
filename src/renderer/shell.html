@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' tex: https: data:; connect-src 'self' https://api.ipify.org https://api.modrinth.com https://hangar.papermc.io https://api.spiget.org https://market.pumpkinmc.org https://piston-meta.mojang.com https://piston-data.mojang.com https://fill.papermc.io https://api.purpurmc.org https://api.leafmc.one https://meta.fabricmc.net https://maven.minecraftforge.net https://maven.neoforged.net https://hub.spigotmc.org https://api.adoptium.net; object-src 'none'; base-uri 'self';"><title>ObserverLauncher</title><link rel="stylesheet" href="assets/fonts/fonts.css"><link rel="stylesheet" href="css/01-tokens.css"><link rel="stylesheet" href="css/02-shell.css"><link rel="stylesheet" href="css/03-overview.css"><link rel="stylesheet" href="css/04-players.css"><link rel="stylesheet" href="css/05-market.css"><link rel="stylesheet" href="css/06-modals.css"><link rel="stylesheet" href="css/08-motion.css"><link rel="stylesheet" href="css/10-dropdown.css"></head>
+<body>
+<!-- BOOT SEQUENCE (1.3.0): a ~1.1s 'signal acquisition' on launch — hairline draws, rail items
+     slide in, one ping, gone. Click anywhere to skip. Never blocks interaction after it ends. -->
+<div id="bootSeq" class="boot-seq" aria-hidden="true">
+  <div class="boot-core">
+    <div class="boot-mark">OBSERVER<span>LAUNCHER</span></div>
+    <div class="boot-bar"><i id="bootBarFill"></i></div>
+    <div class="boot-status" id="bootStatus" data-i18n="boot.init">Starting…</div>
+  </div>
+  <div class="boot-skip" id="bootSkip" data-i18n="boot.skip">Click to skip</div>
+</div>
+<!-- SIGNAL FIELD: a CSS-only ambient layer that 'breathes' with the poll cycle and shifts with
+     server state (offline = cold/still, running = warm/lively). pointer-events:none. -->
+<div class="app-shell">
+  <aside class="rail">
+    <div class="rail-head"><div class="brand"><span class="brand-mark"><img src="./assets/icons/observer.png" alt="Observer"></span><div><b>OBSERVER LAUNCHER</b></div></div></div>
+    <!-- v2.0.0 multi-instance: a list of instances above the nav. Items use .inst-item +
+         data-instance (NOT .nav-item/data-tab) so switchTab and its keyboard nav are untouched. -->
+    <div class="instance-list" id="instanceList" hidden>
+      <p class="instance-list-label" data-i18n="nav.instances">Instances</p>
+      <div class="instance-items" id="instanceItems" role="list"></div>
+      <div class="inst-group-filter" id="instGroupFilter" hidden></div>
+      <div class="inst-bulk" id="instBulk" hidden>
+        <button type="button" class="inst-bulk-btn" id="startAllBtn" data-i18n="inst.startAll">Start all</button>
+        <button type="button" class="inst-bulk-btn" id="stopAllBtn" data-i18n="inst.stopAll">Stop all</button>
+      </div>
+      <button type="button" class="inst-add" id="addServerBtn"><span aria-hidden="true">+</span> <span data-i18n="nav.addInstance">Add server</span></button>
+    </div>
+    <nav id="nav" class="rail-nav" role="navigation" aria-label="Main">
+      <span class="rail-glide" id="railGlide" aria-hidden="true"></span>
+      <div class="nav-group">
+        <p class="nav-group-label" data-i18n="nav.grpServer">Server</p>
+        <button class="nav-item active" data-tab="overview" aria-current="page"><img class="nav-icon" src="./assets/icons/ui/grid.svg" alt=""> <span data-i18n="nav.overview">Overview</span></button>
+        <button class="nav-item" data-tab="console" aria-current="false"><img class="nav-icon" src="./assets/icons/ui/terminal.svg" alt=""> <span data-i18n="nav.console">Console</span></button>
+        <button class="nav-item" data-tab="players" aria-current="false"><img class="nav-icon" src="./assets/icons/ui/person.svg" alt=""> <span data-i18n="nav.players">Players</span></button>
+        <button class="nav-item" data-tab="performance" aria-current="false"><img class="nav-icon" src="./assets/icons/ui/gauge.svg" alt=""> <span data-i18n="nav.performance">Performance</span></button>
+      </div>
+      <div class="nav-group" data-grp="content">
+        <p class="nav-group-label" data-i18n="nav.grpContent">Content &amp; world</p>
+        <button class="nav-item" data-tab="content" aria-current="false"><img class="nav-icon" src="./assets/icons/ui/hook.svg" alt=""> <span data-i18n="nav.content">Content</span></button>
+        <button class="nav-item" data-tab="marketplace" aria-current="false"><img class="nav-icon" src="./assets/icons/ui/funnel.svg" alt=""> <span data-i18n="nav.marketplace">Marketplace</span></button>
+        <button class="nav-item" data-tab="worlds" aria-current="false"><img class="nav-icon" src="./assets/icons/ui/shield.svg" alt=""> <span data-i18n="nav.worlds">Worlds & backups</span></button>
+        <button class="nav-item" data-tab="worldmap" aria-current="false"><img class="nav-icon" src="./assets/icons/ui/folder.svg" alt=""> <span data-i18n="nav.worldmap">World Map</span></button>
+      </div>
+      <div class="nav-group">
+        <p class="nav-group-label" data-i18n="nav.grpConfig">Configuration</p>
+        <button class="nav-item" data-tab="properties" aria-current="false"><img class="nav-icon" src="./assets/icons/ui/book.svg" alt=""> <span data-i18n="nav.properties">Server properties</span></button>
+        <button class="nav-item" data-tab="settings" aria-current="false"><img class="nav-icon" src="./assets/icons/ui/sliders.svg" alt=""> <span data-i18n="nav.settings">Launcher Settings</span></button>
+      </div>
+    </nav>
+    <!-- 5.2.0 Beginner mode: shown ONLY while beginner-mode is on, at the bottom of the rail. Turns
+         the full tool set back on in one click. -->
+    <button type="button" class="rail-showall" id="railShowAll" hidden>
+      <span aria-hidden="true">＋</span> <span data-i18n="nav.showAll">Show all tools</span>
+    </button>
+    <button type="button" class="rail-showbeginner" id="railShowBeginner" hidden>
+      <span aria-hidden="true">🌿</span> <span data-i18n="nav.showBeginner">Beginner mode</span>
+    </button>
+    <div class="rail-foot"></div>
+    <span class="channel-indicator" id="channelIndicator" aria-hidden="true" hidden></span>
+  </aside>
+  <div class="workspace">
+  <header class="command-bar">
+    <div class="command-bar-pulse"><div class="pulse-wave" id="pulseWave" aria-hidden="true"></div></div>
+    <!-- Compact instance switcher: only shown when the rail is hidden (<1100px), so the
+         active instance + quick switch stay reachable on narrow screens. Populated by
+         renderInstanceList() from the same state as the rail list. -->
+    <div class="inst-dd" id="instDropdown" hidden>
+      <button type="button" class="inst-dd-btn" id="instDdBtn" aria-haspopup="listbox" aria-expanded="false">
+        <span class="inst-dot st-stopped" id="instDdDot"></span>
+        <span class="inst-dd-name" id="instDdName">—</span>
+        <span class="inst-dd-caret" aria-hidden="true">▾</span>
+      </button>
+      <div class="inst-dd-menu" id="instDdMenu" role="listbox" hidden></div>
+    </div>
+    <div class="command-bar-path" id="serverPath">No server selected</div>
+  </header>
+  <div class="channel-strip" hidden></div>
+  <main><header class="topbar"><div><p class="eyebrow" id="pageEyebrow" data-i18n="top.eyebrow">LOCAL SERVER</p><h1 id="pageTitle">Overview</h1></div><div class="top-actions"><div class="status-pill"><i id="statusDot" class="status-dot st-offline" aria-hidden="true"><span class="sd-core"></span><span class="sd-ring r1"></span><span class="sd-ring r2"></span><span class="sd-spin"></span></i><span id="statusText" data-i18n="top.offline">Offline</span></div><button id="stopBtn" class="btn secondary" disabled data-i18n="top.stop">Stop server</button><button id="restartBtn" class="btn secondary" disabled hidden data-i18n="top.restart">Restart</button><button id="forceStopBtn" class="btn danger" disabled data-i18n="top.forceStop" data-i18n-title="top.forceStopHint" title="Kill the server process immediately">Force stop</button><button id="startBtn" class="btn primary" data-i18n="top.start">Start server <span>↗</span></button></div></header>
+<!-- @include tab-overview.html -->
+<!-- @include tab-console.html -->
+<!-- @include tab-players.html -->
+<!-- @include tab-performance.html -->
+<!-- @include tab-content.html -->
+<!-- @include tab-marketplace.html -->
+<!-- @include tab-worlds.html -->
+<!-- @include tab-worldmap.html -->
+<!-- @include tab-properties.html -->
+<!-- @include tab-settings.html -->
+  </main>
+  </div>
+</div>
+<!-- @include modals.html -->
+<script src="locales/meta.js"></script><script src="locales/en.js"></script><script src="locales/vi.js"></script><script src="locales/es.js"></script><script src="locales/pt-BR.js"></script><script src="locales/de.js"></script><script src="locales/ru.js"></script><script src="locales/zh-CN.js"></script><script src="js/00-core.js"></script><script src="js/00b-tooltip.js"></script><script src="js/00b-instance-art.js"></script><script src="js/00-dropdown.js"></script><script src="js/01-content.js"></script><script src="js/01b-editor.js"></script><script src="js/02-worldmap.js"></script><script src="js/02b-gamerules.js"></script><script src="dist/player-stage3d.bundle.js"></script><script src="js/03b-player-3d.js"></script>
+<script src="js/03-players.js"></script><script src="js/players/snapshots.js"></script><script src="js/04-worlds.js"></script><script src="js/05-marketplace.js"></script><script src="js/06-properties.js"></script><script src="js/07-overview.js"></script><script src="js/08-shell.js"></script><script src="js/08b-console.js"></script><script src="js/10-properties.js"></script><script src="js/11-market.js"></script><script src="js/12-wizard.js"></script><script src="js/13-bootcheck.js"></script></body></html>

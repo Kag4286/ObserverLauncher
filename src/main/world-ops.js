@@ -104,18 +104,6 @@ async function renameWorld(root, currentName, newName) {
     }
   } catch {}
 
-  // 5. Update server.toml if horizon native server
-  try {
-    const tomlPath = path.join(root, 'server.toml');
-    if (fs.existsSync(tomlPath)) {
-      let toml = fs.readFileSync(tomlPath, 'utf8');
-      if (/^\s*level_name\s*=.*/m.test(toml)) {
-        toml = toml.replace(/^\s*level_name\s*=.*/m, `level_name = "${safeNew}"`);
-        writeFileAtomic(tomlPath, toml);
-      }
-    }
-  } catch {}
-
   return { ok: true, oldName: safeCurr, newName: safeNew, files: serverFiles(root) };
 }
 

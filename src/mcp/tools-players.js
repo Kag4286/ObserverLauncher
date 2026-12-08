@@ -46,6 +46,21 @@ async function tKickPlayer(ctx, a) {
   return { ok: true, result: { kicked: name, reason: reason || null } };
 }
 
+// Unified player moderation tool for v12 curated MCP surface.
+// action: 'op' | 'deop' | 'kick' | 'ban' | 'unban' | 'whitelist_add' | 'whitelist_remove'
+async function tPlayerAction(ctx, a) {
+  const action = String((a && a.action) || '').trim().toLowerCase();
+  if (!action) return { ok: false, error: 'action is required (op|deop|kick|ban|unban|whitelist_add|whitelist_remove).' };
+  if (action === 'op') return tOpPlayer(ctx, { ...a, on: true });
+  if (action === 'deop') return tOpPlayer(ctx, { ...a, on: false });
+  if (action === 'kick') return tKickPlayer(ctx, a);
+  if (action === 'ban') return tBanPlayer(ctx, { ...a, ban: true });
+  if (action === 'unban') return tBanPlayer(ctx, { ...a, ban: false });
+  if (action === 'whitelist_add') return tWhitelistPlayer(ctx, { ...a, add: true });
+  if (action === 'whitelist_remove') return tWhitelistPlayer(ctx, { ...a, add: false });
+  return { ok: false, error: `Unknown player action "${action}". Expected op|deop|kick|ban|unban|whitelist_add|whitelist_remove.` };
+}
+
 module.exports = {
   tListPlayers,
   tReadPlayer,
@@ -54,4 +69,5 @@ module.exports = {
   tWhitelistPlayer,
   tBanPlayer,
   tKickPlayer,
+  tPlayerAction,
 };

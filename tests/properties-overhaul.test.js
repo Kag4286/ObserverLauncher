@@ -21,14 +21,9 @@ const {
   syncPropertiesToPumpkinToml,
   getDefaultPumpkinToml,
   resolvePumpkinTomlPath,
+  parseSimpleToml,
   PUMPKIN_DEFAULT_PROPERTIES,
 } = require('../src/main/pumpkin-config.js');
-const {
-  parseSimpleToml,
-  syncTomlToProperties,
-  syncPropertiesToToml,
-  getDefaultHorizonToml,
-} = require('../src/main/horizon-config.js');
 const { serverFiles, buildPropertiesContent } = require('../src/main/server-files.js');
 const { registerContent, resolveActiveConfigFile } = require('../src/main/content-handlers.js');
 const { getTool } = require('../src/mcp/tools.js');
@@ -115,7 +110,7 @@ async function run() {
     check('resolvePumpkinTomlPath detects existing Pumpkin.toml', resolvePumpkinTomlPath(dUpper).exists && /pumpkin\.toml$/i.test(resolvePumpkinTomlPath(dUpper).fileName));
   }
 
-  // ===== 2. HORIZON CONFIG SYNC, DROPPED KEYS, DOTTED SECTIONS & QUOTED COMMENTS =====
+  // ===== 2. SMOL-TOML PARSER: DOTTED SECTIONS & QUOTED COMMENTS =====
   {
     const parsedQuotes = parseSimpleToml([
       '[server.custom]',
@@ -125,43 +120,6 @@ async function run() {
     check('toml parser supports dotted sections', !!parsedQuotes['server.custom']);
     check('toml parser preserves # inside quotes and strips trailing # "comment"', parsedQuotes['server.custom']?.motd === 'Hello # world', parsedQuotes['server.custom']?.motd);
     check('toml parser parses integer with inline comment', parsedQuotes['server.custom']?.port === 25566, parsedQuotes['server.custom']?.port);
-
-    const hDefault = getDefaultHorizonToml({ port: 25565, motd: 'Horizon Test' });
-    const hUpdated = syncPropertiesToToml(hDefault, {
-      'motd': 'Horizon Updated',
-      'server-port': '25599',
-      'enforce-whitelist': 'true',
-      'view-distance': '14',
-      'simulation-distance': '9',
-      'level-seed': 'horizon-seed-42',
-      'hardcore': 'true',
-      'horizon.restart-on-crash': 'false',
-      'horizon.backups-every': '2h',
-      'horizon.backups-keep': '12',
-      'horizon.panel-allow-public': 'true',
-      'spawn-protection': '0',
-    });
-    const hBack = syncTomlToProperties(hUpdated);
-    check('horizon previously dropped key: enforce-whitelist persists', hBack['enforce-whitelist'] === 'true', hBack['enforce-whitelist']);
-    check('horizon previously dropped key: view-distance persists', hBack['view-distance'] === '14', hBack['view-distance']);
-    check('horizon previously dropped key: simulation-distance persists', hBack['simulation-distance'] === '9', hBack['simulation-distance']);
-    check('horizon previously dropped key: level-seed persists', hBack['level-seed'] === 'horizon-seed-42', hBack['level-seed']);
-    check('horizon previously dropped key: hardcore persists', hBack['hardcore'] === 'true', hBack['hardcore']);
-    check('horizon native: restart-on-crash persists', hBack['horizon.restart-on-crash'] === 'false', hBack['horizon.restart-on-crash']);
-    check('horizon native: backups-every & backups-keep persist', hBack['horizon.backups-every'] === '2h' && hBack['horizon.backups-keep'] === '12', { e: hBack['horizon.backups-every'], k: hBack['horizon.backups-keep'] });
-    check('horizon native: panel-allow-public persists', hBack['horizon.panel-allow-public'] === 'true', hBack['horizon.panel-allow-public']);
-    check('horizon zero value: spawn-protection=0 persists', hBack['spawn-protection'] === '0', hBack['spawn-protection']);
-
-    // Minimal server.toml upsert
-    const hMinimal = '[server]\nport = 25565\n';
-    const hUp = syncPropertiesToToml(hMinimal, {
-      'hardcore': 'true',
-      'level-seed': 'abc',
-      'horizon.backups-every': '45m',
-      'horizon.panel-allow-public': 'true',
-    });
-    const hUpBack = syncTomlToProperties(hUp);
-    check('horizon upsert inserts missing [world]/[backups]/[panel] sections', hUpBack['hardcore'] === 'true' && hUpBack['level-seed'] === 'abc' && hUpBack['horizon.backups-every'] === '45m' && hUpBack['horizon.panel-allow-public'] === 'true');
   }
 
   // ===== 3. JAVA SPACED KEYS & AUTHORITATIVE ENGINE ISOLATION =====
@@ -183,14 +141,6 @@ async function run() {
     const pSf = serverFiles(pDir);
     check('pumpkin ignores stale server.properties override', pSf.properties['max-players'] === '12' && pSf.properties.motd === 'Real Pumpkin' && !('enable-rcon' in pSf.properties), pSf.properties);
     check('pumpkin serverFiles reports configFile=pumpkin.toml', pSf.configFile === 'pumpkin.toml', pSf.configFile);
-
-    // Authoritative Horizon isolation
-    const hDir = mkTmp('horizon-isolated');
-    fs.writeFileSync(path.join(hDir, 'server.toml'), getDefaultHorizonToml({ properties: { 'server-port': '25565', motd: 'Real Horizon' } }));
-    fs.writeFileSync(path.join(hDir, 'server.properties'), 'server-port=9999\nmotd=Stale Java\n');
-    const hSf = serverFiles(hDir);
-    check('horizon ignores stale server.properties override', hSf.properties['server-port'] === '25565' && hSf.properties.motd === 'Real Horizon', hSf.properties);
-    check('horizon serverFiles reports configFile=server.toml', hSf.configFile === 'server.toml', hSf.configFile);
   }
 
   // ===== 4. ENGINE-AWARE IPC (SAVE / HISTORY / DIFF / RESTORE / RAW) =====
@@ -220,22 +170,13 @@ async function run() {
 
     const rawSave = await handlers['properties:raw-save'](null, rawGet.content.replace('Before Save', 'Raw Edited'));
     check('IPC properties:raw-save writes pumpkin.toml and returns fresh files', rawSave.ok && rawSave.files?.properties?.motd === 'Raw Edited');
-
-    // Horizon IPC test
-    const hDir = mkTmp('ipc-horizon');
-    fs.writeFileSync(path.join(hDir, 'server.toml'), getDefaultHorizonToml({ port: 25565, motd: 'Horizon Init' }));
-    ctx.currentServerPath = hDir;
-    ctx.inst = () => 'inst-horizon-test';
-    const hSave = await handlers['properties:save'](null, { ...serverFiles(hDir).properties, hardcore: 'true', 'view-distance': '16', 'horizon.backups-every': '3h' });
-    check('IPC properties:save on Horizon writes server.toml without creating server.properties', hSave.ok && !fs.existsSync(path.join(hDir, 'server.properties')) && hSave.files?.properties?.hardcore === 'true' && hSave.files?.properties?.['view-distance'] === '16' && hSave.files?.properties?.['horizon.backups-every'] === '3h');
   }
 
   // ===== 5. MCP TOOLS ENGINE-AWARE PERSISTENCE =====
   {
     const setProp = getTool('set_property');
     const getProp = getTool('get_properties');
-    const getRaw = getTool('get_raw_properties');
-    const setRaw = getTool('set_raw_properties');
+    const { tGetRawProperties, tSetRawProperties } = require('../src/mcp/tools-status.js');
 
     const pDir = mkTmp('mcp-pumpkin');
     fs.writeFileSync(path.join(pDir, 'pumpkin.toml'), getDefaultPumpkinToml({ properties: { 'server-port': '25565', 'max-players': '20', motd: 'MCP Before' } }));
@@ -245,19 +186,12 @@ async function run() {
     const rGet = await getProp.handler(mcpCtx, {});
     check('MCP set_property persists into pumpkin.toml', rSet.ok && rGet.ok && rGet.result['max-players'] === '42' && !fs.existsSync(path.join(pDir, 'server.properties')), { rSet, mp: rGet.result?.['max-players'] });
 
-    const rRaw = await getRaw.handler(mcpCtx, {});
+    const rRaw = await tGetRawProperties(mcpCtx, {});
     check('MCP get_raw_properties reads active pumpkin.toml', rRaw.ok && /max_players\s*=\s*42/.test(rRaw.result));
 
-    const rRawSet = await setRaw.handler(mcpCtx, { content: rRaw.result.replace('MCP Before', 'MCP Raw') });
+    const rRawSet = await tSetRawProperties(mcpCtx, { content: rRaw.result.replace('MCP Before', 'MCP Raw') });
     const rGet2 = await getProp.handler(mcpCtx, {});
     check('MCP set_raw_properties writes active pumpkin.toml', rRawSet.ok && rGet2.result.motd === 'MCP Raw');
-
-    const hDir = mkTmp('mcp-horizon');
-    fs.writeFileSync(path.join(hDir, 'server.toml'), getDefaultHorizonToml({ port: 25565, motd: 'MCP Horizon' }));
-    const hCtx = { currentServerPath: hDir, inst: () => 'mcp-h' };
-    const hrSet = await setProp.handler(hCtx, { key: 'view-distance', value: '18' });
-    const hrGet = await getProp.handler(hCtx, {});
-    check('MCP set_property persists view-distance into Horizon server.toml', hrSet.ok && hrGet.result['view-distance'] === '18' && !fs.existsSync(path.join(hDir, 'server.properties')));
   }
 
   // ===== 6. FRONTEND SAFE SEARCH HIGHLIGHT =====

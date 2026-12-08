@@ -10,44 +10,64 @@
 // proved this is the only way to preserve the user's own comments and spacing.
 const fs = require('fs');
 const path = require('path');
+const { parse: parseToml } = require('smol-toml');
 const { writeFileAtomic } = require('./fs-utils.js');
 
 const NAME_RE = /^[a-zA-Z0-9_-]{1,32}$/;
 
-// PURE: parse the [servers] block and the try list from a velocity.toml string.
-// Returns { servers: { name: 'ip:port' }, try: ['name'] }. Safe on malformed/missing sections.
+// PURE: parse the [servers] block and the try list from a velocity.toml string using smol-toml.
+// Returns { servers: { name: 'ip:port' }, try: ['name'] }. Falls back cleanly on partial/malformed TOML.
 function parseVelocityServers(toml) {
-  const servers = {};
-  const tryList = [];
-  let inServers = false;
-  let inTry = false;
-  for (const line of String(toml || '').split(/\r?\n/)) {
-    const t = line.trim();
-    if (t === '[servers]') { inServers = true; inTry = false; continue; }
-    if (t.startsWith('[') && t !== '[servers]') { inServers = false; inTry = false; continue; }
-    if (inServers && t.startsWith('try = [')) {
-      // A one-line try array: try = ["lobby", "survival"]
-      const oneLine = t.match(/^try\s*=\s*\[(.*)\]$/);
-      if (oneLine) {
-        const items = oneLine[1].match(/"([^"]+)"/g) || [];
-        tryList.push(...items.map(x => x.replace(/"/g, '')));
+  const raw = String(toml || '');
+  if (!raw.trim()) return { servers: {}, try: [] };
+  try {
+    const parsed = parseToml(raw);
+    const srvBlock = parsed && typeof parsed.servers === 'object' && parsed.servers ? parsed.servers : {};
+    const servers = {};
+    const tryList = [];
+    for (const [k, v] of Object.entries(srvBlock)) {
+      if (k === 'try') {
+        if (Array.isArray(v)) {
+          for (const item of v) { if (typeof item === 'string') tryList.push(item); }
+        }
+      } else if (typeof v === 'string' && NAME_RE.test(k)) {
+        servers[k] = v;
+      }
+    }
+    return { servers, try: tryList };
+  } catch {
+    // Graceful fallback for partially-edited or malformed velocity.toml files.
+    const servers = {};
+    const tryList = [];
+    let inServers = false;
+    let inTry = false;
+    for (const line of raw.split(/\r?\n/)) {
+      const t = line.trim();
+      if (t === '[servers]') { inServers = true; inTry = false; continue; }
+      if (t.startsWith('[') && t !== '[servers]') { inServers = false; inTry = false; continue; }
+      if (inServers && t.startsWith('try = [')) {
+        const oneLine = t.match(/^try\s*=\s*\[(.*)\]$/);
+        if (oneLine) {
+          const items = oneLine[1].match(/"([^"]+)"/g) || [];
+          tryList.push(...items.map(x => x.replace(/"/g, '')));
+          continue;
+        }
+        inTry = true;
         continue;
       }
-      inTry = true;
-      continue;
+      if (inTry) {
+        if (t === ']') { inTry = false; continue; }
+        const m = t.match(/^"([^"]+)"\s*,?$/);
+        if (m) tryList.push(m[1]);
+        continue;
+      }
+      if (inServers) {
+        const m = t.match(/^([a-zA-Z0-9_-]+)\s*=\s*"([^"]+)"$/);
+        if (m) servers[m[1]] = m[2];
+      }
     }
-    if (inTry) {
-      if (t === ']') { inTry = false; continue; }
-      const m = t.match(/^"([^"]+)"\s*,?$/);
-      if (m) tryList.push(m[1]);
-      continue;
-    }
-    if (inServers) {
-      const m = t.match(/^([a-zA-Z0-9_-]+)\s*=\s*"([^"]+)"$/);
-      if (m) servers[m[1]] = m[2];
-    }
+    return { servers, try: tryList };
   }
-  return { servers, try: tryList };
 }
 
 // PURE: insert a new server into the [servers] block, preserving the file's style. Returns the new

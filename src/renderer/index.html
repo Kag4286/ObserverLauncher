@@ -281,32 +281,48 @@
               </div>
               <div class="inspect-panel active" id="pdPanelOverview">
                 <div class="pd-stage-overview">
-                  <div class="pd-stage-wrap">
-                    <div class="pd-stage-rail pd-rail-left" id="pdRailArmor" role="group" aria-label="Armor equipment">
-                      <div class="pd-slot-wrap" data-slot-key="Helmet"><div class="inv-cell empty" id="slotHelmet" data-tip="Helmet" tabindex="0"></div><span class="pd-slot-tag">HELM</span></div>
-                      <div class="pd-slot-wrap" data-slot-key="Chestplate"><div class="inv-cell empty" id="slotChestplate" data-tip="Chestplate" tabindex="0"></div><span class="pd-slot-tag">CHEST</span></div>
-                      <div class="pd-slot-wrap" data-slot-key="Leggings"><div class="inv-cell empty" id="slotLeggings" data-tip="Leggings" tabindex="0"></div><span class="pd-slot-tag">LEGS</span></div>
-                      <div class="pd-slot-wrap" data-slot-key="Boots"><div class="inv-cell empty" id="slotBoots" data-tip="Boots" tabindex="0"></div><span class="pd-slot-tag">FEET</span></div>
-                    </div>
-                    <div class="pd-3d-container" id="pd3dContainer">
-                      <canvas id="pd3dCanvas"></canvas>
-                      <div id="pd3dStatus" class="pd-3d-status" hidden></div>
-                      <div id="pd3dNotice" class="pd-3d-notice" hidden></div>
-                      <button type="button" class="pd-3d-toggle active" id="pd3dToggleArmor" hidden data-i18n-title="pd.toggleArmor" title="Toggle 3D armor preview">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                        <span data-i18n="pd.armorBtn">Armor</span>
-                      </button>
-                    </div>
-                    <div class="pd-stage-rail pd-rail-right" id="pdRailHands" role="group" aria-label="Hands and Defense">
-                      <div class="pd-slot-wrap" data-slot-key="Offhand"><div class="inv-cell empty" id="slotOffhand" data-tip="Offhand" tabindex="0"></div><span class="pd-slot-tag">OFFHAND</span></div>
-                      <div class="pd-slot-wrap" data-slot-key="Mainhand"><div class="inv-cell empty" id="slotMainhand" data-tip="Mainhand" tabindex="0"></div><span class="pd-slot-tag">MAIN</span></div>
-                      <div class="pd-defense-badge" id="pdDefenseBadge" title="Armor Defense Points">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                        <span id="pdDefenseValue">0</span>
+                  <div class="pd-stage-col">
+                    <div class="pd-stage-wrap">
+                      <div class="pd-stage-rail pd-rail-left" id="pdRailArmor" role="group" aria-label="Armor equipment">
+                        <div class="pd-slot-wrap" data-slot-key="Helmet"><div class="inv-cell empty" id="slotHelmet" data-tip="Helmet" tabindex="0"></div><span class="pd-slot-tag">HELM</span></div>
+                        <div class="pd-slot-wrap" data-slot-key="Chestplate"><div class="inv-cell empty" id="slotChestplate" data-tip="Chestplate" tabindex="0"></div><span class="pd-slot-tag">CHEST</span></div>
+                        <div class="pd-slot-wrap" data-slot-key="Leggings"><div class="inv-cell empty" id="slotLeggings" data-tip="Leggings" tabindex="0"></div><span class="pd-slot-tag">LEGS</span></div>
+                        <div class="pd-slot-wrap" data-slot-key="Boots"><div class="inv-cell empty" id="slotBoots" data-tip="Boots" tabindex="0"></div><span class="pd-slot-tag">FEET</span></div>
+                      </div>
+                      <div class="pd-3d-container" id="pd3dContainer">
+                        <canvas id="pd3dCanvas"></canvas>
+                        <div id="pd3dStatus" class="pd-3d-status" hidden></div>
+                        <div id="pd3dNotice" class="pd-3d-notice" hidden></div>
+                        <span id="pd3dSkinSource" class="pd-3d-skin-source" hidden></span>
+                        <button type="button" class="pd-3d-toggle active" id="pd3dToggleArmor" hidden data-i18n-title="pd.toggleArmor" title="Toggle 3D armor preview">
+                          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                          <span data-i18n="pd.armorBtn">Armor</span>
+                        </button>
+                      </div>
+                      <div class="pd-stage-rail pd-rail-right" id="pdRailHands" role="group" aria-label="Hands and Defense">
+                        <div class="pd-slot-wrap" data-slot-key="Offhand"><div class="inv-cell empty" id="slotOffhand" data-tip="Offhand" tabindex="0"></div><span class="pd-slot-tag">OFFHAND</span></div>
+                        <div class="pd-slot-wrap" data-slot-key="Mainhand"><div class="inv-cell empty" id="slotMainhand" data-tip="Mainhand" tabindex="0"></div><span class="pd-slot-tag">MAIN</span></div>
+                        <div class="pd-defense-badge" id="pdDefenseBadge" title="Armor Defense Points">
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                          <span id="pdDefenseValue">0</span>
+                        </div>
                       </div>
                     </div>
+                    <div class="pd-3d-controls" id="pd3dControls">
+                      <select id="pd3dPoseSelect" class="ol-select" aria-label="3D Pose Animation">
+                        <option value="idle">Idle</option>
+                        <option value="walk">Walk</option>
+                        <option value="run">Run</option>
+                        <option value="fly">Fly</option>
+                        <option value="crouch">Crouch</option>
+                        <option value="wave">Wave</option>
+                        <option value="hit">Hit</option>
+                        <option value="swim">Swim</option>
+                      </select>
+                      <button type="button" class="btn secondary sm active" id="pd3dOuterToggle" title="Toggle skin outer layer">Outer</button>
+                    </div>
+                    <p class="pd-3d-scope" id="pd3dScope" data-i18n="pd.previewScope">Preview renders vanilla and standard humanoid mod armor; custom 3D models (GeckoLib/Curios), Elytra, and armor trims are simplified or omitted.</p>
                   </div>
-                  <p class="pd-3d-scope" id="pd3dScope" data-i18n="pd.previewScope">Preview renders vanilla and standard humanoid mod armor; custom 3D models (GeckoLib/Curios), Elytra, and armor trims are simplified or omitted.</p>
                   <div class="pd-facts">
                     <!-- Card 1: Vitals & Progression Deck -->
                     <div class="pd-vitals-card" id="pdVitalsCard">
@@ -389,6 +405,14 @@
                   </div>
                 </div>
                 <div id="invItemDetail" class="inv-item-detail"></div>
+                <div class="inspect-section pd-snapshots-sec" id="pdSnapshotsSec" style="margin-top:14px">
+                  <div class="inspect-section-head">
+                    <h3>Inventory Snapshots</h3>
+                    <button type="button" class="btn secondary sm" id="pdSnapCaptureBtn">Capture Snapshot</button>
+                  </div>
+                  <div id="pdSnapDiffBox" class="pd-snap-diff" hidden style="margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid var(--border);font-size:12px"></div>
+                  <div id="pdSnapshotsList" class="pd-backups-list"></div>
+                </div>
               </div>
               <div class="inspect-panel" id="pdPanelStats">
                 <div class="pd-stats-head-bar">
@@ -633,7 +657,7 @@
           </div>
           <div class="cnn-body">
             <span class="cnn-badge">Rust Native</span>
-            <span id="contentNativeNoticeText" class="cnn-text" data-i18n="cnt.nativeNotice">Native server engine detected. Horizon uses native Rust plugins; Java mods and plugins are not supported.</span>
+            <span id="contentNativeNoticeText" class="cnn-text" data-i18n="cnt.nativeNotice">Native server engine detected. PumpkinMC uses native Rust plugins; Java mods are not supported.</span>
           </div>
         </div>
         <div class="content-conflicts-banner" id="contentConflictsBanner" hidden>
@@ -1052,7 +1076,7 @@
                   <div class="set-progress-label" id="javaProgressLabel">Starting download…</div>
                 </div>
               </div>
-              <!-- Topic 2b: Native engine (Horizon) -->
+              <!-- Topic 2b: Native engine (Pumpkin) -->
               <div class="set-topic" id="setNativeTopic" hidden>
                 <div class="set-topic-head">
                   <div class="sth-icon"><img src="./assets/icons/ui/cube.svg" alt=""></div>
@@ -1854,7 +1878,6 @@
             <div class="nsw2-grid">
               <div class="nsw2-cardwrap" data-groups="featured"><button class="nsw2-row active" data-software="vanilla"><img src="./assets/software/vanilla.png" alt="" data-fallback="./assets/icons/ui/cube.svg"><div class="nsw2-rowbody"><b>Vanilla <em class="nsw2-tag accent" data-i18n="nsw.badgeRecommended">Recommended</em></b><span data-i18n="nsw.desc.vanilla">Mojang's official server — pure survival, no plugins or mods.</span><small class="nsw2-req" data-i18n="nsw.reqNone">No extra tools needed</small></div></button><button type="button" class="nsw-info" data-info="vanilla" aria-label="About Vanilla">i</button></div>
               <div class="nsw2-cardwrap" data-groups="featured plugin"><button class="nsw2-row" data-software="paper"><img src="./assets/software/paper.png" alt="" data-fallback="./assets/icons/ui/funnel.svg"><div class="nsw2-rowbody"><b>Paper <em class="nsw2-tag accent" data-i18n="nsw.popular">Popular</em></b><span data-i18n="nsw.desc.paper">High performance + the Bukkit plugin API. 90% of public servers.</span><small class="nsw2-req" data-i18n="nsw.reqNone">No extra tools needed</small></div></button><button type="button" class="nsw-info" data-info="paper" aria-label="About Paper">i</button></div>
-              <div class="nsw2-cardwrap" data-software-wrap="horizon" data-groups="featured native-proxy"><button class="nsw2-row" data-software="horizon"><img src="./assets/software/horizon.png" alt="" data-fallback="./assets/icons/ui/cube.svg"><div class="nsw2-rowbody"><b>Horizon <em class="nsw2-tag horizon" data-i18n="nsw.badgeNative">Rust Native</em></b><span data-i18n="nsw.desc.horizon">Native Minecraft 26.3 server in Rust. ~150–250MB RAM, zero Java required.</span><small class="nsw2-req" data-i18n="nsw.reqNone">No extra tools needed</small></div></button><button type="button" class="nsw-info" data-info="horizon" aria-label="About Horizon">i</button></div>
                <div class="nsw2-cardwrap" data-software-wrap="pumpkin" data-groups="featured native-proxy"><button class="nsw2-row" data-software="pumpkin"><img src="./assets/software/pumpkin.png" alt="" data-fallback="./assets/icons/ui/cube.svg"><div class="nsw2-rowbody"><b>Pumpkin <em class="nsw2-tag pumpkin" data-i18n="nsw.badgeNative">Rust Native</em></b><span data-i18n="nsw.desc.pumpkin">Fast, multithreaded Minecraft server written in Rust. Instant start, ~100MB RAM, zero Java required.</span><small class="nsw2-req" data-i18n="nsw.reqNone">No extra tools needed</small></div></button><button type="button" class="nsw-info" data-info="pumpkin" aria-label="About Pumpkin">i</button></div>
               <div class="nsw2-cardwrap" data-software-wrap="leaf" data-groups="featured plugin"><button class="nsw2-row" data-software="leaf"><img src="./assets/software/leaf.png" alt="" data-fallback="./assets/icons/ui/grid.svg"><div class="nsw2-rowbody"><b>Leaf <em class="nsw2-tag leaf" data-i18n="nsw.badgeLeaf">Paper Fork • Max Perf</em></b><span data-i18n="nsw.desc.leaf">Paper fork tuned for maximum tick performance and low latency.</span><small class="nsw2-req" data-i18n="nsw.reqNone">No extra tools needed</small></div></button><button type="button" class="nsw-info" data-info="leaf" aria-label="About Leaf">i</button></div>
             </div>
@@ -1922,7 +1945,7 @@
             </div>
             <div class="nsw-native-box">
               <div class="nsw2-native-stat-sub" data-i18n="nsw.dynamicWorkingSet">Dynamic working set</div>
-              <p class="nsw2-native-explain" id="nswNativeMemExplain" data-i18n="nsw.nativeMemExplain">Horizon manages memory directly from the operating system with zero Java Garbage Collection pauses. It scales dynamically with player count without pre-allocating gigabytes of RAM.</p>
+              <p class="nsw2-native-explain" id="nswNativeMemExplain" data-i18n="nsw.nativeMemExplain">PumpkinMC manages memory directly from the operating system with zero Java Garbage Collection pauses. It scales dynamically with player count without pre-allocating gigabytes of RAM.</p>
             </div>
           </div>
         </div>
@@ -2133,5 +2156,5 @@
     <div class="nsw-actions"><span class="im-note" id="imNote"></span><span class="nsw-actions-spacer"></span><button class="btn secondary" id="imCancel" data-i18n="im.cancel">Cancel</button><button class="btn primary" id="imInstall" data-i18n="im.install">Install</button></div>
   </div>
 </div>
-<script src="locales/meta.js"></script><script src="locales/en.js"></script><script src="locales/vi.js"></script><script src="locales/es.js"></script><script src="locales/pt-BR.js"></script><script src="locales/de.js"></script><script src="locales/ru.js"></script><script src="locales/zh-CN.js"></script><script src="js/00-core.js"></script><script src="js/00b-tooltip.js"></script><script src="js/00b-instance-art.js"></script><script src="js/00-dropdown.js"></script><script src="js/01-content.js"></script><script src="js/01b-editor.js"></script><script src="js/02-worldmap.js"></script><script src="js/02b-gamerules.js"></script><script src="js/03b-player-3d.js"></script>
-<script src="js/03-players.js"></script><script src="js/04-worlds.js"></script><script src="js/05-marketplace.js"></script><script src="js/06-properties.js"></script><script src="js/07-overview.js"></script><script src="js/08-shell.js"></script><script src="js/08b-console.js"></script><script src="js/10-properties.js"></script><script src="js/11-market.js"></script><script src="js/12-wizard.js"></script><script src="js/13-bootcheck.js"></script></body></html>
+<script src="locales/meta.js"></script><script src="locales/en.js"></script><script src="locales/vi.js"></script><script src="locales/es.js"></script><script src="locales/pt-BR.js"></script><script src="locales/de.js"></script><script src="locales/ru.js"></script><script src="locales/zh-CN.js"></script><script src="js/00-core.js"></script><script src="js/00b-tooltip.js"></script><script src="js/00b-instance-art.js"></script><script src="js/00-dropdown.js"></script><script src="js/01-content.js"></script><script src="js/01b-editor.js"></script><script src="js/02-worldmap.js"></script><script src="js/02b-gamerules.js"></script><script src="dist/player-stage3d.bundle.js"></script><script src="js/03b-player-3d.js"></script>
+<script src="js/03-players.js"></script><script src="js/players/snapshots.js"></script><script src="js/04-worlds.js"></script><script src="js/05-marketplace.js"></script><script src="js/06-properties.js"></script><script src="js/07-overview.js"></script><script src="js/08-shell.js"></script><script src="js/08b-console.js"></script><script src="js/10-properties.js"></script><script src="js/11-market.js"></script><script src="js/12-wizard.js"></script><script src="js/13-bootcheck.js"></script></body></html>

@@ -54,7 +54,7 @@ if (r) {
 // 6) every plan step's tool is REAL — wizard:create is an IPC channel, the rest are MCP tools.
 //    Guards against a template referencing a tool that was renamed away.
 {
-  const ipcChannels = new Set(['wizard:create']);
+  const ipcChannels = new Set(['wizard:create', 'set_setting']);
   const bad = [];
   for (const t of TEMPLATES) {
     const plan = templatePlan(t.id);

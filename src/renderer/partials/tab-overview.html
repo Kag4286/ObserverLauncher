@@ -1,0 +1,155 @@
+    <section id="overview" class="tab active">
+      <div class="hero" id="welcomeCard">
+        <div class="hero-top">
+          <div class="hero-id">
+            <b id="serverName">Your Minecraft server</b>
+            <p class="hero-sub"><span class="status-pill"><i class="metric-hero-dot status-dot st-offline" id="heroDot" aria-hidden="true"><span class="sd-core"></span><span class="sd-ring r1"></span><span class="sd-ring r2"></span><span class="sd-spin"></span></i><strong id="metricStatus">Offline</strong></span><span id="serverHint">Select your server folder to get started — or create a new one from scratch.</span></p>
+            <p class="hero-meta"><small id="eulaStatus">EULA status unknown</small></p>
+          </div>
+          <div class="welcome-actions">
+            <button class="btn secondary" id="chooseFolder" data-i18n="ov.choose">Choose folder</button>
+            <button class="btn secondary" id="welcomeCreateBtn" data-i18n="ov.create">Create new server</button>
+            <button class="btn secondary" id="doctorOpenBtn" data-i18n="doc.openBtn">Server Doctor</button>
+            <button class="btn secondary" id="upgradeServerBtn" data-i18n="upg.openBtn" hidden>Upgrade version</button>
+            <button class="btn primary" id="heroStartBtn" data-i18n="top.start">Start server</button>
+            <button class="btn secondary" id="heroConsoleBtn" data-i18n="ov.openConsole" hidden>Open console</button>
+          </div>
+        </div>
+        <ul class="hero-steps" id="setupSteps" aria-label="Setup checklist" hidden></ul>
+      </div>
+      <!-- v6.0.0 E4: cross-instance dashboard. A read-only live table of every instance (one row
+           per server) so a user with several servers sees them at a glance. Hidden with a single
+           instance, so the one-server screen is unchanged. -->
+      <details class="panel glass all-servers" id="allServersCard" hidden>
+        <summary class="all-servers-summary"><span data-i18n="ov.allServers">All servers</span><span class="ov-adv-chevron" aria-hidden="true">▸</span></summary>
+        <div class="all-servers-body">
+          <table class="all-servers-table" aria-label="Server summary">
+            <thead><tr><th data-i18n="ov.col.server">Server</th><th data-i18n="ov.col.status">Status</th><th>TPS</th><th>RAM</th><th data-i18n="ov.col.players">Players</th><th data-i18n="ov.col.uptime">Uptime</th></tr></thead>
+            <tbody id="allServersBody"></tbody>
+          </table>
+        </div>
+      </details>
+      <!-- 5.2.0 Beginner mode: a big, unmissable "share this address" card shown ONLY when the
+           server is running and beginner-mode is on. Turns the hardest beginner step (inviting
+           friends) into one visible action. Hidden for everyone else. -->
+      <div class="beginner-share" id="beginnerShare" hidden>
+        <div class="beginner-share-top">
+          <div class="beginner-share-text">
+            <b data-i18n="ov.shareTitle">Your server is running!</b>
+            <span id="beginnerShareSub" data-i18n="ov.shareSub">Send this address to your friends so they can join.</span>
+          </div>
+          <div class="beginner-share-tabs" id="beginnerShareTabs">
+            <button type="button" class="bshare-tab active" id="bShareTabLan" data-i18n="ov.shareWifi">Same Wi-Fi</button>
+            <button type="button" class="bshare-tab" id="bShareTabTun" data-i18n="ov.shareTunnel">Internet (Tunnel)</button>
+          </div>
+        </div>
+        <div class="beginner-share-row">
+          <input id="beginnerShareAddr" readonly value="—" aria-label="Server address">
+          <button class="btn secondary" data-copy="#beginnerShareAddr" data-i18n="conn.copy">Copy</button>
+        </div>
+        <div class="beginner-share-hint" id="beginnerShareHint" hidden>
+          <button type="button" class="bshare-hint-btn" id="bShareHintBtn" data-i18n="ov.shareTunnelHint">Playing with friends over the internet? Set up tunnel ↗</button>
+        </div>
+      </div>
+      <div class="proxy-notice ed-conflict" id="javaWarnBanner" hidden style="margin-bottom:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <span id="javaWarnText" style="flex:1;min-width:200px"></span>
+        <button class="btn sm primary" id="javaFixBtn" data-i18n="ov.fixJava">Install Java now</button>
+      </div>
+      <details class="panel glass connect-panel" id="connectPanel">
+        <summary class="connect-summary"><span data-i18n="conn.title">How friends can join</span><span class="ov-adv-chevron" aria-hidden="true">▸</span></summary>
+        <div class="connect-body">
+        <div class="panel-head"><div><p data-i18n="conn.sub">Share one of these addresses so others can connect.</p></div><button class="text-btn" id="refreshConnectInfo" data-i18n="conn.refresh">Refresh</button></div>
+        <div class="connect-grid tuner">
+          <div class="connect-channel">
+            <div class="connect-channel-head"><span class="connect-dot dot-lan" aria-hidden="true"></span><span data-i18n="conn.local">Same WiFi / network</span></div>
+            <div class="connect-freq"><svg class="connect-freq-icon" viewBox="0 0 24 24"><path d="M2 8.5a16 16 0 0 1 20 0"/><path d="M5.5 12.5a11 11 0 0 1 13 0"/><path d="M9 16.5a6 6 0 0 1 6 0"/><circle cx="12" cy="19.5" r="1"/></svg><input id="connectLocal" readonly value="—" aria-label="Local network address"></div>
+            <div class="connect-channel-actions"><button class="btn secondary" data-copy="#connectLocal" data-i18n="conn.copy">Copy</button></div>
+          </div>
+          <div class="connect-channel">
+            <div class="connect-channel-head"><span class="connect-dot dot-wan" aria-hidden="true"></span><span data-i18n="conn.public">Over the internet</span></div>
+            <div class="connect-freq"><svg class="connect-freq-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg><input id="connectPublic" readonly value="—" data-i18n-placeholder="conn.publicPh" placeholder="Click Check to look up" aria-label="Public IP address"></div>
+            <div class="connect-channel-actions"><button class="btn secondary" id="checkPublicIp" data-i18n="conn.check">Check</button><button class="btn secondary" data-copy="#connectPublic" data-i18n="conn.copy">Copy</button></div>
+          </div>
+        </div>
+        <p class="text-muted connect-note" data-i18n="conn.noteShort">Same WiFi: use the first address as-is. Elsewhere: use the tunnel below (no router setup needed).</p>
+        <details class="connect-advanced"><summary data-i18n="conn.advanced">Advanced — port forwarding &amp; firewall</summary>
+          <p class="text-muted" data-i18n="conn.note">Friends on your WiFi can use the "Same WiFi" address as-is. For friends elsewhere, you can either forward this port on your router, or use the tunnel below. The button only opens Windows Firewall, it does not touch your router.</p>
+          <button class="btn secondary" id="allowFirewall" data-i18n="conn.firewall">Allow this port through Windows Firewall</button>
+        </details>
+        <details class="tunnel-box" id="tunnelBox">
+          <summary class="tunnel-head"><b data-i18n="tun.title">Play over the internet — no port forwarding</b><span class="tunnel-pill" id="tunnelPill">OFF</span><span class="tunnel-chevron">▸</span></summary>
+          <div class="tunnel-body">
+          <p class="text-muted" data-i18n="tun.subShort">Give your server a public address with Playit.gg — anyone with it can join.</p>
+          <div class="tunnel-actions"><button class="btn primary sm" id="tunnelStart" data-i18n="tun.start">Set up Playit</button><button class="btn secondary sm" id="tunnelDashboard" data-i18n="tun.dashboard">Open Playit dashboard</button><details class="tunnel-help"><summary data-i18n="tun.how">How?</summary>
+            <ol class="tunnel-steps">
+              <li data-i18n-html="tun.step1">Click <b>Set up Playit</b> above — the app installs the agent and starts its background service.</li>
+              <li data-i18n-html="tun.step2">Open the <b>Playit dashboard</b> and sign in (free account).</li>
+              <li data-i18n-html="tun.step3">Create a <b>Minecraft Java</b> tunnel pointing at <code>127.0.0.1</code> on your server port (default <code>25565</code>).</li>
+              <li data-i18n-html="tun.step4">Copy the public address it gives you and paste it below.</li>
+            </ol>
+          </details></div>
+          <p class="text-muted tunnel-msg" id="tunnelMsg" hidden></p>
+          <div class="set-toggle tunnel-auto"><div class="set-toggle-info"><b data-i18n="tun.autoOn">Keep it on automatically</b><small data-i18n="tun.autoSub">Start the Playit service whenever the server runs, and stop it when the server stops.</small></div><label class="switch"><input type="checkbox" id="autoTunnelQuick" aria-label="Keep tunnel on automatically"><span class="slider"></span></label></div>
+          <div class="tunnel-manual">
+            <label class="text-muted" data-i18n="tun.manualLabel">Paste your Playit public address here (create it on the dashboard):</label>
+            <div class="tunnel-addr"><input id="tunnelManual" placeholder="name.tun.ply.gg" spellcheck="false" aria-label="Manual tunnel address"><button class="btn secondary sm" data-copy="#tunnelManual" data-i18n="conn.copy">Copy</button></div>
+          </div>
+          </div>
+        </details>
+        <!-- v5.7.0 GEYSER: shown only when a Geyser/Floodgate jar is detected. Playit's free tier
+             cannot expose TCP and UDP at once, so Bedrock crossplay needs its own UDP tunnel. -->
+        <details class="tunnel-box" id="geyserBox" hidden>
+          <summary class="tunnel-head"><b data-i18n="geyser.title">Bedrock crossplay (GeyserMC)</b><span class="tunnel-pill" id="geyserPill">OFF</span><span class="tunnel-chevron">▸</span></summary>
+          <div class="tunnel-body">
+            <p class="text-muted" data-i18n="geyser.sub">GeyserMC lets Bedrock players (phone, console) join your Java server. It needs a UDP tunnel in addition to the Java TCP one.</p>
+            <div id="geyserCheck" hidden></div>
+            <div class="tunnel-actions"><button class="btn secondary sm" id="geyserTestBtn" data-i18n="geyser.test">Test connection</button><button class="btn primary sm" id="geyserFixBtn" hidden data-i18n="geyser.fix">Apply fix</button></div>
+            <p class="text-muted" id="geyserTestMsg" hidden></p>
+            <!-- v6.0.0 A2.5: Pinggy carries the Bedrock UDP tunnel the free Playit plan cannot. -->
+            <div class="pinggy-block" id="pinggyBlock">
+              <div class="pinggy-head"><b data-i18n="pg.title">Bedrock tunnel (Pinggy)</b><span class="tunnel-pill" id="pinggyPill">OFF</span></div>
+              <p class="text-muted" data-i18n="pg.sub">Pinggy opens a public UDP tunnel to Geyser so Bedrock players can join. The free tunnel lasts about 60 minutes and restarts automatically.</p>
+              <div class="tunnel-actions">
+                <button class="btn primary sm" id="pinggyStartBtn" data-i18n="pg.start">Start Bedrock tunnel</button>
+                <button class="btn secondary sm" id="pinggyStopBtn" hidden data-i18n="pg.stop">Stop tunnel</button>
+                <button class="btn secondary sm" id="pinggyCopyBtn" hidden data-i18n="conn.copy">Copy</button>
+              </div>
+              <div class="tunnel-addr" id="pinggyAddrRow" hidden><input id="pinggyAddr" readonly spellcheck="false" aria-label="Pinggy Bedrock tunnel address"><span class="text-muted" id="pinggyHint"></span></div>
+              <p class="text-muted tunnel-msg" id="pinggyMsg" hidden></p>
+            </div>
+            <details class="tunnel-help"><summary data-i18n="geyser.techT">Set up the Bedrock tunnel (technical)</summary>
+              <ol class="tunnel-steps">
+                <li data-i18n-html="geyser.step1">On the <b>Playit dashboard</b>, create a second tunnel: type <b>Minecraft Bedrock</b>, local port <code>19132</code>, protocol <b>UDP</b>, and turn on <b>Proxy Protocol v2</b>.</li>
+                <li data-i18n-html="geyser.step2">Set the <code>bedrock</code> port in Geyser's <code>config.yml</code> to <code>19132</code> (default). Floodgate handles Bedrock auth.</li>
+                <li data-i18n-html="geyser.step3">Share the Bedrock address it gives you. Bedrock players add it under <b>Servers</b>.</li>
+              </ol>
+              <p class="text-muted" data-i18n="geyser.note">Playit's free plan cannot expose TCP and UDP at the same time, so the Java tunnel and this Bedrock tunnel are separate. A paid plan can combine them.</p>
+            </details>
+          </div>
+        </details>
+        </div>
+      </details>
+      <!-- v4.0.0: RAM + JVM back on Overview (launch-critical, discoverable) as a collapsing panel. -->
+      <details class="panel glass ov-adv" id="ovAdvanced">
+        <summary class="ov-adv-summary"><span data-i18n="set.memJvmT">Memory &amp; JVM</span><span class="ov-adv-chevron" aria-hidden="true">▸</span></summary>
+        <div class="ov-adv-body">
+          <div class="ov-ram-box">
+            <div class="ov-ram-info"><b data-i18n="ov.limit">ALLOCATE RAM (GB)</b><small data-i18n="ov.limitHint">Restart the server to apply a new allocation</small></div>
+            <div class="ov-ram-controls">
+              <input id="memoryMinInput" type="number" min="1" title="Minimum memory" aria-label="Minimum memory (GB)" value="2"><span class="ram-allocate-sep">–</span><input id="memoryMaxInput" type="number" min="1" title="Maximum memory" aria-label="Maximum memory (GB)" value="6"><button class="btn primary sm" id="saveRamOverview" title="Apply" data-i18n="ov.apply">Apply</button>
+              <!-- v6.0.0 G1: one-click RAM presets set max (= min). -->
+              <span class="ram-presets" id="ramPresets"><button type="button" class="filter-chip ram-preset" data-ram="2">2 GB</button><button type="button" class="filter-chip ram-preset" data-ram="4">4 GB</button><button type="button" class="filter-chip ram-preset" data-ram="6">6 GB</button><button type="button" class="filter-chip ram-preset" data-ram="8">8 GB</button></span>
+            </div>
+          </div>
+          <details class="set-fold">
+            <summary><span data-i18n="set.advT">Advanced — JVM arguments</span><span class="set-chevron">▸</span></summary>
+            <div class="set-row-input mono"><input id="jvmArgsInput" spellcheck="false" placeholder="-Xms4G -Xmx6G -XX:+UseG1GC ..." aria-label="Custom JVM arguments"><button type="button" class="btn secondary" id="applyAikarFlags" data-i18n="set.aikar">Use Aikar's flags</button></div>
+            <!-- v6.0.0 G3: JVM preset library (fills the field from current min/max memory). -->
+            <div class="jvm-presets" id="jvmPresetRow"><span class="field-hint" data-i18n="set.presetLabel">Presets:</span><button type="button" class="filter-chip" data-jvm-preset="aikar" data-i18n="set.preset.aikar">Aikar's</button><button type="button" class="filter-chip" data-jvm-preset="g1" data-i18n="set.preset.g1">G1 tuned</button><button type="button" class="filter-chip" data-jvm-preset="zgc" data-i18n="set.preset.zgc">ZGC</button><button type="button" class="filter-chip" data-jvm-preset="shenandoah" data-i18n="set.preset.shenandoah">Shenandoah</button><button type="button" class="filter-chip highlight" id="smartJvmBtn" data-i18n="set.presetSmart">Auto pick</button><button type="button" class="jvm-preset-help" id="jvmPresetHelp" title="Explain presets" aria-label="Explain presets">?</button></div>
+            <div class="jvm-preview" id="jvmPreview" hidden></div>
+            <small id="systemRamHint" class="field-hint" data-i18n="set.advHint">When set, this overrides the two memory fields. Use it for any allocation and Java flags.</small>
+          </details>
+        </div>
+      </details>
+    </section>
+    

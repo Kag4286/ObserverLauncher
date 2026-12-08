@@ -294,6 +294,26 @@ async function scanContentConflicts(root, options = {}) {
     });
   }
 
+  // 4b. v12.0.0: Datapack duplicate namespace detection (.zip vs extracted folder)
+  let datapackDuplicates = [];
+  try {
+    const { scanDatapackDuplicates } = require('./content-ops.js');
+    const dpScan = scanDatapackDuplicates(root);
+    datapackDuplicates = dpScan.duplicates || [];
+    for (const dup of datapackDuplicates) {
+      for (const entry of dup.entries) {
+        issues.push({
+          fileName: entry.name,
+          kind: 'datapack',
+          type: 'duplicate-datapack',
+          namespace: dup.namespace,
+          suggestedDisable: dup.suggestedDisable,
+          detail: dup.detail,
+        });
+      }
+    }
+  } catch {}
+
   const metadata = {};
   for (const item of [...scanned, ...disabledScanned]) {
     if (item.cls && !item.cls._jarError) {
@@ -303,6 +323,7 @@ async function scanContentConflicts(root, options = {}) {
         loader: item.cls.loader || null,
         loaders: Array.isArray(item.cls.loaders) ? item.cls.loaders : (item.cls.loader ? [item.cls.loader] : []),
         modId: item.cls.modId || null,
+        env: item.cls.env || item.cls.envHint || null,
         provides: Array.isArray(item.cls.provides) ? item.cls.provides : [],
         embeddedIds: Array.isArray(item.cls.embeddedIds) ? item.cls.embeddedIds : [],
       };
@@ -315,6 +336,7 @@ async function scanContentConflicts(root, options = {}) {
     scannedCount: scanned.length,
     issues,
     duplicates,
+    datapackDuplicates,
     missingDependencies: missing,
     conflicts,
     metadata

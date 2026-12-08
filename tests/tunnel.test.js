@@ -83,14 +83,14 @@ fs.writeFileSync(tmp, 'abc');
 ok('sha256File matches known vector', t.sha256File(tmp) === 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
 fs.rmSync(tmp, { force: true });
 
-// Horizon fallback port
+// PumpkinMC TOML port resolution
 {
-  const hDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ob-tun-h-'));
+  const pDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ob-tun-p-'));
   try {
-    fs.writeFileSync(path.join(hDir, 'server.toml'), '[server]\nport = 25580\n');
-    ok('reads port from horizon server.toml', t.resolveTargetPort({ currentServerPath: hDir }) === 25580);
+    fs.writeFileSync(path.join(pDir, 'pumpkin.toml'), '[networking.java]\naddress = "0.0.0.0:25580"\n');
+    ok('reads port from pumpkin.toml', t.resolveTargetPort({ currentServerPath: pDir }) === 25580);
   } finally {
-    fs.rmSync(hDir, { recursive: true, force: true });
+    fs.rmSync(pDir, { recursive: true, force: true });
   }
 }
 

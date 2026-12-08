@@ -54,8 +54,7 @@ async function readLevel(root, levelName) {
       try {
         const pToml = path.join(root, 'Pumpkin.toml');
         const pTomlAlt = path.join(root, 'pumpkin.toml');
-        const hToml = path.join(root, 'horizon.toml');
-        const tFile = fs.existsSync(pToml) ? pToml : fs.existsSync(pTomlAlt) ? pTomlAlt : fs.existsSync(hToml) ? hToml : null;
+        const tFile = fs.existsSync(pToml) ? pToml : fs.existsSync(pTomlAlt) ? pTomlAlt : null;
         if (tFile) {
           const txt = fs.readFileSync(tFile, 'utf8');
           const m = txt.match(/seed\s*=\s*["']?([^"'\r\n]+)["']?/);
@@ -237,10 +236,7 @@ function scanExploredChunks(root, levelName, dim) {
     return chunks;
   }
   // Small enough: verify each chunk actually finished generating.
-  const isHorizon = fs.existsSync(path.join(root, 'server.toml'))
-    || fs.existsSync(path.join(root, 'horizon-server.exe'))
-    || fs.existsSync(path.join(root, 'horizon-server'))
-    || fs.existsSync(path.join(root, String(levelName || 'world').replace(/[\\/]/g, '') || 'world', 'dimensions', 'minecraft', 'overworld', 'region'));
+  const isNativeWorldLayout = fs.existsSync(path.join(root, String(levelName || 'world').replace(/[\\/]/g, '') || 'world', 'dimensions', 'minecraft', 'overworld', 'region'));
   const byFile = new Map();
   for (const item of present) {
     let list = byFile.get(item[2]);
@@ -254,7 +250,7 @@ function scanExploredChunks(root, levelName, dim) {
       for (const [cx, cz, , off] of items) {
         const nbtData = readChunkNbtSyncFd(fd, off);
         const st = nbtData && nbtData.Status ? String(nbtData.Status).replace(/^minecraft:/, '') : null;
-        const isFinished = isHorizon
+        const isFinished = isNativeWorldLayout
           ? (VALID_GENERATED_STATUSES.has(st) || st === null)
           : (st === 'full' || st === 'postprocessed' || st === null);
         if (!nbtData || isFinished) chunks.add(cx + ',' + cz);

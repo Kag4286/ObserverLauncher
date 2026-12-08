@@ -1,0 +1,138 @@
+    <section id="content" class="tab">
+      <header class="tab-head">
+        <p class="sub" data-i18n="cnt.sub">Plugins, mods and datapacks — files live inside your server folder.</p>
+        <div class="tab-head-actions">
+          <span class="stat-pill" id="contentSummaryPill">0 items</span>
+          <span class="stat-pill" id="contentUpdatesPill" hidden></span>
+          <button class="btn sm edit-files-btn" id="edBrowse" data-i18n-title="ed.entryT" title="Edit config &amp; text files"><span class="ef-icon">{&nbsp;}</span> <span data-i18n="cnt.editFiles">Edit files</span></button>
+          <div class="menu" id="addMenu">
+            <button type="button" class="btn sm primary menu-summary" aria-expanded="false" data-i18n="cnt.add">+ Add</button>
+            <div class="menu-body" hidden>
+              <button type="button" id="contentImport" data-import="plugin" data-i18n="cnt.importJar">Import .jar</button>
+              <button type="button" id="contentMarket" data-market-jump="plugin" data-i18n="cnt.market">Browse Marketplace →</button>
+            </div>
+          </div>
+          <div class="menu" id="moreMenu">
+            <button type="button" class="btn sm secondary menu-summary" aria-expanded="false" aria-label="More" data-i18n-title="cnt.more" title="More">⋯</button>
+            <div class="menu-body" hidden>
+              <button type="button" id="contentCheckUpdates" data-i18n="cnt.checkUpdates">Check updates</button>
+              <button type="button" id="contentUpdateAll" hidden data-i18n="cnt.updateAll">Update all</button>
+              <button type="button" id="contentRollbackUpdate" hidden data-i18n="cnt.rollbackUpdate">Roll back update</button>
+              <button type="button" id="contentOpen" data-open="plugins" data-i18n="cnt.open">Open folder ↗</button>
+              <button type="button" data-open="." data-i18n="cnt.openServer">Open server folder ↗</button>
+            </div>
+          </div>
+        </div>
+      </header>
+      <div class="flat-wrap" id="contentBays">
+        <div class="content-toolbar">
+          <div class="content-toolbar-main">
+            <div class="content-seg" id="contentSeg" role="tablist" aria-label="Content type">
+              <button type="button" class="seg active" data-ckind="plugin" role="tab" aria-selected="true"><span data-i18n="cnt.plugins">Plugins</span><b class="seg-count" id="contentPluginsCount">0</b></button>
+              <button type="button" class="seg" data-ckind="mod" role="tab" aria-selected="false"><span data-i18n="cnt.mods">Mods</span><b class="seg-count" id="contentModsCount">0</b></button>
+              <button type="button" class="seg" data-ckind="datapack" role="tab" aria-selected="false"><span data-i18n="cnt.datapacks">Datapacks</span><b class="seg-count" id="contentDatapacksCount">0</b></button>
+            </div>
+            <div class="content-search"><span class="search-icon">⌕</span><input id="contentFilter" data-i18n-placeholder="cnt.filterPh" placeholder="Filter files…" aria-label="Filter content files"><button type="button" class="search-clear" id="contentFilterClear" hidden aria-label="Clear filter">×</button></div>
+          </div>
+          <div class="content-filter-chips" id="contentFilterChips" role="group" aria-label="Content quick filters">
+            <button type="button" class="filter-chip active" data-qfilter="all"><span data-i18n="cnt.filterAll">All</span> <b class="chip-count" id="chipAllCount">0</b></button>
+            <button type="button" class="filter-chip" data-qfilter="enabled"><span data-i18n="cnt.filterEnabled">Enabled</span> <b class="chip-count" id="chipEnabledCount">0</b></button>
+            <button type="button" class="filter-chip" data-qfilter="disabled"><span data-i18n="cnt.filterDisabled">Disabled</span> <b class="chip-count" id="chipDisabledCount">0</b></button>
+            <button type="button" class="filter-chip chip-updates" data-qfilter="updates" hidden><span data-i18n="cnt.filterUpdates">Updates</span> <b class="chip-count" id="chipUpdatesCount">0</b></button>
+            <button type="button" class="filter-chip chip-issues" data-qfilter="issues" hidden><span data-i18n="cnt.filterIssues">Issues</span> <b class="chip-count" id="chipIssuesCount">0</b></button>
+          </div>
+        </div>
+                <div class="content-native-notice" id="contentNativeNotice" hidden>
+          <div class="cnn-icon-wrap" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="12" y1="16" x2="12" y2="12"/>
+              <line x1="12" y1="8" x2="12.01" y2="8"/>
+            </svg>
+          </div>
+          <div class="cnn-body">
+            <span class="cnn-badge">Rust Native</span>
+            <span id="contentNativeNoticeText" class="cnn-text" data-i18n="cnt.nativeNotice">Native server engine detected. PumpkinMC uses native Rust plugins; Java mods are not supported.</span>
+          </div>
+        </div>
+        <div class="content-conflicts-banner" id="contentConflictsBanner" hidden>
+          <div class="ccb-head">
+            <div class="ccb-icon-badge" aria-hidden="true">!</div>
+            <span class="ccb-title" id="ccbTitle"></span>
+            <button type="button" class="btn xs secondary" id="ccbRescan" data-i18n="cnt.rescanIssues">Rescan</button>
+            <button type="button" class="btn xs secondary ccb-toggle" id="ccbToggle" aria-label="Toggle issue details" data-i18n="cnt.showDetails">Show details</button>
+          </div>
+          <div class="ccb-drawer" id="ccbDrawer">
+            <div class="ccb-drawer-inner">
+              <ul class="ccb-list" id="ccbList"></ul>
+            </div>
+          </div>
+        </div>
+        <div class="content-listwrap">
+          <ul id="pluginsList" class="file-list content-list" data-dk-kind="plugin"></ul>
+          <ul id="modsList" class="file-list content-list" data-dk-kind="mod" hidden></ul>
+          <ul id="datapacksList" class="file-list content-list" data-dk-kind="datapack" hidden></ul>
+          <div id="contentPager" class="content-pager" hidden><button type="button" class="btn secondary" id="contentPrevPage" aria-label="Previous page" data-i18n="mkt.prev">← Previous</button><span id="contentPageLabel" aria-live="polite">Page 1</span><button type="button" class="btn secondary" id="contentNextPage" aria-label="Next page" data-i18n="mkt.next">Next →</button></div>
+        </div>
+        <details class="dp-order" id="dpOrderBox" hidden>
+          <summary class="dp-order-summary">
+            <span class="dp-order-ico" aria-hidden="true">⇅</span>
+            <span data-i18n="dp.orderT">Datapack load order</span>
+            <span class="ov-adv-chevron" aria-hidden="true">▸</span>
+          </summary>
+          <div class="dp-order-body">
+            <p class="cell-sub" data-i18n="dp.orderSub">Lower packs run first; a later pack overrides a function from an earlier one. Reorder with the arrows. Saving needs the server stopped.</p>
+            <ul class="dp-order-list" id="dpOrderList"></ul>
+          </div>
+        </details>
+        <div class="sec-note center" data-i18n="cnt.restart">New files load on the next server start — the launcher never hot-swaps content while running.</div>
+        <details class="modpack-tools" id="modpackTools">
+          <summary class="modpack-tools-summary"><span class="mp-tools-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg></span><span data-i18n="cnt.modpackTools">Modpack tools</span><span class="ov-adv-chevron" aria-hidden="true">▸</span></summary>
+          <div class="modpack-tools-body">
+            <section class="flat-cell">
+              <div class="sec-head"><img src="./assets/icons/modrinth.svg" alt=""><h3 data-i18n="cnt.modpackT">Import a modpack</h3></div>
+              <p class="cell-sub" data-i18n-html="cnt.modpackD">Pick a standard Modrinth <code>.mrpack</code> — mods and configs are installed automatically, with compatibility checks and per-file progress.</p>
+              <button class="btn secondary sm" id="importModpack" data-i18n="cnt.modpackT">Import .mrpack</button>
+            </section>
+            <section class="flat-cell">
+              <div class="sec-head"><img src="./assets/icons/observer.png" alt=""><h3 data-i18n="cnt.shareT">Share your setup</h3></div>
+              <p class="cell-sub" data-i18n-html="cnt.shareD">Export everything installed via the Marketplace into a standard <code>.mrpack</code> friends can import into their own server.</p>
+              <button class="btn secondary sm" id="exportModpack" data-i18n="cnt.shareT">Export .mrpack</button>
+            </section>
+          </div>
+        </details>
+      </div>
+      <div id="fileBrowser" class="flat-wrap" hidden>
+        <header class="flat-head">
+          <button class="btn sm secondary" id="fbBack">←</button>
+          <div class="flat-head-id"><div><b data-i18n="ed.title">Edit file</b></div></div>
+          <input id="fbSearch" class="properties-search" style="flex:1;max-width:360px;margin:0" data-i18n-placeholder="ed.filterPh" placeholder="Filter files…" aria-label="Filter file browser">
+          <span class="stat-pill" id="fbCount">—</span>
+        </header>
+        <div id="fbList" class="file-list" style="padding:10px 16px;max-height:min(56vh,560px)"></div>
+      </div>
+      <div id="fileEditor" class="flat-wrap" hidden>
+        <header class="flat-head ed-head">
+          <button class="btn sm secondary" id="edBack" data-i18n="nsw.back">Back</button>
+          <div class="ed-path"><span class="ed-ext" id="edExt">—</span><b id="edPath">—</b><span class="ed-dot" id="edDot" hidden>●</span><span class="im-badge warn" id="edReadOnly" hidden data-i18n="ed.readonly">READ-ONLY</span></div>
+          <div class="ed-actions">
+            <button class="btn sm secondary" id="edFormat" hidden data-i18n="ed.format">Format JSON</button>
+            <button class="btn sm secondary" id="edWrap" data-i18n="ed.wrap">Wrap</button>
+            <button class="btn sm secondary" id="edReload" data-i18n="ed.reload">Reload</button>
+            <button class="btn sm primary" id="edSave" data-i18n="ed.save">Save</button>
+          </div>
+        </header>
+        <div class="ed-banners">
+          <div class="proxy-notice" id="edRunning" hidden data-i18n="ed.running">Server is running — config changes apply after restart.</div>
+          <div class="proxy-notice ed-conflict" id="edConflict" hidden><span data-i18n="ed.conflict">This file changed on disk since you opened it.</span> <button class="btn sm secondary" id="edReload2" data-i18n="ed.reload">Reload</button> <button class="btn sm danger-ghost" id="edOverwrite" data-i18n="ed.overwrite">Overwrite anyway</button></div>
+        </div>
+        <div class="ed-body">
+          <div class="ed-gutter" id="edGutter">1</div>
+          <div class="ed-code-wrap">
+            <pre class="ed-highlight" id="edHl" aria-hidden="true"><code></code></pre>
+            <textarea id="edText" class="ed-text" spellcheck="false" wrap="off" aria-label="File content editor"></textarea>
+          </div>
+        </div>
+        <footer class="ed-status"><span id="edJsonState" class="ed-json" hidden></span><span id="edStats">—</span><span id="edSavedInfo" class="ed-savedinfo"></span></footer>
+      </div>
+    </section>

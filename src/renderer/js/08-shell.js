@@ -518,7 +518,7 @@ async function relinkInstancePrompt(inst){
   await refreshFromState();
   toast(t('inst.relinked'),'success');
 }
-async function chooseFolder(opts){const f=await window.observer.pickFolder(opts);if(f){const next={...getSettings(),serverPath:f};const r=await window.observer.saveSettings(next);if(!r.ok){toast(friendlyError(r.error),'error');return null}state={...state,settings:r.settings||next,instances:r.instances||state.instances,activeInstanceId:r.activeInstanceId||state.activeInstanceId,java:r.java,files:r.files,eulaAccepted:r.eulaAccepted,javaRequired:r.javaRequired??state.javaRequired,mcp:r.mcp??state.mcp,remote:r.remote??state.remote};propsDirty=false;try{if(typeof updatePropsDirty==='function')updatePropsDirty()}catch{};markSettingsSaved();refreshUI();loadConnectInfo();toast(t('toast.folderSaved'))}return f}
+async function chooseFolder(opts){const f=await window.observer.pickFolder(opts);if(f){if(state.settings?.serverPath && typeof window.observer.instanceCheckMove==='function'){try{const chk=await window.observer.instanceCheckMove({srcPath:state.settings.serverPath,destPath:f});if(chk&&chk.ok&&Array.isArray(chk.warnings)&&chk.warnings.length){toast(chk.warnings[0],'warn')}}catch{}}const next={...getSettings(),serverPath:f};const r=await window.observer.saveSettings(next);if(!r.ok){toast(friendlyError(r.error),'error');return null}state={...state,settings:r.settings||next,instances:r.instances||state.instances,activeInstanceId:r.activeInstanceId||state.activeInstanceId,java:r.java,files:r.files,eulaAccepted:r.eulaAccepted,javaRequired:r.javaRequired??state.javaRequired,mcp:r.mcp??state.mcp,remote:r.remote??state.remote};propsDirty=false;try{if(typeof updatePropsDirty==='function')updatePropsDirty()}catch{};markSettingsSaved();refreshUI();loadConnectInfo();toast(t('toast.folderSaved'))}return f}
 $$('.nav-item').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
 $('#nav')?.addEventListener('keydown', e=>{
   const items=[...$$('.nav-item')]; const idx=items.indexOf(document.activeElement);
@@ -539,7 +539,7 @@ $('#saveSettings').onclick=()=>withBusy($('#saveSettings'),async()=>{
   // settings like language/motion must still save, so fall through. The backend already skips its
   // serverPath check when the value is empty, so this stays consistent.
   if(!next.serverPath && state.settings.serverPath){ if(folderInput){ folderInput.style.borderColor='var(--danger)'; folderInput.focus(); } return toast(t('set.errFolderReq'),'error'); }
-  const isNatSave=state.files?.engineType==='native'||!!state.files?.nativeBinary||(state.files?.target&&(state.files.target.software==='horizon'||state.files.target.software==='pumpkin'));
+  const isNatSave=state.files?.engineType==='native'||!!state.files?.nativeBinary||(state.files?.target&&state.files.target.software==='pumpkin');
   if(!isNatSave && next.memoryMax < next.memoryMin) return toast(t('set.errMemOrder'),'error');
   if(!isNatSave && next.memoryMax>32) return toast(t('set.errMemHigh'),'error');
   if(!isNatSave && next.memoryMin<1) return toast(t('set.errMemMin'),'error');
@@ -563,7 +563,7 @@ $('#saveSettings').onclick=()=>withBusy($('#saveSettings'),async()=>{
   toast(isNatSave?t('toast.settingsSaved'):r.java?.ok?t('toast.settingsSavedJava',{v:r.java.version}):t('toast.settingsSavedNoJava'),'success');
 });
 function validateMemJvm(next){
-  const isNat=state.files?.engineType==='native'||!!state.files?.nativeBinary||(state.files?.target&&(state.files.target.software==='horizon'||state.files.target.software==='pumpkin'));
+  const isNat=state.files?.engineType==='native'||!!state.files?.nativeBinary||(state.files?.target&&state.files.target.software==='pumpkin');
   if(isNat)return null;
   if(next.memoryMax < next.memoryMin) return t('set.errMemOrder');
   if(next.memoryMax>32) return t('set.errMemHigh');
@@ -629,11 +629,21 @@ $('#saveRamOverview').onclick=()=>withBusy($('#saveRamOverview'),async()=>{
   const action=state.running?{label:t('top.restart'),fn:()=>$('#restartBtn')?.click()}:undefined;
   toast(t('toast.ramSaved'),'success',action);
 });
-// v5.3.1: the language dropdown now follows the SAME edit->Apply flow as the other settings.
-// It used to live-apply on change, which was inconsistent (motion level + beginner mode need Apply).
-// #languageSelect sits inside #settings, so the generic onEdit handler marks the form dirty; Apply
-// persists it and refreshUI() -> applyLocale() repaints. The onboarding dropdown (#obLangSelect)
-// stays live-apply: choosing a language during first-run setup is a different moment.
+// v12.0.0 (Issue #2): apply language selection IMMEDIATELY and persist cleanly without requiring Apply.
+$('#languageSelect')?.addEventListener('change', async e => {
+  const nextLocale = e.target.value;
+  if (!nextLocale || nextLocale === currentLocale) return;
+  currentLocale = nextLocale;
+  applyLocale();
+  const obSel = $('#obLangSelect'); if (obSel) obSel.value = currentLocale;
+  try {
+    const saved = await window.observer.saveSettings({ ...(state.settings || getSettings()), locale: currentLocale });
+    if (saved && saved.ok) {
+      state.settings = { ...(state.settings || {}), ...(saved.settings || {}), locale: currentLocale };
+      if (typeof markSettingsSaved === 'function') markSettingsSaved();
+    }
+  } catch {}
+});
 // Performance tab: offline banner CTA reuses the main Start button so there is
 // exactly one start path (same guards, same toasts, no duplicated logic).
 $('#perfStartBtn')?.addEventListener('click',()=>$('#startBtn')?.click());
@@ -735,8 +745,8 @@ function getEngineTelemetryMode(){
   const f = state.files || {};
   const sw = f.target?.software || state.currentSoftware || '';
   const isPumpkin = sw === 'pumpkin' || /pumpkin/i.test(f.nativeBinary || '') || !!f.hasPumpkinConfig;
-  const isNat = f.engineType === 'native' || !!f.nativeBinary || sw === 'horizon' || isPumpkin;
-  // PumpkinMC natively supports `/tps` (`TPS: 20.0 MSPT: 1.25ms`); Horizon does not.
+  const isNat = f.engineType === 'native' || !!f.nativeBinary || isPumpkin;
+  // PumpkinMC natively supports `/tps` (`TPS: 20.0 MSPT: 1.25ms`).
   return { isNat, isPumpkin, noTick: isNat && !isPumpkin };
 }
 window.observer.onLive(v=>{state.live=v; applyLiveToUI(v);
@@ -784,6 +794,17 @@ window.observer.onLive(v=>{state.live=v; applyLiveToUI(v);
   if(resEmpty) resEmpty.hidden=!!(v.cpu!=null || ram!=null);
   const liveBadge=$('#resourceLiveBadge'); if(liveBadge){ liveBadge.textContent=v.running?t('perf.live'):t('perf.offlineBadge'); liveBadge.style.color=v.running?'var(--success)':'var(--text-dim)'; liveBadge.style.borderColor=v.running?'rgba(0,229,160,.25)':'var(--border)'; }
   metricChart($('#perfTickChart'),true,'tick');metricChart($('#perfResourceChart'),true,'resource'); try{renderAnomalies();}catch{}});
+if (typeof window.observer.onMetricsReset === 'function') {
+  window.observer.onMetricsReset(() => {
+    try {
+      if (typeof chartSamples !== 'undefined' && Array.isArray(chartSamples)) chartSamples.length = 0;
+      if (state) { state.metricsHistory = []; state.metricsLong = []; }
+      lastMetrics = null;
+      metricChart($('#perfTickChart'), true, 'tick');
+      metricChart($('#perfResourceChart'), true, 'resource');
+    } catch {}
+  });
+}
  // Fallback: if the main process is slow or misses a push, keep the UI in sync from
  // lastMetrics/live every 2s.
  setInterval(()=>{ try{ if(lastMetrics){ const v=lastMetrics; const { noTick } = getEngineTelemetryMode(); const displayTps=noTick?null:(v.tps??state.live?.tps??null); const displayMspt=noTick?null:(v.mspt??state.live?.mspt??null); if(displayTps!=null){ const el2=$('#perfTps'); if(el2 && el2.textContent==='—') el2.textContent=displayTps.toFixed(2); } if(displayMspt!=null){ const el=$('#perfMspt'); if(el && el.textContent==='—') el.textContent=displayMspt.toFixed(2); } } }catch{} }, 2500);

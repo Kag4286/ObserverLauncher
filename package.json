@@ -1,6 +1,6 @@
 {
   "name": "observerlauncher",
-  "version": "11.0.1",
+  "version": "12.0.0",
   "description": "A beginner-friendly and advanced-capable desktop launcher for hosting local Minecraft servers on Windows and Linux.",
   "license": "Apache-2.0",
   "author": "ObserverLauncher contributors",
@@ -19,12 +19,19 @@
     "observer": "src/cli.js"
   },
   "scripts": {
+    "build:ui": "node scripts/build-ui.js",
+    "prestart": "npm run build:ui",
     "start": "electron .",
     "cli": "node src/cli.js",
+    "prebuild:win": "npm run build:ui",
     "build:win": "electron-builder --win nsis",
+    "prebuild:linux": "npm run build:ui",
     "build:linux": "electron-builder --linux AppImage",
+    "prebuild:all": "npm run build:ui",
     "build:all": "electron-builder --win nsis --linux AppImage",
+    "pretest": "npm run build:ui",
     "test": "node tests/run.js",
+    "pretest:e2e": "npm run build:ui",
     "test:e2e": "playwright test"
   },
   "build": {
@@ -32,6 +39,8 @@
     "productName": "ObserverLauncher",
     "files": [
       "src/**/*",
+      "!src/renderer/partials/**",
+      "!src/renderer/shell.html",
       "package.json",
       "LICENSE",
       "NOTICE"
@@ -78,10 +87,16 @@
   "devDependencies": {
     "@playwright/test": "^1.64.1",
     "electron": "^44.9.3",
-    "electron-builder": "^26.0.12"
+    "electron-builder": "^26.0.12",
+    "esbuild": "^0.28.2"
   },
   "dependencies": {
     "electron-updater": "^6.3.9",
-    "prismarine-nbt": "^2.8.0"
+    "prismarine-nbt": "^2.8.0",
+    "skinview3d": "^3.4.2",
+    "smol-toml": "^1.9.1",
+    "yaml": "^2.9.1",
+    "yauzl": "^3.4.0",
+    "yazl": "^3.3.1"
   }
 }

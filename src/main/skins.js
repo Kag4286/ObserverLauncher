@@ -138,13 +138,14 @@ async function getSkin(input) {
     const cacheDir = path.join(dataDir(), 'textures', 'skins');
     const cacheFile = path.join(cacheDir, `${uuid}.png`);
     
-    // We also need to know if the model is slim (Alex) or classic (Steve).
-    // Mojang stores this in the metadata of the textures property.
+    // We also need to know if the model is slim (Alex) or classic (Steve) + optional Cape URL.
     let model = 'classic';
+    let capeUrl = null;
     try {
       const prop = profile.properties.find(p => p.name === 'textures');
       const decoded = JSON.parse(Buffer.from(prop.value, 'base64').toString('utf8'));
       if (decoded.textures?.SKIN?.metadata?.model === 'slim') model = 'slim';
+      if (decoded.textures?.CAPE?.url) capeUrl = String(decoded.textures.CAPE.url);
     } catch {}
 
     let buf;
@@ -160,9 +161,23 @@ async function getSkin(input) {
       writeFileAtomic(cacheFile, buf);
     }
 
+    let capeDataUri = null;
+    if (capeUrl) {
+      try {
+        const capeFile = path.join(cacheDir, `${uuid}-cape.png`);
+        let cbuf = fs.existsSync(capeFile) ? fs.readFileSync(capeFile) : null;
+        if (cbuf && !isValidPngBuffer(cbuf)) cbuf = null;
+        if (!cbuf) {
+          cbuf = await fetchSafePngBuffer(capeUrl);
+          if (cbuf) writeFileAtomic(capeFile, cbuf);
+        }
+        if (cbuf) capeDataUri = `data:image/png;base64,${cbuf.toString('base64')}`;
+      } catch {}
+    }
+
     // Renderer cần dataUri để nạp thẳng vào WebGL Texture mà không bị CSP file:// chặn.
     const dataUri = `data:image/png;base64,${buf.toString('base64')}`;
-    return { ok: true, file: cacheFile, dataUri, uuid, model };
+    return { ok: true, file: cacheFile, dataUri, capeDataUri, uuid, model, source: 'mojang' };
   } catch (e) {
     // Legal-safe fallback: read Steve/Alex from the user's OWN client jar (never bundled). Offline
     // UUIDs and transient fetch failures both land here, so the renderer can still show a real

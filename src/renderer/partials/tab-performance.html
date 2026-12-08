@@ -1,0 +1,32 @@
+    <section id="performance" class="tab">
+      <header class="tab-head">
+        <p class="sub" data-i18n="perf.headSub">Is your server running smoothly?</p>
+        <div class="tab-head-actions"><span class="perf-live"><span class="live-dot" id="perfLiveDot"></span><span id="perfLiveText">Offline</span><span class="perf-uptime" id="perfUptime">—</span></span></div>
+      </header>
+      <div class="perf-status" id="perfStatus" hidden>
+        <span class="perf-status-dot" aria-hidden="true"></span>
+        <span data-i18n="perf.offlineNote">Server is off — start it to see live numbers.</span>
+        <button class="btn primary sm" id="perfStartBtn" data-i18n="top.start">Start server</button>
+      </div>
+      <div class="perf-stats">
+        <div class="perf-stat"><div class="kpi-head"><span>TPS</span><span class="kpi-help" data-i18n-title="perf.help.tps" tabindex="0" role="note" aria-label="Help">?</span><span class="kpi-badge" id="perfTpsBadge">—</span></div><strong id="perfTps">—</strong><div class="kpi-bar"><i id="perfTpsBar" style="width:0%"></i></div></div>
+        <div class="perf-stat"><div class="kpi-head"><span>MSPT</span><span class="kpi-help" data-i18n-title="perf.help.mspt" tabindex="0" role="note" aria-label="Help">?</span><span class="kpi-badge" id="perfMsptBadge">—</span></div><strong id="perfMspt">—</strong><div class="kpi-bar mspt"><i id="perfMsptBar" style="width:0%"></i></div></div>
+        <div class="perf-stat"><div class="kpi-head"><span data-i18n="perf.serverCpu">SERVER CPU</span><span class="kpi-help" data-i18n-title="perf.help.cpu" tabindex="0" role="note" aria-label="Help">?</span><span class="kpi-badge" id="perfCpuBadge">—</span></div><strong id="perfCpu">—</strong><div class="kpi-bar cpu"><i id="perfCpuBar" style="width:0%"></i></div></div>
+        <div class="perf-stat"><div class="kpi-head"><span data-i18n="perf.serverRam">SERVER RAM</span><span class="kpi-help" data-i18n-title="perf.help.ram" tabindex="0" role="note" aria-label="Help">?</span><span class="kpi-badge" id="perfRamBadge">—</span></div><strong id="perfServerRam">—</strong><div class="kpi-bar ram"><i id="perfRamBar" style="width:0%"></i></div></div>
+      </div>
+      <div class="perf-alert" id="anomalyBanner" hidden></div>
+      <div class="perf-alert" id="leakBanner" hidden></div>
+      <div class="perf-range" id="perfRangeChips" role="group" aria-label="Time range">
+        <button type="button" class="filter-chip active" data-range="15m">15m</button>
+        <button type="button" class="filter-chip" data-range="1h">1h</button>
+        <button type="button" class="filter-chip" data-range="6h">6h</button>
+        <button type="button" class="filter-chip" data-range="24h">24h</button>
+        <button type="button" class="filter-chip" data-range="7d">7d</button>
+        <button type="button" class="filter-chip" data-range="30d">30d</button>
+      </div>
+      <div class="perf-charts">
+        <article class="perf-chart"><div class="chart-head"><h3 data-i18n="perf.tickHead">Tick</h3><button class="text-btn" data-command="tps" data-i18n="perf.requestTps">Refresh</button></div><div class="chart-wrap"><canvas id="perfTickChart" width="1000" height="280"></canvas><div class="chart-empty" id="tickChartEmpty"><b data-i18n="perf.noTick">No data yet</b><span data-i18n="perf.noTickSub">Start the server to see live stats.</span></div></div><div class="chart-legend"><span><i class="legend-tps"></i> TPS</span><span><i class="legend-danger"></i> MSPT</span></div></article>
+        <article class="perf-chart"><div class="chart-head"><h3 data-i18n="perf.resHead">CPU &amp; RAM</h3><span class="chart-live" id="resourceLiveBadge">● LIVE</span></div><div class="chart-wrap"><canvas id="perfResourceChart" width="1000" height="280"></canvas><div class="chart-empty" id="resourceChartEmpty"><b data-i18n="perf.noRes">No data yet</b><span data-i18n="perf.noResSub">Start the server to see live stats.</span></div></div><div class="chart-legend"><span><i class="legend-cpu"></i> CPU</span><span><i class="legend-ram"></i> RAM</span></div><div hidden aria-hidden="true"><span id="perfLauncherMem">—</span><span id="appMemory">—</span></div></article>
+      </div>
+      <details class="perf-details"><summary data-i18n="perf.details">Details &amp; tools</summary><div class="perf-diagnostics" id="perfDiagnostics"></div></details>
+    </section>

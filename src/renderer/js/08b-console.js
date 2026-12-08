@@ -381,8 +381,7 @@ async function command(c) {
 function consoleEngineKind() {
   const f = state?.files || {};
   const sw = String(f.target?.software || f.target?.loader || '').toLowerCase();
-  if (sw === 'pumpkin' || f.hasPumpkinConfig || /pumpkin/i.test(String(f.nativeBinary || ''))) return 'pumpkin';
-  if (sw === 'horizon' || f.engineType === 'native' || f.nativeBinary) return 'horizon';
+  if (sw === 'pumpkin' || f.hasPumpkinConfig || /pumpkin/i.test(String(f.nativeBinary || '')) || f.engineType === 'native' || f.nativeBinary) return 'pumpkin';
   if (sw === 'proxy' || sw === 'velocity' || f.isProxy) return 'proxy';
   if (/paper|purpur|leaf|folia|spigot|bukkit/.test(sw) || f.hasSpigotConfig) return 'paper-like';
   return 'vanilla';
@@ -406,10 +405,6 @@ const CONSOLE_QUICK_SETS = {
     { cmd: 'tick query', label: 'tick query', descKey: 'con.tickDesc' },
     { cmd: 'save-all', label: 'save-all', descKey: 'con.saveAllDesc' },
     { cmd: 'whitelist list', label: 'whitelist', descKey: 'con.whitelistDesc' },
-  ],
-  horizon: [
-    { cmd: 'list', label: 'list', descKey: 'con.listDesc' },
-    { cmd: 'help', label: 'help', descKey: 'con.helpDesc' },
   ],
   proxy: [
     { cmd: 'glist', label: 'glist', descKey: 'con.listDesc' },
@@ -454,7 +449,6 @@ const ENGINE_EXTRA_COMMANDS = {
   'paper-like': ['tps', 'mspt', 'tick', 'spark', 'plugins', 'version', 'timings'],
   pumpkin: ['tps', 'plugins', 'version'],
   vanilla: ['tick'],
-  horizon: [],
   proxy: ['glist', 'velocity', 'end'],
 };
 const PLAYER_ARG_COMMANDS = new Set(['tp', 'op', 'deop', 'kick', 'ban', 'pardon', 'give', 'effect', 'clear', 'kill', 'xp', 'msg', 'tell']);

@@ -55,9 +55,9 @@ ck('warn note mentions server', /server/.test(classifyFormat({ format: 15 }, '1.
 
 // MCP tools wired + drift-guard covers them via mcp-tools.test.js
 const v = getTool('validate_datapack');
-const e = getTool('extract_datapack');
+const { tExtractDatapack } = require('../src/mcp/tools-files.js');
 ck('validate_datapack exists (read)', v && v.risk === 'read');
-ck('extract_datapack exists (write)', e && e.risk === 'write');
+ck('tExtractDatapack handler exists', typeof tExtractDatapack === 'function');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

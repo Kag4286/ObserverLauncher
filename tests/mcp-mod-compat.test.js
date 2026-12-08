@@ -104,7 +104,7 @@ versionRange = "1.16.4"
     javaInfo: { version: '11.0.22', ok: true }
   };
 
-  const tCheckModCompat = getTool('check_mod_compat').handler;
+  const { tCheckModCompat } = require('../src/mcp/tools-content.js');
   const tListContent = getTool('list_content').handler;
 
   // --- Test tCheckModCompat ---

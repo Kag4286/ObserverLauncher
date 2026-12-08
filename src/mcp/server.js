@@ -37,8 +37,15 @@ async function resourceForUri(ctx, uri) {
     return { ok: true, result: data, text: hit.text, mimeType: hit.mimeType };
   }
   const t = getTool(hit.tool);
-  if (!t) return { ok: false, error: 'tool missing: ' + hit.tool };
-  return await t.handler(ctx, hit.args || {});
+  if (t) return await t.handler(ctx, hit.args || {});
+  // Support resource-only internal read handlers (e.g. observer://metrics/history, observer://crash-reports/latest)
+  if (hit.tool === 'get_metrics_history') {
+    return await require('./tools-diagnostics.js').tGetMetricsHistory(ctx, hit.args || {});
+  }
+  if (hit.tool === 'read_crash_report') {
+    return await require('./tools-diagnostics.js').tReadCrashReport(ctx, hit.args || {});
+  }
+  return { ok: false, error: 'tool missing: ' + hit.tool };
 }
 
 const MAX_BODY = 4 * 1024 * 1024; // 4 MB — generous for file writes, capped to avoid abuse

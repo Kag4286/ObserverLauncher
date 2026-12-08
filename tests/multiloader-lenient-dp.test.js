@@ -119,7 +119,8 @@ function buildZip(entries) {
     const mcpOmni = listRes.result.mods.find(m => m.modId === 'omni_fab');
     ck('MCP list_content resolves universal jar to fabric without loaderMismatch', !!mcpOmni && mcpOmni.loader === 'fabric' && !mcpOmni.loaderMismatch);
 
-    const compatRes = await getTool('check_mod_compat').handler({ currentServerPath: tmpSrv });
+    const { tCheckModCompat } = require('../src/mcp/tools-content.js');
+    const compatRes = await tCheckModCompat({ currentServerPath: tmpSrv });
     ck('MCP check_mod_compat agrees with scanContentConflicts (0 issues)', compatRes.ok && compatRes.result.ok === true);
 
     // 3. Datapack end-to-end validateDatapack on 1.21.1 (format 48) + wrapped subfolder zip

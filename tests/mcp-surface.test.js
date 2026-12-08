@@ -37,8 +37,8 @@ const unknownSchema = schemaNames.filter(n => !getTool(n));
 if (unknownSchema.length) console.log('  outputSchema for unknown tools:', unknownSchema.join(', '));
 check('every outputSchema key is a real tool', unknownSchema.length === 0);
 check('every outputSchema tool carries it', schemaNames.every(n => getTool(n).outputSchema && getTool(n).outputSchema.type === 'object'));
-check('at least 15 outputSchemas', schemaNames.length >= 15);
-check('non-schema read tools have no outputSchema', getTool('list_files').outputSchema === undefined);
+check('at least 10 outputSchemas', schemaNames.length >= 10);
+check('non-schema read tools have no outputSchema', getTool('read_console').outputSchema === undefined);
 
 // --- Gói B: prompts ---
 check('10 prompts', PROMPTS.length === 10);
@@ -95,13 +95,13 @@ check('dashboard has no leftover spike text', ui && !/MCP Apps spike/.test(ui.te
 check('dashboard renders health checks', ui && /renderChecks/.test(ui.text));
 check('dashboard renders players', ui && /renderPlayers/.test(ui.text));
 // UI tools advertise the UI resource via _meta (SEP-1865), and server.js forwards it.
-const UI_TOOL_NAMES = ['get_metrics_history', 'diagnose_server', 'doctor_report', 'list_players'];
+const UI_TOOL_NAMES = ['check_performance', 'diagnose_server', 'doctor_report', 'list_players'];
 for (const n of UI_TOOL_NAMES) {
   const t = getTool(n);
   check(n + ' carries _meta.ui.resourceUri', !!(t && t._meta && t._meta.ui && t._meta.ui.resourceUri === 'ui://observerlauncher/dashboard'));
 }
 check('only UI tools carry _meta', TOOLS.filter(t => t._meta).length === UI_TOOL_NAMES.length);
-check('every UI tool renders a supported mode', UI_TOOL_NAMES.every(n => /^get_metrics_history|^diagnose_server|^doctor_report|^list_players$/.test(n)));
+check('every UI tool renders a supported mode', UI_TOOL_NAMES.every(n => /^check_performance|^diagnose_server|^doctor_report|^list_players$/.test(n)));
 const srvSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'mcp', 'server.js'), 'utf8');
 check('server.js forwards _meta in /tools', /t\._meta \? \{ _meta: t\._meta \}/.test(srvSrc));
 

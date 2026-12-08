@@ -22,7 +22,6 @@ const RESOLVERS = {
   fabric: (v) => require('./adapters/fabric.js').resolve(v),
   purpur: (v) => require('./adapters/purpur.js').resolve(v),
   leaf: (v) => require('./adapters/leaf.js').resolve(v),
-  horizon: (v) => require('./adapters/horizon.js').resolve(v),
   pumpkin: (v) => require('./adapters/pumpkin.js').resolve(v),
 };
 
@@ -128,102 +127,6 @@ async function createServerFiles(ctx, { software, version }) {
       return { ok: true, files: serverFiles(ctx.currentServerPath), name, version: resolvedVersion };
     }
 
-    if (software === 'horizon') {
-      const resolved = await (RESOLVERS.horizon)(targetVersion);
-      const { url, name, version: resolvedVersion, sha256, archiveName, upstreamAvailable } = resolved;
-      const archiveExt = archiveName ? path.extname(archiveName) : '.zip';
-      const tempArchive = path.join(ctx.currentServerPath, `horizon-download${archiveExt}`);
-      try {
-        await download(url, tempArchive, onProgress, signal, { maxBytes: 1024 * 1024 * 1024 });
-      } catch (dlErr) {
-        if (upstreamAvailable === false || /\b404\b/.test(String(dlErr?.message || ''))) {
-          throw new Error('Could not download Horizon: the upstream GitHub repository (horizon-rust/horizon) is currently returning HTTP 404. Existing local Horizon folders can still be added via "Add existing folder", or choose Pumpkin / Paper instead.');
-        }
-        throw dlErr;
-      }
-      if (sha256) {
-        try {
-          const got = crypto.createHash('sha256').update(fs.readFileSync(tempArchive)).digest('hex');
-          if (got !== String(sha256).toLowerCase()) {
-            fs.rmSync(tempArchive, { force: true });
-            throw new Error(`Downloaded Horizon archive failed its SHA-256 checksum and was deleted.`);
-          }
-        } catch (e) { if (String(e?.message || '').includes('checksum')) throw e; }
-      }
-      const finalBin = path.join(ctx.currentServerPath, name);
-      if (tempArchive.endsWith('.zip')) {
-        const { openJar } = require('./jar-reader.js');
-        const { safeTarget } = require('./fs-utils.js');
-        const handle = openJar(tempArchive);
-        const zipEntries = handle.list();
-        assertSafeArchiveEntries(zipEntries, tempArchive);
-        for (const entry of zipEntries) {
-          if (entry.endsWith('/')) continue;
-          const parts = entry.split('/');
-          if (parts.length > 1 && parts[0].startsWith('horizon-')) parts.shift();
-          const rel = parts.join(path.sep);
-          if (!rel) continue;
-          const outPath = safeTarget(ctx.currentServerPath, rel);
-          if (!outPath) continue; // SECURITY (zip-slip): reject traversal outside server root
-          fs.mkdirSync(path.dirname(outPath), { recursive: true });
-          require('./fs-utils.js').writeFileAtomic(outPath, handle.read(entry));
-        }
-      } else {
-        const entries = await new Promise((res, rej) => {
-          require('child_process').execFile('tar', ['-tzf', tempArchive], (err, stdout) => {
-            if (err) rej(err);
-            else res(String(stdout || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean));
-          });
-        });
-        assertSafeArchiveEntries(entries, tempArchive);
-        await new Promise((res, rej) => {
-          require('child_process').execFile('tar', ['--no-same-owner', '-xzf', tempArchive, '--strip-components=1'], { cwd: ctx.currentServerPath }, (err) => {
-            if (err) {
-              require('child_process').execFile('tar', ['--no-same-owner', '-xzf', tempArchive], { cwd: ctx.currentServerPath }, (err2) => {
-                if (err2) rej(err2); else res();
-              });
-            } else res();
-          });
-        });
-        if (!fs.existsSync(finalBin)) {
-          const subdirs = fs.readdirSync(ctx.currentServerPath, { withFileTypes: true }).filter(x => x.isDirectory());
-          for (const d of subdirs) {
-            const sub = path.join(ctx.currentServerPath, d.name, name);
-            if (fs.existsSync(sub)) {
-              fs.copyFileSync(sub, finalBin);
-              break;
-            }
-          }
-        }
-      }
-      try { fs.unlinkSync(tempArchive); } catch {}
-      if (process.platform !== 'win32') {
-        try {
-          if (fs.existsSync(finalBin)) fs.chmodSync(finalBin, 0o755);
-          const prepBin = path.join(ctx.currentServerPath, 'horizon-prepare');
-          if (fs.existsSync(prepBin)) fs.chmodSync(prepBin, 0o755);
-        } catch {}
-      }
-      const tomlPath = path.join(ctx.currentServerPath, 'server.toml');
-      if (!fs.existsSync(tomlPath)) {
-        const { getDefaultHorizonToml } = require('./horizon-config.js');
-        require('./fs-utils.js').writeFileAtomic(tomlPath, getDefaultHorizonToml());
-      }
-      const eulaPath = path.join(ctx.currentServerPath, 'eula.txt');
-      if (!fs.existsSync(eulaPath)) {
-        require('./fs-utils.js').writeFileAtomic(eulaPath, '# Generated by Observer Launcher\neula=true\n');
-      }
-      const { prepareHorizonServer } = require('./horizon-prepare.js');
-      try {
-        await prepareHorizonServer(ctx.currentServerPath, (msg) => {
-          if (typeof onProgress === 'function') onProgress({ percent: 90, status: typeof msg === 'string' ? msg : 'Preparing Horizon...' });
-        }, ctx);
-      } catch (prepErr) {
-        try { ctx.appendLog(`Horizon preparation: ${prepErr?.message || prepErr}`, 'stderr'); } catch {}
-      }
-      return { ok: true, files: serverFiles(ctx.currentServerPath), name, version: resolvedVersion };
-    }
-
     const resolver = RESOLVERS[software] || RESOLVERS.purpur;
     const { url, name, version: resolvedVersion, sha256 } = await resolver(targetVersion);
     const dest = path.join(ctx.currentServerPath, name);
@@ -247,7 +150,7 @@ function assertSafeArchiveEntries(entries, tempArchive) {
   const badEntry = (entries || []).find(e => !isSafeArchiveEntry(e));
   if (badEntry) {
     if (tempArchive) { try { fs.rmSync(tempArchive, { force: true }); } catch {} }
-    throw new Error(`Horizon archive contains an unsafe path ("${badEntry}") — extraction stopped for safety.`);
+    throw new Error(`Archive contains an unsafe path ("${badEntry}") — extraction stopped for safety.`);
   }
 }
 
@@ -327,16 +230,6 @@ function registerWizard(ipcMain, ctx) {
         const v = await fetchVersions();
         return { ok: true, versions: v, latest: v[0] || '0.2.2', raw: false };
       }
-      if (s === 'horizon') {
-        const { fetchVersions } = require('./adapters/horizon.js');
-        const { fetchGitHubReleases } = require('./adapters/github-releases.js');
-        const liveRels = await fetchGitHubReleases('horizon-rust/horizon', { perPage: 10 });
-        const v = await fetchVersions();
-        const note = (!Array.isArray(liveRels) || liveRels.length === 0)
-          ? 'Upstream github.com/horizon-rust/horizon currently returns 404; fresh downloads may fail unless you import an existing local Horizon server.'
-          : '';
-        return { ok: true, versions: v, latest: v[0] || 'v0.2.97', raw: false, note };
-      }
       if (s === 'spigot') {
         const m = await json('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json');
         // Same `type` fix as the Vanilla branch above.
@@ -350,7 +243,7 @@ function registerWizard(ipcMain, ctx) {
   ipcMain.handle('wizard:java-check', async (_, { software, version }) => {
     try {
       const v = String(version || '').trim();
-      if (software === 'horizon' || software === 'pumpkin') return { ok: true, source: 'native', java: null, exact: true, native: true };
+      if (software === 'pumpkin') return { ok: true, source: 'native', java: null, exact: true, native: true };
       if (!v || v === 'latest') return { ok: true, source: 'none', java: null, exact: false };
       // Velocity is a proxy, not a Minecraft version — its versions never appear in the Mojang
       // manifest. It needs Java 17 regardless of the proxy build (was: no Java row shown at all).

@@ -79,9 +79,8 @@ function validateDatapack(root, name) {
   return { ok: true, result: { name: raw, kind, mc, ...classifyFormat(meta, mc) } };
 }
 
-// v6.0.0 C5b: extract a .zip datapack into a sibling folder. Reuses platform.extractArchive, which
-// has the zip-slip guard. A pack zip often wraps everything in ONE top folder; we flatten that so
-// pack.mcmeta + data/ land directly in the new folder (matching a hand-made datapack).
+// v12.0.0: extract a .zip datapack into a sibling folder using pure-JS yauzl streaming (extractZipSafe).
+// Flattens single top-level wrapper folders so pack.mcmeta + data/ land directly in the target folder.
 async function extractDatapack(root, name, opts) {
   const o = opts || {};
   const raw = String(name || '');
@@ -97,11 +96,11 @@ async function extractDatapack(root, name, opts) {
   const destAbs = safeTarget(root, path.join(folder, destName));
   if (!destAbs) return { ok: false, error: 'Unsafe destination path.' };
   if (fs.existsSync(destAbs)) return { ok: false, error: `A folder named ${destName} already exists.` };
-  const platform = require('./platform');
+  const { extractZipSafe } = require('./jar-reader.js');
   const tmp = path.join(os.tmpdir(), 'ob-dp-' + Date.now());
   try {
     fs.mkdirSync(tmp, { recursive: true });
-    const r = await platform.extractArchive(zipAbs, tmp);
+    const r = await extractZipSafe(zipAbs, tmp);
     if (!r.ok) { try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {} return { ok: false, error: r.error || 'Could not extract the datapack.' }; }
     let srcRoot = tmp;
     const top = fs.readdirSync(tmp);
@@ -117,4 +116,135 @@ async function extractDatapack(root, name, opts) {
   }
 }
 
-module.exports = { contentFolder, toggledName, toggleContent, validateDatapack, extractDatapack };
+// v12.0.1: enumerate concrete non-tag data files (`data/<ns>/<path>`) inside an active datapack
+// (.zip or extracted folder). Skips `data/*/tags/**` because Minecraft automatically merges tags.
+function listDatapackDataFiles(absPath, isDir) {
+  const files = new Set();
+  const namespaces = new Set();
+  const record = (norm) => {
+    const clean = String(norm || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    const idx = clean.toLowerCase().indexOf('data/');
+    if (idx < 0) return;
+    // Only accept root `data/...` or single-wrapper `<top>/data/...`
+    const prefix = clean.slice(0, idx);
+    if (prefix && prefix.replace(/\/+$/, '').includes('/')) return;
+    const rel = clean.slice(idx);
+    const parts = rel.split('/');
+    if (parts.length < 3 || !parts[1] || !parts[parts.length - 1]) return;
+    const ns = parts[1].toLowerCase();
+    namespaces.add(ns);
+    // Tags merge additively in Minecraft — never treat tag files as overwrite collisions.
+    if (parts[2].toLowerCase() === 'tags') return;
+    files.add(rel.toLowerCase());
+  };
+
+  if (isDir) {
+    const dataDir = path.join(absPath, 'data');
+    if (fs.existsSync(dataDir)) {
+      const walk = (dir, relBase) => {
+        let items;
+        try { items = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+        for (const it of items) {
+          if (it.name.startsWith('.')) continue;
+          const nextAbs = path.join(dir, it.name);
+          const nextRel = `${relBase}/${it.name}`;
+          if (it.isDirectory()) walk(nextAbs, nextRel);
+          else if (it.isFile()) record(nextRel);
+        }
+      };
+      walk(dataDir, 'data');
+    }
+    return { namespaces: [...namespaces], files };
+  }
+
+  try {
+    const { openJar } = require('./jar-reader.js');
+    const jar = openJar(absPath);
+    for (const entry of jar.list()) {
+      if (!entry || entry.endsWith('/')) continue;
+      record(entry);
+    }
+  } catch {}
+  return { namespaces: [...namespaces], files };
+}
+
+function listDatapackNamespaces(absPath, isDir) {
+  return listDatapackDataFiles(absPath, isDir).namespaces;
+}
+
+// v12.0.1: detect true duplicate datapacks by comparing concrete non-tag data file paths.
+// Multi-pack add-on suites (e.g. Dungeons & Taverns + DnT Overhauls sharing `nova_structures`
+// with disjoint files or <50% shared utility templates) are NOT flagged.
+// A collision is only reported when two active packs overlap on >= 50% of the smaller pack's
+// concrete non-tag data files (e.g. an old .zip and its extracted overhaul folder both active).
+function scanDatapackDuplicates(root) {
+  if (!root || !fs.existsSync(root)) return { ok: true, datapacks: [], duplicates: [] };
+  let levelName = 'world';
+  try { levelName = require('./server-files.js').serverFiles(root).properties['level-name'] || 'world'; } catch {}
+  const dpDir = safeTarget(root, contentFolder('datapack', levelName));
+  if (!dpDir || !fs.existsSync(dpDir)) return { ok: true, datapacks: [], duplicates: [] };
+
+  let entries = [];
+  try { entries = fs.readdirSync(dpDir, { withFileTypes: true }); } catch { return { ok: true, datapacks: [], duplicates: [] }; }
+
+  const datapacks = [];
+  for (const e of entries) {
+    if (DISABLED_SUFFIX_RE.test(e.name)) continue;
+    const isDir = e.isDirectory();
+    const isZip = e.isFile() && /\.(zip|jar)$/i.test(e.name);
+    if (!isDir && !isZip) continue;
+    const abs = path.join(dpDir, e.name);
+    const kind = isDir ? 'folder' : 'zip';
+    const scanned = listDatapackDataFiles(abs, isDir);
+    datapacks.push({
+      name: e.name,
+      kind,
+      namespaces: scanned.namespaces,
+      fileCount: scanned.files.size,
+      _files: scanned.files,
+    });
+  }
+
+  const duplicates = [];
+  for (let i = 0; i < datapacks.length; i++) {
+    for (let j = i + 1; j < datapacks.length; j++) {
+      const a = datapacks[i];
+      const b = datapacks[j];
+      const minSize = Math.min(a._files.size, b._files.size);
+      if (minSize === 0) continue;
+      const [small, big] = a._files.size <= b._files.size ? [a, b] : [b, a];
+      const sharedFiles = [];
+      for (const f of small._files) {
+        if (big._files.has(f)) sharedFiles.push(f);
+      }
+      const overlapRatio = sharedFiles.length / minSize;
+      if (overlapRatio < 0.5) continue;
+
+      // Identify the primary shared non-minecraft namespace (if any) for human-readable messaging.
+      const sharedNs = [...new Set(sharedFiles.map(f => f.split('/')[1]).filter(Boolean))];
+      const primaryNs = sharedNs.find(n => n !== 'minecraft') || sharedNs[0] || 'unknown';
+      const pair = [{ name: a.name, kind: a.kind }, { name: b.name, kind: b.kind }];
+      const hasFolder = pair.some(x => x.kind === 'folder');
+      const zipEntry = pair.find(x => x.kind === 'zip');
+      const suggestedDisable = (hasFolder && zipEntry) ? zipEntry.name : (zipEntry ? zipEntry.name : null);
+      const pct = Math.round(overlapRatio * 100);
+
+      duplicates.push({
+        namespace: primaryNs,
+        overlapCount: sharedFiles.length,
+        overlapPct: pct,
+        entries: pair,
+        suggestedDisable,
+        detail: `Duplicate datapack files (${sharedFiles.length} shared file(s), ${pct}% overlap in "${primaryNs}"): ${a.name} (${a.kind}) vs ${b.name} (${b.kind}).`,
+      });
+    }
+  }
+
+  return {
+    ok: true,
+    datapacks: datapacks.map(({ _files, ...rest }) => rest),
+    duplicates,
+  };
+}
+
+module.exports = { contentFolder, toggledName, toggleContent, validateDatapack, extractDatapack, listDatapackDataFiles, listDatapackNamespaces, scanDatapackDuplicates };

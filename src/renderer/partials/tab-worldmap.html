@@ -1,0 +1,121 @@
+        <section id="worldmap" class="tab">
+          <header class="tab-head">
+            <p class="sub" id="wmInfo" data-i18n="wm.info">Real data from your world save — seed, spawn, players and your waypoints.</p>
+            <div class="tab-head-actions">
+              <button class="btn sm secondary" id="wmReload" data-i18n="ed.reload">Reload</button>
+              <button class="btn sm secondary" id="wmCopySeed" data-i18n="wm.copySeed">Copy seed</button>
+            </div>
+          </header>
+          <div id="wmNoWorld" class="flat-wrap" hidden><div class="wld-none" style="padding:40px 14px"><img src="./assets/icons/ui/grid.svg" alt=""><div><b data-i18n="wm.noWorldT">No world found</b><span data-i18n="wm.noWorldS">Start the server once — level.dat appears in the server folder and the map comes alive.</span></div><button class="btn secondary sm" id="wmReload2" data-i18n="ed.reload">Reload</button></div></div>
+          <div id="wmApp" class="flat-wrap" hidden>
+            <div class="wm-status-hud" id="wmStatusHud">
+              <span class="badge ok wm-engine-badge"><svg class="ico-svg" viewBox="0 0 24 24" width="11" height="11" fill="currentColor" stroke="none" style="vertical-align:-1px;margin-right:4px"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>60 FPS Cartography</span>
+              <span class="wm-hud-metric" id="wmTileMetric">Tile Cache Active</span>
+              <button type="button" class="badge wm-perf-pill" id="wmPerfPill" hidden><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:3px"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg><span data-i18n="wm.lowResMode">Low-Resource Mode</span></button>
+              <span class="spacer"></span>
+              <span class="wm-hud-tip" data-i18n="wm.hudTip">Drag to pan · Wheel to zoom · Click to inspect & portal link</span>
+            </div>
+            <div id="wmPerfWarning" class="wm-perf-hint" role="note">
+              <div class="wm-perf-hint-content">
+                <svg class="wm-perf-hint-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                <div class="wm-perf-hint-text">
+                  <b class="wm-perf-hint-title" data-i18n="wm.warningTitle">Real-Time World Map Notice</b> — 
+                  <span class="text-muted wm-perf-hint-desc" data-i18n="wm.warningDesc">World Map parses real world save files (.mca) directly from disk. Panning across extensive unexplored terrain may temporarily increase CPU & RAM usage.</span>
+                </div>
+              </div>
+              <div class="wm-perf-hint-actions">
+                <button type="button" class="btn sm secondary wm-perf-toggle" id="wmToggleLowRes"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-1px;margin-right:3px"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span class="wm-toggle-text" data-i18n="wm.lowResMode">Low-Resource Mode</span></button>
+                <button type="button" class="btn-icon sm wm-perf-dismiss" id="wmDismissWarning" data-i18n-title="wm.dismiss" title="Dismiss" aria-label="Dismiss"><svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+              </div>
+            </div>
+            <p class="text-muted wm-modded-note" id="wmModdedNote" hidden></p>
+            <div class="wm-toolbar">
+              <div class="wm-tabs" id="wmDims">
+                <button class="filter-chip active" data-dim="overworld" data-i18n="wm.overworld">Overworld</button>
+                <button class="filter-chip" data-dim="nether" data-i18n="wm.nether">Nether</button>
+                <button class="filter-chip" data-dim="end" data-i18n="wm.end">The End</button>
+              </div>
+              <span class="wm-seed mono" id="wmSeed">—</span>
+              <span class="spacer"></span>
+              <button class="filter-chip active" id="wmTerrain" data-i18n="wm.terrain">Terrain</button>
+              <button class="filter-chip active" id="wmHillshade" data-i18n="wm.hillshade">Hillshade</button>
+              <button class="filter-chip" id="wmSlime" data-i18n="wm.slime" hidden>Slime chunks</button>
+              <button class="filter-chip" id="wmStructures" data-i18n="wm.structures" hidden>Structures</button>
+              <button class="filter-chip" id="wmGrid" data-i18n="wm.grid">Grid</button>
+              <button class="filter-chip" id="wmNetherLink" data-i18n="wm.netherLink" hidden>Portal link</button>
+              <span class="wm-slice-ctrl" id="wmSliceCtrl" hidden>
+                <label id="wmSliceLabel" for="wmSliceSlider" class="wm-slice-badge">Y: Surface</label>
+                <input type="range" id="wmSliceSlider" min="-64" max="320" value="320" class="wm-slice-slider" title="Vertical elevation slice" aria-label="Vertical elevation slice">
+                <button type="button" class="btn sm secondary" id="wmSliceReset" title="Reset to surface" aria-label="Reset elevation slice to surface">↺</button>
+              </span>
+              <span class="wm-coord mono" id="wmCoord">—</span>
+              <span class="wm-goto"><input id="wmGotoInput" class="wm-goto-input mono" data-i18n-placeholder="wm.gotoPh" placeholder="X Z" aria-label="Go to coordinates"><button class="btn sm secondary" id="wmGotoBtn" data-i18n="wm.goto">Go</button></span>
+              <span class="wm-zoom"><button class="btn sm secondary" id="wmZoomOut" data-i18n-title="wm.zoomOut" title="Zoom out" aria-label="Zoom out">−</button><button class="btn sm secondary" id="wmZoomIn" data-i18n-title="wm.zoomIn" title="Zoom in" aria-label="Zoom in">+</button><button class="btn sm secondary" id="wmFitSpawn" data-i18n="wm.fitSpawn">Fit spawn</button></span>
+              <button class="btn sm secondary" id="wmFullscreen" data-i18n="wm.fullscreen">Fullscreen</button>
+              <button class="btn sm secondary" id="wmExport" data-i18n="wm.export">Export PNG</button>
+              <button class="btn sm primary" id="wmAdd" data-i18n="wm.add">+ Waypoint</button>
+            </div>
+            <div class="wm-main">
+              <canvas id="wmCanvas" width="800" height="520" tabindex="0" role="application" aria-label="World map - arrow keys pan, +/- zoom, 0 fits spawn"></canvas>
+              <aside class="wm-panel">
+                <div class="wm-panel-section" id="wmPlayersSection" style="margin-bottom:14px" hidden>
+                  <div class="sec-head" style="margin-bottom:6px">
+                    <h3 data-i18n="nav.players">Players</h3>
+                    <span class="spacer"></span>
+                    <span class="prop-count" id="wmPlayersCount">0</span>
+                  </div>
+                  <div id="wmPlayersList" class="wm-wplist"></div>
+                </div>
+                <div class="sec-head" style="margin-bottom:8px">
+                  <h3 data-i18n="wm.waypoints">Waypoints</h3>
+                  <span class="spacer"></span>
+                  <button type="button" class="btn sm secondary" id="wmWpImport" data-i18n-title="wm.wpImportTitle" title="Import waypoints" style="padding:2px 6px;font-size:11px">⬇</button>
+                  <button type="button" class="btn sm secondary" id="wmWpExport" data-i18n-title="wm.wpExportTitle" title="Export waypoints" style="padding:2px 6px;font-size:11px">⬆</button>
+                  <span class="prop-count" id="wmWpCount">0</span>
+                </div>
+                <div id="wmWpList" class="wm-wplist"></div>
+                <p class="field-hint" data-i18n="wm.wpHint">Click “+ Waypoint”, then click the map to place it. Click a row to jump.</p>
+              </aside>
+              <div class="wm-mini"><canvas id="wmMini" width="160" height="160" aria-hidden="true"></canvas></div>
+            </div>
+            <div id="wmWpModal" class="wm-wpmodal" hidden>
+              <div class="wm-wpmodal-card">
+                <div class="wm-wpmodal-head">
+                  <h4 data-i18n="wm.wpName">Name</h4>
+                  <button type="button" class="wm-pop-x" id="wmWpModalClose">✕</button>
+                </div>
+                <div class="wm-wpmodal-body">
+                  <label class="field-label" data-i18n="wm.wpName">Name</label>
+                  <input type="text" id="wmWpNameInput" class="field-input" placeholder="Base, Mine, Portal..." aria-label="Waypoint name">
+                  <label class="field-label" data-i18n="wm.wpIcon">Icon</label>
+                  <div class="wm-icon-selector" id="wmIconSelector">
+                    <button type="button" class="filter-chip active" data-icon="star">⭐ Star</button>
+                    <button type="button" class="filter-chip" data-icon="base">🏠 Base</button>
+                    <button type="button" class="filter-chip" data-icon="mine">⛏ Mine</button>
+                    <button type="button" class="filter-chip" data-icon="portal">🌀 Portal</button>
+                    <button type="button" class="filter-chip" data-icon="death">💀 Death</button>
+                    <button type="button" class="filter-chip" data-icon="outpost">🚩 Outpost</button>
+                  </div>
+                  <label class="field-label" data-i18n="wm.wpColor">Color</label>
+                  <div class="wm-color-selector" id="wmColorSelector"></div>
+                  <div class="wm-wpmodal-coords mono" id="wmWpCoordsPreview">X: 0, Z: 0</div>
+                </div>
+                <div class="wm-wpmodal-foot">
+                  <button type="button" class="btn sm secondary" id="wmWpModalCancel" data-i18n="wm.wpCancel">Cancel</button>
+                  <button type="button" class="btn sm primary" id="wmWpModalSave" data-i18n="wm.wpSave">Save waypoint</button>
+                </div>
+              </div>
+            </div>
+            <details class="wm-legend">
+              <summary data-i18n="wm.legend">Biome legend</summary>
+              <div class="wm-lg-grid" id="wmLgGrid"></div>
+            </details>
+            <!-- v6.0.0 G4: world game rules (level.dat). Lazy-loaded when the user opens it. -->
+            <details class="wm-legend" id="grBox">
+              <summary data-i18n="gr.title">Game rules</summary>
+              <p class="field-hint" data-i18n="gr.sub">Change the world's game rules without typing /gamerule. The server must be stopped. level.dat is backed up first.</p>
+              <div class="gr-grid" id="grGrid"></div>
+              <div class="gr-actions"><button class="btn primary sm" id="grSave" disabled data-i18n="gr.save">Save rules</button></div>
+            </details>
+          </div>
+        </section>

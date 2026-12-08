@@ -32,12 +32,12 @@ check('read_file is read', riskOf('read_file') === 'read');
 check('install_from_market is write', riskOf('install_from_market') === 'write');
 check('start_server is write', riskOf('start_server') === 'write');
 check('stop_server is destroy', riskOf('stop_server') === 'destroy');
-check('delete_backup is destroy', riskOf('delete_backup') === 'destroy');
 check('restore_backup is destroy', riskOf('restore_backup') === 'destroy');
 
 // --- counts by tier ---
 const byRisk = r => TOOLS.filter(t => t.risk === r).length;
-check('at least 15 read tools', byRisk('read') >= 15);
+check('curated total is 30 tools', TOOLS.length === 30);
+check('at least 14 read tools', byRisk('read') >= 14);
 check('at least 10 write tools', byRisk('write') >= 10);
 check('at least 4 destroy tools', byRisk('destroy') >= 4);
 check('read+write+destroy = total', byRisk('read') + byRisk('write') + byRisk('destroy') === TOOLS.length);
@@ -46,8 +46,8 @@ check('read+write+destroy = total', byRisk('read') + byRisk('write') + byRisk('d
 check('getTool unknown -> null', getTool('nope_not_real') === null);
 check('getTool known -> object', getTool('get_status') && getTool('get_status').name === 'get_status');
 
-// --- key tools exist (the ones the user specifically asked for) ---
-for (const name of ['read_file', 'search_files', 'install_from_market', 'install_local_jar', 'write_file', 'edit_file', 'list_content', 'search_marketplace']) {
+// --- key core tools exist ---
+for (const name of ['read_file', 'write_file', 'install_from_market', 'list_content', 'search_marketplace', 'validate_datapack', 'player_action', 'list_players', 'create_backup', 'restore_backup']) {
   check('tool exists: ' + name, !!getTool(name));
 }
 
@@ -56,62 +56,28 @@ const rf = getTool('read_file');
 check('read_file requires path', (rf.inputSchema.required || []).includes('path'));
 check('read_file path is string', rf.inputSchema.properties.path.type === 'string');
 
-// --- 0.9.0 additions ---
-check('get_schedule is read', getTool('get_schedule')?.risk === 'read');
-check('tool exists: list_prompts', !!getTool('list_prompts'));
-check('list_prompts is read', getTool('list_prompts')?.risk === 'read');
-check('tool exists: get_prompt', !!getTool('get_prompt'));
-check('get_prompt is read', getTool('get_prompt')?.risk === 'read');
-check('get_prompt requires name', (getTool('get_prompt')?.inputSchema?.required || []).includes('name'));
-check('set_schedule is write', getTool('set_schedule')?.risk === 'write');
-check('list_waypoints is read', getTool('list_waypoints')?.risk === 'read');
-check('kick_player is write', getTool('kick_player')?.risk === 'write');
-check('kick_player requires name', (getTool('kick_player').inputSchema.required || []).includes('name'));
-// search_marketplace now advertises a source param (Modrinth/Hangar/Spigot parity)
+// --- unified player_action & marketplace schemas ---
+check('player_action is write', getTool('player_action')?.risk === 'write');
+check('player_action requires action and name', (getTool('player_action').inputSchema.required || []).includes('action') && (getTool('player_action').inputSchema.required || []).includes('name'));
+check('player_action has ip and level params', 'ip' in (getTool('player_action').inputSchema.properties || {}) && 'level' in (getTool('player_action').inputSchema.properties || {}));
 check('search_marketplace has source param', 'source' in (getTool('search_marketplace').inputSchema.properties || {}));
 check('search_marketplace has offset param', 'offset' in (getTool('search_marketplace').inputSchema.properties || {}));
 
-// --- 1.2.0 doctor + MCP upgrade ---
-for (const name of ['diagnose_server', 'analyze_console', 'explain_crash', 'check_performance', 'validate_config', 'check_port', 'read_many_files', 'doctor_report', 'read_audit_log', 'prepare_and_start', 'safe_restart']) {
+// --- doctor + lifecycle tools ---
+for (const name of ['diagnose_server', 'analyze_console', 'check_performance', 'doctor_report', 'safe_restart', 'propose_fix', 'apply_fix']) {
   check('doctor tool exists: ' + name, !!getTool(name));
 }
 check('diagnose_server is read', riskOf('diagnose_server') === 'read');
 check('doctor_report is read', riskOf('doctor_report') === 'read');
-check('read_audit_log is read', riskOf('read_audit_log') === 'read');
-check('prepare_and_start is write', riskOf('prepare_and_start') === 'write');
-// safe_restart stops a running server -> must be destroy (same class as stop_server), not write.
 check('safe_restart is destroy', riskOf('safe_restart') === 'destroy');
-// install_from_market advertises a source param so Hangar/Spigot installs are reachable (parity with search).
 check('install_from_market has source param', 'source' in (getTool('install_from_market').inputSchema.properties || {}));
-check('read_many_files requires paths', (getTool('read_many_files').inputSchema.required || []).includes('paths'));
 
-// --- 1.3.5 diagnostic tools ---
-check('tool exists: list_crash_reports', !!getTool('list_crash_reports'));
-check('list_crash_reports is read', getTool('list_crash_reports')?.risk === 'read');
-check('tool exists: read_server_log', !!getTool('read_server_log'));
-check('read_server_log is read', getTool('read_server_log')?.risk === 'read');
-check('tool exists: get_metrics_history', !!getTool('get_metrics_history'));
-check('get_metrics_history is read', getTool('get_metrics_history')?.risk === 'read');
-check('ban_player has ip param', 'ip' in (getTool('ban_player').inputSchema.properties || {}));
-check('op_player has level param', 'level' in (getTool('op_player').inputSchema.properties || {}));
-
-// --- 1.5.0 modpack planner/assembler ---
-check('tool exists: plan_modpack', !!getTool('plan_modpack'));
-check('plan_modpack is read', getTool('plan_modpack')?.risk === 'read');
-check('plan_modpack requires items', (getTool('plan_modpack').inputSchema.required || []).includes('items'));
-// REGRESSION (review): normalizePlanItem must accept 'curseforge', else CF items are silently
-// coerced to Modrinth and resolve the wrong project. Parse the source allowlist from tools.js.
+// --- normalizePlanItem regression ---
 const toolsSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'mcp', 'tools-content.js'), 'utf8');
 check('normalizePlanItem allows curseforge', /\['modrinth', 'hangar', 'spigot', 'curseforge'/.test(toolsSrc));
-check('tool exists: assemble_modpack', !!getTool('assemble_modpack'));
-check('assemble_modpack is write', getTool('assemble_modpack')?.risk === 'write');
-check('assemble_modpack requires items', (getTool('assemble_modpack').inputSchema.required || []).includes('items'));
 
-
-// --- v2.5.0 Autonomous Doctor + marketplace loader bugfix regression ---
-check('tool exists: propose_fix', !!getTool('propose_fix'));
+// --- Autonomous Doctor ---
 check('propose_fix is read', getTool('propose_fix')?.risk === 'read');
-check('tool exists: apply_fix', !!getTool('apply_fix'));
 check('apply_fix is destroy', getTool('apply_fix')?.risk === 'destroy');
 check('apply_fix requires actions', (getTool('apply_fix').inputSchema.required || []).includes('actions'));
 // BUG (found by a live MCP test on 2.5.0): a generic kind:'mod' search fell through to the

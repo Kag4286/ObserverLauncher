@@ -160,7 +160,7 @@ const CRASH_RULES = [
   { category: 'port-conflict', re: /Address already in use|BindException|failed to bind|Perhaps a server is already running on that port/i,
     hints: ['Another process holds the server port.', 'Stop the other server, or change server-port in server.properties.'] },
   { category: 'rust-panic', re: /panicked at|fatal runtime error|RUST_BACKTRACE|stack backtrace:/i,
-    hints: ['The Horizon native server encountered a panic.', 'Check server logs for the backtrace and verify configuration in server.toml.'] },
+    hints: ['The native Rust server (PumpkinMC) encountered a panic.', 'Check server logs for the backtrace and verify configuration in pumpkin.toml.'] },
   { category: 'corrupt-jar', re: /invalid LOC header|zip END header not found|error in opening zip file|invalid CEN header|Corrupt/i,
     hints: ['A downloaded jar is truncated/corrupt.', 'Delete the file and re-install it (re-download).'] },
 ];
@@ -345,12 +345,12 @@ function diagnoseFromData(d) {
   const checks = [];
   const push = (id, level, detail, fix) => checks.push({ id, level, detail, fix: fix || null });
   const isPumpkin = d.software === 'pumpkin' || /pumpkin/i.test(String(d.nativeBinary || ''));
-  const isNative = !!(d.isNative || d.hasNativeBinary || d.software === 'horizon' || isPumpkin || d.engineType === 'native');
+  const isNative = !!(d.isNative || d.hasNativeBinary || isPumpkin || d.engineType === 'native');
   // folder / jar
   if (!d.serverPath) push('server-folder', 'error', 'No server folder selected.', 'Choose a server folder in Settings.');
   else if (isNative) {
-    if (d.hasNativeBinary || d.nativeBinary) push('server-jar', 'ok', `Runnable native binary: ${d.nativeBinary || (isPumpkin ? 'pumpkin' : 'horizon')}.`);
-    else push('server-jar', 'error', 'No runnable native server binary found.', isPumpkin ? 'Ensure the Pumpkin native executable is present in the server folder.' : 'Ensure the Horizon native executable is present in the server folder.');
+    if (d.hasNativeBinary || d.nativeBinary) push('server-jar', 'ok', `Runnable native binary: ${d.nativeBinary || 'pumpkin'}.`);
+    else push('server-jar', 'error', 'No runnable native server binary found.', 'Ensure the Pumpkin native executable is present in the server folder.');
   }
   else if (!d.hasJar && !d.hasLaunchScript) push('server-jar', 'error', 'No runnable server jar or run.bat/run.sh found.', 'Use the Create server wizard to download a server jar.');
   else push('server-jar', 'ok', `Runnable: ${d.jar || d.launchScript}.`);
@@ -440,6 +440,55 @@ function scanLogForMissingDeps(text) {
   return { missingDeps, skippedJars };
 }
 
+// v12.0.0: validate core YAML/TOML server configs (paper-global.yml, spigot.yml, bukkit.yml, pumpkin.toml)
+// without stripping comments, so Doctor catches broken YAML/TOML indentation before server boot.
+function validateServerConfigs(root) {
+  const checks = [];
+  if (!root || !fs.existsSync(root)) return checks;
+  const { validateYaml } = require('../main/yaml-config.js');
+  const ymlCandidates = [
+    'spigot.yml',
+    'bukkit.yml',
+    'paper.yml',
+    path.join('config', 'paper-global.yml'),
+    path.join('config', 'paper-world-defaults.yml'),
+    'purpur.yml',
+  ];
+  for (const rel of ymlCandidates) {
+    const fp = path.join(root, rel);
+    if (!fs.existsSync(fp)) continue;
+    try {
+      const res = validateYaml(fs.readFileSync(fp, 'utf8'));
+      if (!res.ok) {
+        const first = res.errors[0];
+        const loc = first?.line ? ` (line ${first.line})` : '';
+        checks.push({
+          id: `config:${rel.replace(/\\/g, '/')}`,
+          level: 'error',
+          detail: `Invalid YAML in ${rel.replace(/\\/g, '/')}${loc}: ${first?.message || 'syntax error'}`,
+          fix: `Fix the YAML syntax error in ${rel.replace(/\\/g, '/')} before starting the server.`,
+        });
+      }
+    } catch {}
+  }
+  const tomlCandidates = ['pumpkin.toml', 'Pumpkin.toml', 'velocity.toml'];
+  for (const rel of tomlCandidates) {
+    const fp = path.join(root, rel);
+    if (!fs.existsSync(fp)) continue;
+    try {
+      require('smol-toml').parse(fs.readFileSync(fp, 'utf8'));
+    } catch (e) {
+      checks.push({
+        id: `config:${rel}`,
+        level: 'error',
+        detail: `Invalid TOML in ${rel}: ${e?.message || 'syntax error'}`,
+        fix: `Fix the TOML syntax error in ${rel} before starting the server.`,
+      });
+    }
+  }
+  return checks;
+}
+
 module.exports = {
   CONSOLE_RULES,
   signatureOf,
@@ -456,6 +505,7 @@ module.exports = {
   resolveCrashReport,
   tailLogFile,
   validateProperties,
+  validateServerConfigs,
   checkPortFree,
   diagnoseFromData,
   classifyCrash,

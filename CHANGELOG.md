@@ -10,6 +10,26 @@ All notable changes to ObserverLauncher are documented here. Format follows
 > sync: a change lands here and in the release summary. Starting with 1.3.0, no release ships
 > without its user-facing summary.
 
+## [12.0.0] - 2026-12-08
+
+**Major Architecture & UX Release: Curated Pure-JS Dependencies, Player Inspector 3.0 (skinview3d + Multi-Mod Skins + Portrait Stage + Snapshots), Datapack Overlap Detection, HTML Partials Build, MCP 30-Tool Curation, and Horizon Removal.**
+
+### Architecture & Curated Dependencies:
+- **Streaming ZIP & Config Parsers (`src/main/jar-reader.js`, `src/main/backups.js`, `src/main/pumpkin-config.js`, `src/main/yaml-config.js`):** Adopted `yauzl` and `yazl` for streaming ZIP/JAR inspection and backup creation with symlink/Zip-Slip guards; adopted `smol-toml` (`pumpkin.toml`) and `yaml` (`yaml-config.js`) for spec-compliant config parsing.
+- **Renderer Partials & 3D Stage Bundle (`scripts/build-ui.js`, `src/renderer/shell.html`, `src/renderer/partials/*.html`):** Split monolithic `index.html` into domain HTML partials assembled at build time alongside the `esbuild` bundle for `src/renderer/js/players/stage3d.entry.js` (`src/renderer/dist/player-stage3d.bundle.js`).
+- **Horizon Removal:** Removed discontinued Horizon engine adapter, config/prepare modules, and Horizon-specific tests (`src/main/adapters/horizon.js`, `src/main/horizon-config.js`, `src/main/horizon-prepare.js`, `tests/horizon-*.test.js`).
+- **MCP Tool Curation (`src/mcp/tools.js`, `src/mcp/tools-*.js`):** Curated the Local MCP Server surface from 80 to 30 core tools while preserving safety tiers, JSONL audit logging, and secret masking.
+
+### Player Inspector 3.0 & Multi-Mod Skin Support:
+- **Portrait 3D Stage & Armor Rendering (`src/renderer/js/players/stage3d.entry.js`, `src/renderer/js/03b-player-3d.js`, `src/renderer/css/04-players.css`, `src/renderer/partials/tab-players.html`):** Powered by `skinview3d`, featuring a taller portrait stage (`390px`), `zoom: 0.98`, animated poses (`idle`, `walk`, `run`, `fly`, `crouch`, `wave`, `hit`, `swim`), outer layer toggle, capes/Elytra, held items/shields, and fixed `makeArmorBox` integer UV pixel mapping, UV-space left-limb mirroring, and balanced `MeshStandardMaterial` lighting for dark armor sets (e.g., Netherite).
+- **Multi-Mod & Plugin Skin Resolution (`src/main/skinsrestorer.js`, `src/main/skins.js`, `src/main/content-handlers.js`, `src/preload.js`):** Resolves player skins and capes in priority order: FabricTailor (`fabrictailor:skin_data` in `.dat`), SkinsRestorer Plugin & Mod (`plugins/SkinsRestorer/` & `config/skinsrestorer/` `.playerskin`/`.urlskin`/`.customskin`), Suiranoil SkinRestorer JSON, and Mojang API, with a source badge (`#pd3dSkinSource`).
+- **Inventory Snapshots (`src/main/player-snapshots.js`, `src/renderer/js/players/snapshots.js`):** Added per-player inventory/equipment snapshot capture and inspection.
+
+### Content, Datapacks & Documentation:
+- **Datapack File-Overlap Duplicate Detection (`src/main/content-ops.js`, `src/renderer/js/01-content.js`):** Replaced top-level namespace collision warnings with concrete non-tag `data/<ns>/<path>` overlap checks (`>= 50%`, ignoring `data/*/tags/**`) to eliminate false positives on add-on datapacks; scoped `#contentConflictBanner` to the active sub-tab (`Plugins`, `Mods`, `Datapacks`).
+- **Documentation & Screenshots (`README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/release-12.0.0.md`, `docs/screenshot-*.png`):** Streamlined `README.md` for end-users and power-users, updated `CONTRIBUTING.md` and `SECURITY.md`, and refreshed screenshots for v12.0.0.
+- **Tests:** Verified **198/198** unit test files and **23/23** Playwright Electron E2E tests pass.
+
 ## [11.0.1] - 2026-12-02
 
 **Patch Upgrade & Security Hardening — Hash-Matched Loose Content Updates & Parallel Checking, Atomic World Backup Restore with Rollback, Live Player Filter Counts, Docker PumpkinMC Support, and Download/Archive Security Hardening.**

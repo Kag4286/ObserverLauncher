@@ -96,7 +96,13 @@ function renderContentConflicts(){
   if(!box)return;
   if(rescan)rescan.onclick=()=>loadContentConflicts();
   const data=state.contentConflicts;
-  const issues=(data&&data.issues)||[];
+  const allIssues=(data&&data.issues)||[];
+  // v12.0.1: scope conflict banner to the active sub-tab (Plugins / Mods / Datapacks)
+  // so datapack warnings never leak into the Mods tab banner.
+  const issues=allIssues.filter(iss=>{
+    const ik=iss.kind||(iss.type==='duplicate-datapack'?'datapack':'mod');
+    return ik===contentKind;
+  });
   if(!issues.length){
     box.hidden=true;
     box.classList.remove('is-open');
@@ -192,26 +198,21 @@ async function rollbackLastContentUpdate(sessionId){
 function contentEngineFlags(){
   const f=((typeof state!=='undefined'?state:window.state)?.files)||{};
   const isPumpkin=(f.target&&f.target.software==='pumpkin')||(f.nativeBinary&&/pumpkin/i.test(f.nativeBinary))||!!f.hasPumpkinConfig;
-  const isNat=f.engineType==='native'||!!f.nativeBinary||isPumpkin||(f.target&&f.target.software==='horizon');
-  return {f,isNat,isPumpkin,isHorizon:isNat&&!isPumpkin};
+  const isNat=f.engineType==='native'||!!f.nativeBinary||isPumpkin;
+  return {f,isNat,isPumpkin};
 }
 function syncContentImportButtons(kind){
-  const {isPumpkin,isHorizon}=contentEngineFlags();
+  const {isPumpkin}=contentEngineFlags();
   const imp=$('#contentImport'),open=$('#contentOpen'),mkt=$('#contentMarket');
   if(imp){
-    if(isHorizon&&kind==='plugin'){
-      imp.textContent=t('cnt.openPluginsFolder')+' ↗';
-      imp.onclick=()=>window.observer.openFiles('plugins');
-    }else{
-      imp.onclick=null;
-      imp.dataset.import=kind;
-      imp.textContent=kind==='datapack'?t('cnt.importZip'):(isPumpkin&&kind==='plugin'?t('cnt.importPlugin'):t('cnt.importJar'));
-    }
+    imp.onclick=null;
+    imp.dataset.import=kind;
+    imp.textContent=kind==='datapack'?t('cnt.importZip'):(isPumpkin&&kind==='plugin'?t('cnt.importPlugin'):t('cnt.importJar'));
   }
   if(open&&CONTENT_META[kind])open.dataset.open=CONTENT_META[kind].folder;
   if(mkt){
     mkt.dataset.marketJump=kind;
-    mkt.hidden=isHorizon&&kind==='plugin';
+    mkt.hidden=false;
   }
 }
 function jumpToMarket(kind,initialQuery){
@@ -243,6 +244,7 @@ function setContentKind(kind){
   // with the mod/plugin lists.
   const dpBox=$('#dpOrderBox'); if(dpBox) dpBox.hidden=kind!=='datapack';
   if(kind==='datapack') renderDatapackOrder();
+  renderConflictBanner();
   filterContentList();
 }
 // v6.0.0 C5c: read the enabled datapack list from level.dat (readDatapackOrder) and paint it with
@@ -557,28 +559,23 @@ function renderFiles(id, files, kind) {
   if (!node) return;
   if (!files.length) {
     node._renderedHtml = '';
-    const { isPumpkin, isHorizon } = contentEngineFlags();
+    const { isPumpkin } = contentEngineFlags();
 
-    if (isHorizon && kind === 'plugin') {
-      node.innerHTML = `<li class="empty"><div><b>${esc(t('cnt.emptyNativePT'))}</b><span>${esc(t('cnt.emptyHorizonPS'))}</span></div><div class="empty-actions"><button type="button" class="btn sm secondary" data-open="plugins">${esc(t('cnt.openPluginsFolder'))} ↗</button></div></li>`;
-      node.querySelectorAll('[data-open="plugins"]').forEach(b => b.onclick = () => window.observer.openFiles('plugins'));
-    } else {
-      const [tk, sk] = (isPumpkin && kind === 'plugin') ? ['cnt.emptyNativePT', 'cnt.emptyPumpkinPS'] : (CONTENT_HINTS[kind] || ['cnt.emptyPT', 'cnt.emptyPS']);
-      const importLabel = kind === 'datapack' ? t('cnt.importZip') : (isPumpkin && kind === 'plugin' ? t('cnt.importPlugin') : t('cnt.importJar'));
-      node.innerHTML = `<li class="empty"><div><b>${esc(t(tk))}</b><span>${esc(t(sk))}</span></div><div class="empty-actions"><button class="btn sm primary" data-empty-import="${esc(kind)}">${esc(importLabel)}</button><button class="text-btn" data-market-jump="${esc(kind)}">${esc(t('cnt.market'))}</button></div></li>`;
-      if (kind) {
-        node.querySelectorAll('[data-empty-import]').forEach(b => b.onclick = async () => {
-          if (state.running && !await confirmDialog({ title: importLabel, body: t('cnt.confirmRunningImport'), ok: t('cnt.import') })) return;
-          window.observer.importContent(kind).then(r => {
-            if (r.ok) {
-              state.files = r.files;
-              refreshUI();
-              toast(t('toast.imported'), 'success');
-            } else if (!r.cancelled) toast(r.error, 'error');
-          });
+    const [tk, sk] = (isPumpkin && kind === 'plugin') ? ['cnt.emptyNativePT', 'cnt.emptyPumpkinPS'] : (CONTENT_HINTS[kind] || ['cnt.emptyPT', 'cnt.emptyPS']);
+    const importLabel = kind === 'datapack' ? t('cnt.importZip') : (isPumpkin && kind === 'plugin' ? t('cnt.importPlugin') : t('cnt.importJar'));
+    node.innerHTML = `<li class="empty"><div><b>${esc(t(tk))}</b><span>${esc(t(sk))}</span></div><div class="empty-actions"><button class="btn sm primary" data-empty-import="${esc(kind)}">${esc(importLabel)}</button><button class="text-btn" data-market-jump="${esc(kind)}">${esc(t('cnt.market'))}</button></div></li>`;
+    if (kind) {
+      node.querySelectorAll('[data-empty-import]').forEach(b => b.onclick = async () => {
+        if (state.running && !await confirmDialog({ title: importLabel, body: t('cnt.confirmRunningImport'), ok: t('cnt.import') })) return;
+        window.observer.importContent(kind).then(r => {
+          if (r.ok) {
+            state.files = r.files;
+            refreshUI();
+            toast(t('toast.imported'), 'success');
+          } else if (!r.cancelled) toast(r.error, 'error');
         });
-        node.querySelectorAll('[data-market-jump]').forEach(b => b.onclick = () => jumpToMarket(b.dataset.marketJump));
-      }
+      });
+      node.querySelectorAll('[data-market-jump]').forEach(b => b.onclick = () => jumpToMarket(b.dataset.marketJump));
     }
     updateContentToolbarState();
     return;
