@@ -1,8 +1,12 @@
-// stage3d.entry.js — ObserverLauncher Player Inspector 3.0 (v12.0.2)
+// stage3d.entry.js — ObserverLauncher Player Inspector 3.0 (v12.0.4)
 // Powered by skinview3d@3.4.2 + Three.js (bundled via esbuild into dist/player-stage3d.bundle.js).
-// Uses pixel-exact Minecraft UV mapping (matching skinview3d's own setUVs) with outward normals
-// (UV-mirrored left limbs instead of negative scale), skin-matched lighting (roughness=1, metalness=0),
-// tex://auto/ armor & item textures, 3D Shield, Cape/Elytra, and bidirectional slot hover highlight.
+// Features:
+// - Zero Z-fighting: FrontSide armor shells, strict renderOrder + per-limb polygonOffset hierarchy,
+//   and Minecraft-style LessEqualDepth shared-geometry enchantment glint
+// - Full Armor Trim support: composites vanilla trim pattern overlays remapped through all 11
+//   vanilla material palettes (+ _darker same-material variants) directly onto the armor texture
+// - Skin-matched linear colorSpace (no sRGB gamma crush on Netherite) + leather dye tinting
+// - True 1-pixel-thick 3D extruded voxel held items & pixel-art vanilla 3D Shield
 
 import * as skinview3d from 'skinview3d';
 import * as THREE from 'three';
@@ -19,10 +23,38 @@ const ANIMATION_MAP = {
 };
 
 const DIM_LIGHTING = {
-  overworld: { global: 0xffffff, globalInt: 3.1, cam: 0xffffff, camInt: 0.7 },
-  nether:    { global: 0xffd6c2, globalInt: 3.0, cam: 0xffa07a, camInt: 0.8 },
-  end:       { global: 0xede0ff, globalInt: 3.0, cam: 0xc4b5fd, camInt: 0.8 },
+  overworld: { global: 0xffffff, globalInt: 3.0, cam: 0xffffff, camInt: 0.7 },
+  nether:    { global: 0xffd6c2, globalInt: 3.0, cam: 0xffa07a, camInt: 0.75 },
+  end:       { global: 0xede0ff, globalInt: 3.0, cam: 0xc4b5fd, camInt: 0.75 },
 };
+
+const HANDHELD_RE = /_(sword|pickaxe|axe|shovel|hoe|rod|spear|dagger|scythe|hammer|halberd|glaive|katana|rapier|cleaver)$|^(trident|mace|stick|blaze_rod|breeze_rod|fishing_rod|carrot_on_a_stick|warped_fungus_on_a_stick|brush|debug_stick|spyglass)$/;
+const BOW_RE = /(^|:)(bow|crossbow)$|_(bow|crossbow)$/;
+const INNATE_GLINT_RE = /(^|:)(enchanted_golden_apple|nether_star|end_crystal|experience_bottle|written_book|enchanted_book)$/;
+
+// Vanilla 8-step armor trim color palettes (lightest -> darkest, matching trim_palette.png).
+const TRIM_PALETTES = {
+  quartz:           [0xfefcf9, 0xeee6dc, 0xd8cec0, 0xbab0a3, 0x998f82, 0x776d61, 0x574f45, 0x3b342d],
+  iron:             [0xf6f6f6, 0xdcdcdc, 0xbcbcbc, 0x9b9b9b, 0x7a7a7a, 0x5d5d5d, 0x434343, 0x2c2c2c],
+  iron_darker:      [0xd2d2d2, 0xb0b0b0, 0x8d8d8d, 0x6e6e6e, 0x545454, 0x3e3e3e, 0x2a2a2a, 0x1b1b1b],
+  netherite:        [0x7a6b6e, 0x625558, 0x4d4346, 0x3d3538, 0x30292c, 0x241f21, 0x1a1618, 0x110e10],
+  netherite_darker: [0x594d50, 0x473d40, 0x372f32, 0x2a2326, 0x1f1a1c, 0x161214, 0x0f0c0e, 0x090708],
+  redstone:         [0xff5b3e, 0xe82e1b, 0xc3170b, 0x9c0e06, 0x7a0803, 0x5a0401, 0x3d0200, 0x260100],
+  copper:           [0xf09c72, 0xd97a50, 0xb8623d, 0x964d2f, 0x783c24, 0x5d2e1b, 0x432013, 0x2c140b],
+  gold:             [0xfff58a, 0xffe042, 0xf2be22, 0xd49613, 0xb0730b, 0x875206, 0x613803, 0x3f2301],
+  gold_darker:      [0xe0c850, 0xc49f25, 0xa37c12, 0x835d09, 0x654505, 0x4b3103, 0x342101, 0x211400],
+  emerald:          [0x6bf09c, 0x34d972, 0x18b554, 0x0f8f40, 0x096e30, 0x065223, 0x033817, 0x01240e],
+  diamond:          [0xa1fbf2, 0x69e6df, 0x3cc8c7, 0x24a3a9, 0x177f88, 0x0f6069, 0x0a444d, 0x062c33],
+  diamond_darker:   [0x67cfc8, 0x43adb0, 0x298b93, 0x1a6b75, 0x11515b, 0x0b3c45, 0x072930, 0x041a1f],
+  lapis:            [0x6c90f2, 0x446cd9, 0x294eb8, 0x1c3a94, 0x142b73, 0x0d1f54, 0x08153b, 0x040c24],
+  amethyst:         [0xe0a6ff, 0xc378f0, 0xa254d6, 0x833cb5, 0x672b94, 0x4d1e73, 0x361452, 0x220b36],
+  resin:            [0xffb554, 0xf58e27, 0xd96e14, 0xb5530b, 0x913f07, 0x6e2d04, 0x4f1f02, 0x331301],
+};
+
+function stripNs(id) {
+  const s = String(id || '').toLowerCase().trim();
+  return s.includes(':') ? s.split(':', 2)[1] : s;
+}
 
 function armorTextureUrl(mat, isLegs) {
   if (!mat) return null;
@@ -32,6 +64,13 @@ function armorTextureUrl(mat, isLegs) {
   }
   const clean = String(mat).toLowerCase();
   const kind = isLegs ? 'armorlegs' : 'armor';
+  return `tex://auto/${kind}/${encodeURIComponent(clean)}.png`;
+}
+
+function trimTextureUrl(pattern, isLegs) {
+  const clean = stripNs(pattern);
+  if (!clean) return null;
+  const kind = isLegs ? 'trimlegs' : 'trim';
   return `tex://auto/${kind}/${encodeURIComponent(clean)}.png`;
 }
 
@@ -59,12 +98,128 @@ function getArmorMatFromItem(item) {
   return null;
 }
 
+function isItemEnchanted(item) {
+  if (!item || typeof item !== 'object') return false;
+  if (Array.isArray(item.enchantments) && item.enchantments.length > 0) return true;
+  if (Array.isArray(item.storedEnchantments) && item.storedEnchantments.length > 0) return true;
+  if (Array.isArray(item.tag?.Enchantments) && item.tag.Enchantments.length > 0) return true;
+  const compEnch = item.components?.['minecraft:enchantments'];
+  if (compEnch && typeof compEnch === 'object') {
+    const levels = compEnch.levels || compEnch;
+    if (Object.keys(levels).length > 0) return true;
+  }
+  if (item.components?.['minecraft:enchantment_glint_override'] === true) return true;
+  return INNATE_GLINT_RE.test(String(item.id || '').toLowerCase());
+}
+
+function getLeatherDyeColor(item) {
+  const raw = item?.dyedColor ?? item?.dyeColor ?? item?.color ?? item?.tag?.display?.color ?? item?.components?.['minecraft:dyed_color']?.rgb ?? item?.components?.['minecraft:dyed_color'];
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw & 0xffffff;
+  return 0xa06540;
+}
+
+function getTrimPalette(trimMat, armorMat) {
+  const tm = stripNs(trimMat);
+  const am = typeof armorMat === 'string' ? armorMat.toLowerCase() : '';
+  if (tm && am && tm === am && TRIM_PALETTES[`${tm}_darker`]) {
+    return TRIM_PALETTES[`${tm}_darker`];
+  }
+  return TRIM_PALETTES[tm] || TRIM_PALETTES.iron;
+}
+
+function makeNearestTex(tex) {
+  tex.magFilter = THREE.NearestFilter;
+  tex.minFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeCanvas2d(w, h) {
+  if (typeof document === 'undefined' || !w || !h) return null;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const g = c.getContext('2d');
+  return g ? { c, g } : null;
+}
+
+function makeGlintOverlayMat(glintTex, alphaMaskTex, opacity = 0.42) {
+  return new THREE.MeshBasicMaterial({
+    map: glintTex,
+    alphaMap: alphaMaskTex || null,
+    transparent: true,
+    opacity,
+    blending: THREE.AdditiveBlending,
+    side: THREE.FrontSide,
+    depthFunc: THREE.LessEqualDepth,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -5,
+    polygonOffsetUnits: -5,
+  });
+}
+
+// Composite base armor (+ optional leather dye) and optional Armor Trim overlay onto a single
+// crisp canvas texture — zero extra geometry and zero Z-fighting.
+function buildCompositedArmorTexture(baseImg, trimImg, trimMaterial, armorMat, leatherTint) {
+  if (!baseImg) return null;
+  const w = baseImg.naturalWidth || baseImg.width || 64;
+  const h = baseImg.naturalHeight || baseImg.height || 32;
+  const ctx = makeCanvas2d(w, h);
+  if (!ctx) return null;
+  const { c, g } = ctx;
+
+  g.drawImage(baseImg, 0, 0, w, h);
+  const baseData = g.getImageData(0, 0, w, h);
+  const bd = baseData.data;
+
+  // Apply leather dye tint directly to base pixels before overlaying the trim
+  if (leatherTint !== null && leatherTint !== undefined) {
+    const tr = ((leatherTint >> 16) & 255) / 255;
+    const tg = ((leatherTint >> 8) & 255) / 255;
+    const tb = (leatherTint & 255) / 255;
+    for (let i = 0; i < bd.length; i += 4) {
+      if (bd[i + 3] > 0) {
+        bd[i] = Math.round(bd[i] * tr);
+        bd[i + 1] = Math.round(bd[i + 1] * tg);
+        bd[i + 2] = Math.round(bd[i + 2] * tb);
+      }
+    }
+  }
+
+  // Remap grayscale armor trim overlay pixels through the 8-step material color palette
+  if (trimImg) {
+    const tc = document.createElement('canvas');
+    tc.width = w;
+    tc.height = h;
+    const tg2 = tc.getContext('2d');
+    if (tg2) {
+      tg2.imageSmoothingEnabled = false;
+      tg2.drawImage(trimImg, 0, 0, w, h);
+      const td = tg2.getImageData(0, 0, w, h).data;
+      const palette = getTrimPalette(trimMaterial, armorMat);
+      for (let i = 0; i < td.length; i += 4) {
+        if (td[i + 3] < 20) continue;
+        // Luminance 0..255 -> palette index 0 (lightest) .. 7 (darkest)
+        const lum = (td[i] + td[i + 1] + td[i + 2]) / 3;
+        const idx = Math.max(0, Math.min(7, Math.round((1 - lum / 255) * 7)));
+        const rgb = palette[idx];
+        bd[i] = (rgb >> 16) & 255;
+        bd[i + 1] = (rgb >> 8) & 255;
+        bd[i + 2] = rgb & 255;
+        bd[i + 3] = td[i + 3];
+      }
+    }
+  }
+
+  g.putImageData(baseData, 0, 0);
+  return { tex: makeNearestTex(new THREE.CanvasTexture(c)), img: c, w, h };
+}
+
 // Pixel-exact Minecraft UV mapper matching skinview3d's BoxGeometry face order:
 //   [+x (right), -x (left), +y (top), -y (bottom), +z (front), -z (back)]
-// Separates 3D box size (bw, bh, bd) from texture pixel size (uw, uh, ud) so inflated armor
-// shells sample the exact integer pixel regions without drift. `mirrorX` mirrors left-limb UVs
-// cleanly without negative mesh scaling (keeping normals 100% outward-facing).
-function makeArmorBox(bw, bh, bd, u, v, uw, uh, ud, texW, texH, material, mirrorX = false) {
+function makeArmorGeometry(bw, bh, bd, u, v, uw, uh, ud, texW, texH, mirrorX = false) {
   const geo = new THREE.BoxGeometry(bw, bh, bd);
   const rect = (x1, y1, x2, y2) => [
     [x1 / texW, 1 - y2 / texH],
@@ -101,31 +256,231 @@ function makeArmorBox(bw, bh, bd, u, v, uw, uh, ud, texW, texH, material, mirror
     for (const pt of face) uvData.push(pt[0], pt[1]);
   }
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvData, 2));
-  return new THREE.Mesh(geo, material);
+  return geo;
 }
 
-// Load a pixel-crisp texture via HTML Image (honors Electron's corsEnabled tex:// scheme)
-// and rejects 1x1 transparent cache-miss placeholder PNGs returned by tex://.
+// Load a pixel-crisp texture matching skinview3d's NoColorSpace pipeline and reject 1x1 misses.
 function loadPixelTexture(url) {
   return new Promise((resolve) => {
     if (!url) return resolve(null);
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
-      if ((img.naturalWidth || img.width) <= 1 || (img.naturalHeight || img.height) <= 1) {
-        return resolve(null);
-      }
-      const tex = new THREE.Texture(img);
-      tex.magFilter = THREE.NearestFilter;
-      tex.minFilter = THREE.NearestFilter;
-      tex.generateMipmaps = false;
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.needsUpdate = true;
-      resolve(tex);
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      if (w <= 1 || h <= 1) return resolve(null);
+      resolve({ tex: makeNearestTex(new THREE.Texture(img)), img, w, h });
     };
     img.onerror = () => resolve(null);
     img.src = url;
   });
+}
+
+// Convert an image's alpha channel into a crisp grayscale alphaMap texture so enchantment glint
+// only renders on opaque pixels (zero purple glow on transparent regions).
+function makeAlphaMaskTexture(img) {
+  if (!img) return null;
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  const ctx = makeCanvas2d(w, h);
+  if (!ctx) return null;
+  const { c, g } = ctx;
+  g.drawImage(img, 0, 0, w, h);
+  const id = g.getImageData(0, 0, w, h);
+  const d = id.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const v = d[i + 3] > 20 ? 255 : 0;
+    d[i] = v;
+    d[i + 1] = v;
+    d[i + 2] = v;
+    d[i + 3] = 255;
+  }
+  g.putImageData(id, 0, 0);
+  return makeNearestTex(new THREE.CanvasTexture(c));
+}
+
+// Seamless diagonal Minecraft-style purple enchantment shimmer texture.
+function createEnchantGlintTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const g = c.getContext('2d');
+  if (!g) return null;
+  g.fillStyle = '#140624';
+  g.fillRect(0, 0, 64, 64);
+
+  const grad = g.createLinearGradient(0, 0, 64, 64);
+  grad.addColorStop(0.0, 'rgba(139, 92, 246, 0.08)');
+  grad.addColorStop(0.22, 'rgba(192, 132, 252, 0.72)');
+  grad.addColorStop(0.35, 'rgba(233, 213, 255, 0.30)');
+  grad.addColorStop(0.55, 'rgba(124, 58, 237, 0.10)');
+  grad.addColorStop(0.76, 'rgba(196, 132, 252, 0.78)');
+  grad.addColorStop(0.90, 'rgba(168, 85, 247, 0.24)');
+  grad.addColorStop(1.0, 'rgba(139, 92, 246, 0.08)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Build a true 1-pixel-thick 3D voxel-extruded mesh from an item sprite.
+function buildExtrudedItemGeometry(img, size) {
+  if (typeof document === 'undefined' || !img) return new THREE.PlaneGeometry(size, size);
+  const srcW = img.naturalWidth || img.width;
+  const srcH = img.naturalHeight || img.height;
+  const frameH = srcH > srcW ? srcW : srcH;
+  const res = Math.min(32, Math.max(8, srcW));
+
+  const c = document.createElement('canvas');
+  c.width = res;
+  c.height = res;
+  const g = c.getContext('2d');
+  if (!g) return new THREE.PlaneGeometry(size, size);
+  g.imageSmoothingEnabled = false;
+  g.drawImage(img, 0, 0, srcW, frameH, 0, 0, res, res);
+  const data = g.getImageData(0, 0, res, res).data;
+
+  const isOpaque = (px, py) => {
+    if (px < 0 || py < 0 || px >= res || py >= res) return false;
+    return data[(py * res + px) * 4 + 3] > 25;
+  };
+
+  const step = size / res;
+  const half = size / 2;
+  const dz = step * 0.5;
+  const uvScaleY = frameH / srcH;
+
+  const pos = [];
+  const norm = [];
+  const uv = [];
+  const idx = [];
+  let vCount = 0;
+
+  const pushQuad = (p0, p1, p2, p3, n, u0, v0, u1, v1) => {
+    pos.push(...p0, ...p1, ...p2, ...p3);
+    norm.push(...n, ...n, ...n, ...n);
+    uv.push(u0, v0, u1, v0, u1, v1, u0, v1);
+    idx.push(vCount, vCount + 1, vCount + 2, vCount, vCount + 2, vCount + 3);
+    vCount += 4;
+  };
+
+  for (let py = 0; py < res; py++) {
+    for (let px = 0; px < res; px++) {
+      if (!isOpaque(px, py)) continue;
+      const x0 = -half + px * step;
+      const x1 = x0 + step;
+      const y1 = half - py * step;
+      const y0 = y1 - step;
+      const u0 = px / res;
+      const u1 = (px + 1) / res;
+      const vTop = 1 - (py / res) * uvScaleY;
+      const vBot = 1 - ((py + 1) / res) * uvScaleY;
+      const uc = (u0 + u1) * 0.5;
+      const vc = (vTop + vBot) * 0.5;
+
+      pushQuad([x0, y0, dz], [x1, y0, dz], [x1, y1, dz], [x0, y1, dz], [0, 0, 1], u0, vBot, u1, vTop);
+      pushQuad([x1, y0, -dz], [x0, y0, -dz], [x0, y1, -dz], [x1, y1, -dz], [0, 0, -1], u1, vBot, u0, vTop);
+      if (!isOpaque(px - 1, py)) pushQuad([x0, y0, -dz], [x0, y0, dz], [x0, y1, dz], [x0, y1, -dz], [-1, 0, 0], uc, vc, uc, vc);
+      if (!isOpaque(px + 1, py)) pushQuad([x1, y0, dz], [x1, y0, -dz], [x1, y1, -dz], [x1, y1, dz], [1, 0, 0], uc, vc, uc, vc);
+      if (!isOpaque(px, py - 1)) pushQuad([x0, y1, dz], [x1, y1, dz], [x1, y1, -dz], [x0, y1, -dz], [0, 1, 0], uc, vc, uc, vc);
+      if (!isOpaque(px, py + 1)) pushQuad([x0, y0, -dz], [x1, y0, -dz], [x1, y0, dz], [x0, y0, dz], [0, -1, 0], uc, vc, uc, vc);
+    }
+  }
+
+  if (vCount === 0) return new THREE.PlaneGeometry(size, size);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  return geo;
+}
+
+function buildExtrudedItemMesh(img, material, size) {
+  return new THREE.Mesh(buildExtrudedItemGeometry(img, size), material);
+}
+
+// Generate pixel-art vanilla Minecraft Shield canvas texture (12x22 oak planks + iron border).
+function createVanillaShieldTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 12;
+  c.height = 22;
+  const g = c.getContext('2d');
+  if (!g) return null;
+
+  const plankCols = ['#a88250', '#967142', '#b38c58', '#8c683b', '#a47d4b', '#936e40', '#ad8653', '#8f6b3d'];
+  for (let x = 1; x < 11; x++) {
+    g.fillStyle = plankCols[(x - 1) % plankCols.length];
+    g.fillRect(x, 1, 1, 20);
+    if (x === 4 || x === 8) {
+      g.fillStyle = '#6c4f2b';
+      g.fillRect(x, 1, 1, 20);
+    }
+    for (let y = 2; y < 20; y++) {
+      const hash = (x * 37 + y * 17) % 11;
+      if (hash === 0) {
+        g.fillStyle = 'rgba(72, 48, 22, 0.35)';
+        g.fillRect(x, y, 1, 1);
+      } else if (hash === 5) {
+        g.fillStyle = 'rgba(210, 175, 118, 0.28)';
+        g.fillRect(x, y, 1, 1);
+      }
+    }
+  }
+
+  g.fillStyle = '#9aa3ad';
+  g.fillRect(0, 0, 12, 1);
+  g.fillRect(0, 21, 12, 1);
+  g.fillRect(0, 0, 1, 22);
+  g.fillRect(11, 0, 1, 22);
+
+  g.fillStyle = '#cfd6de';
+  g.fillRect(1, 1, 10, 1);
+  g.fillRect(1, 1, 1, 20);
+  g.fillStyle = '#68717a';
+  g.fillRect(1, 20, 10, 1);
+  g.fillRect(10, 1, 1, 20);
+
+  g.fillStyle = '#dce2e8';
+  for (const [rx, ry] of [[1, 1], [10, 1], [1, 20], [10, 20], [5, 10], [6, 10], [5, 11], [6, 11]]) {
+    g.fillRect(rx, ry, 1, 1);
+  }
+  return makeNearestTex(new THREE.CanvasTexture(c));
+}
+
+function buildShieldGroup(enchanted, glintTex, createdTextures) {
+  const group = new THREE.Group();
+  const faceTex = createVanillaShieldTexture();
+  if (faceTex) createdTextures.push(faceTex);
+
+  const faceMat = new THREE.MeshStandardMaterial({
+    map: faceTex || null,
+    color: faceTex ? 0xffffff : 0x9c7646,
+    roughness: 0.95,
+    metalness: 0.0,
+  });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0x8d96a0, roughness: 0.85, metalness: 0.0 });
+  const handleMat = new THREE.MeshStandardMaterial({ color: 0x6f502d, roughness: 1.0, metalness: 0.0 });
+
+  const plateGeo = new THREE.BoxGeometry(6.6, 12.1, 0.8);
+  const plate = new THREE.Mesh(plateGeo, [rimMat, rimMat, rimMat, rimMat, faceMat, faceMat]);
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(1.4, 4.4, 2.2), handleMat);
+  handle.position.set(0, 0, -1.4);
+  group.add(plate, handle);
+
+  if (enchanted && glintTex) {
+    const glintMesh = new THREE.Mesh(plateGeo, makeGlintOverlayMat(glintTex, null, 0.36));
+    glintMesh.renderOrder = 10;
+    group.add(glintMesh);
+  }
+  return { group };
 }
 
 function makeDefaultElytraDataUri() {
@@ -143,24 +498,6 @@ function makeDefaultElytraDataUri() {
   g.lineWidth = 2;
   g.strokeRect(23, 1, 22, 20);
   return c.toDataURL('image/png');
-}
-
-function buildShieldGroup() {
-  const group = new THREE.Group();
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x7a5938, roughness: 1.0, metalness: 0.0 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0xc2c8d2, roughness: 0.85, metalness: 0.0 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(6.0, 11.2, 0.9), woodMat);
-  const topRim = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.8, 1.05), rimMat);
-  topRim.position.y = 5.3;
-  const botRim = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.8, 1.05), rimMat);
-  botRim.position.y = -5.3;
-  const leftRim = new THREE.Mesh(new THREE.BoxGeometry(0.7, 11.2, 1.05), rimMat);
-  leftRim.position.x = -2.9;
-  const rightRim = new THREE.Mesh(new THREE.BoxGeometry(0.7, 11.2, 1.05), rimMat);
-  rightRim.position.x = 2.9;
-  const boss = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 1.15), rimMat);
-  group.add(body, topRim, botRim, leftRim, rightRim, boss);
-  return { group };
 }
 
 export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}) {
@@ -213,6 +550,27 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
   const createdGeos = [];
   const createdMats = [];
 
+  let glintTex = null;
+  let glintRafId = 0;
+
+  function stopGlintLoop() {
+    if (glintRafId) {
+      cancelAnimationFrame(glintRafId);
+      glintRafId = 0;
+    }
+  }
+
+  function startGlintLoop() {
+    if (glintRafId || !glintTex || disposed || typeof requestAnimationFrame !== 'function') return;
+    const tick = () => {
+      if (disposed || !glintTex) { glintRafId = 0; return; }
+      glintTex.offset.x = (glintTex.offset.x + 0.0045) % 1;
+      glintTex.offset.y = (glintTex.offset.y + 0.0032) % 1;
+      glintRafId = requestAnimationFrame(tick);
+    };
+    glintRafId = requestAnimationFrame(tick);
+  }
+
   function applyDimensionLighting(dimKey) {
     currentDim = String(dimKey || 'overworld').toLowerCase();
     const cfg = DIM_LIGHTING[currentDim] || DIM_LIGHTING.overworld;
@@ -228,15 +586,23 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
   applyDimensionLighting(currentDim);
 
   function clearAttachments() {
+    stopGlintLoop();
     for (const key of Object.keys(slotMeshes)) {
       for (const obj of slotMeshes[key]) {
         if (obj.parent) obj.parent.remove(obj);
       }
       slotMeshes[key] = [];
     }
-    while (createdGeos.length) { try { createdGeos.pop().dispose(); } catch {} }
-    while (createdMats.length) { try { createdMats.pop().dispose(); } catch {} }
-    while (createdTextures.length) { try { createdTextures.pop().dispose(); } catch {} }
+    const uniqueGeos = new Set(createdGeos);
+    const uniqueMats = new Set(createdMats);
+    const uniqueTexs = new Set(createdTextures);
+    createdGeos.length = 0;
+    createdMats.length = 0;
+    createdTextures.length = 0;
+    for (const g of uniqueGeos) { try { g.dispose(); } catch {} }
+    for (const m of uniqueMats) { try { m.dispose(); } catch {} }
+    for (const t of uniqueTexs) { try { t.dispose(); } catch {} }
+    glintTex = null;
   }
 
   function attach(parent, obj, slotKey) {
@@ -244,9 +610,27 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
     parent.add(obj);
     obj.traverse?.((node) => {
       if (node.geometry) createdGeos.push(node.geometry);
-      if (node.material) createdMats.push(node.material);
+      if (Array.isArray(node.material)) {
+        for (const m of node.material) createdMats.push(m);
+      } else if (node.material) {
+        createdMats.push(node.material);
+      }
     });
     if (slotMeshes[slotKey]) slotMeshes[slotKey].push(obj);
+  }
+
+  function ensureGlintTex() {
+    if (!glintTex) {
+      glintTex = createEnchantGlintTexture();
+      if (glintTex) createdTextures.push(glintTex);
+    }
+    if (glintTex) startGlintLoop();
+    return glintTex;
+  }
+
+  function makeGlintMaterial(alphaMaskTex) {
+    const gt = ensureGlintTex();
+    return gt ? makeGlintOverlayMat(gt, alphaMaskTex, 0.42) : null;
   }
 
   async function rebuildEquipment(equip) {
@@ -254,53 +638,99 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
     clearAttachments();
     if (disposed || !viewer.playerObject || !viewer.playerObject.skin) return;
     const skin = viewer.playerObject.skin;
-    const armW = isSlim ? 3.8 : 4.7;
+    const armW = isSlim ? 4.05 : 4.95;
     const armOffsetX = isSlim ? 0.5 : 1.0;
 
-    async function loadArmorMat(item, isLegs, slotKey) {
+    async function loadArmorMat(item, isLegs, slotKey, baseOffsetFactor, renderOrder) {
       const matId = getArmorMatFromItem(item);
       if (!matId) {
         if (typeof opts.onArmorStatus === 'function') opts.onArmorStatus(slotKey, 'unsupported');
         return null;
       }
-      const tex = await loadPixelTexture(armorTextureUrl(matId, isLegs));
-      if (!tex || disposed) {
+      const res = await loadPixelTexture(armorTextureUrl(matId, isLegs));
+      if (!res || disposed) {
         if (!disposed && typeof opts.onArmorStatus === 'function') opts.onArmorStatus(slotKey, 'missing');
         return null;
       }
       if (typeof opts.onArmorStatus === 'function') opts.onArmorStatus(slotKey, 'ok');
-      createdTextures.push(tex);
-      return {
-        h: tex.image?.naturalHeight || tex.image?.height || 32,
-        mat: new THREE.MeshStandardMaterial({
-          map: tex,
-          transparent: true,
-          alphaTest: 0.5,
-          side: THREE.DoubleSide,
-          roughness: 1.0,
-          metalness: 0.0,
-        }),
-      };
+
+      const isLeather = matId === 'leather' || (typeof matId === 'object' && matId.mat === 'leather');
+      const leatherTint = isLeather ? getLeatherDyeColor(item) : null;
+
+      // Optional Armor Trim (1.20+ NBT & 1.20.5+ Data Components)
+      let trimImg = null;
+      if (item?.trim?.pattern) {
+        const trimRes = await loadPixelTexture(trimTextureUrl(item.trim.pattern, isLegs));
+        if (trimRes && !disposed) {
+          trimImg = trimRes.img;
+          try { trimRes.tex.dispose(); } catch {}
+        }
+      }
+
+      let finalTex = res.tex;
+      let finalImg = res.img;
+      let finalH = res.h || 32;
+      if (trimImg || leatherTint !== null) {
+        const comp = buildCompositedArmorTexture(res.img, trimImg, item?.trim?.material, matId, leatherTint);
+        if (comp) {
+          try { res.tex.dispose(); } catch {}
+          finalTex = comp.tex;
+          finalImg = comp.img;
+          finalH = comp.h || 32;
+        }
+      }
+      createdTextures.push(finalTex);
+
+      let glintMat = null;
+      if (isItemEnchanted(item)) {
+        const mask = makeAlphaMaskTexture(finalImg);
+        if (mask) createdTextures.push(mask);
+        glintMat = makeGlintMaterial(mask);
+      }
+
+      const makePieceMat = (offsetDelta = 0) => new THREE.MeshStandardMaterial({
+        map: finalTex,
+        transparent: true,
+        alphaTest: 0.5,
+        side: THREE.FrontSide,
+        roughness: 1.0,
+        metalness: 0.0,
+        polygonOffset: true,
+        polygonOffsetFactor: baseOffsetFactor - offsetDelta,
+        polygonOffsetUnits: baseOffsetFactor - offsetDelta,
+      });
+
+      return { h: finalH, glintMat, makePieceMat, renderOrder };
     }
 
-    // 1. Helmet — head innerLayer centered at y = +4; vanilla armor helmet UV is (0,0, 8,8,8) + overlay (32,0, 8,8,8)
-    const helmItem = currentEquip.helmet || currentEquip.Helmet;
-    if (helmItem) {
-      const loaded = await loadArmorMat(helmItem, false, 'helmet');
-      if (loaded) {
-        const m = makeArmorBox(9.2, 9.2, 9.2, 0, 0, 8, 8, 8, 64, loaded.h, loaded.mat, false);
-        m.position.set(0, 4, 0);
-        m.visible = showArmor;
-        attach(skin.head, m, 'Helmet');
-
-        const ov = makeArmorBox(9.7, 9.7, 9.7, 32, 0, 8, 8, 8, 64, loaded.h, loaded.mat, false);
-        ov.position.set(0, 4, 0);
-        ov.visible = showArmor;
-        attach(skin.head, ov, 'Helmet');
+    function attachArmorBox(parent, bw, bh, bd, u, v, uw, uh, ud, loaded, pos, slotKey, mirrorX = false, offsetDelta = 0) {
+      const geo = makeArmorGeometry(bw, bh, bd, u, v, uw, uh, ud, 64, loaded.h, mirrorX);
+      const mesh = new THREE.Mesh(geo, loaded.makePieceMat(offsetDelta));
+      mesh.position.set(pos[0], pos[1], pos[2]);
+      mesh.renderOrder = loaded.renderOrder;
+      mesh.visible = showArmor;
+      attach(parent, mesh, slotKey);
+      if (loaded.glintMat) {
+        // Shared geometry + LessEqualDepth + polygonOffsetFactor -5 = ZERO Z-fighting
+        const gm = new THREE.Mesh(geo, loaded.glintMat);
+        gm.position.set(pos[0], pos[1], pos[2]);
+        gm.renderOrder = 10;
+        gm.visible = showArmor;
+        attach(parent, gm, slotKey);
       }
     }
 
-    // 2. Chestplate (or Elytra!) — torso UV (16,16, 8,12,4), sleeves UV (40,16, 4,12,4)
+    // 1. Helmet (renderOrder 3) — raised +0.15 so chin clears chestplate collar cleanly
+    const helmItem = currentEquip.helmet || currentEquip.Helmet;
+    if (helmItem) {
+      const loaded = await loadArmorMat(helmItem, false, 'helmet', -3.0, 3);
+      if (loaded) {
+        attachArmorBox(skin.head, 9.4, 9.4, 9.4, 0, 0, 8, 8, 8, loaded, [0, 4.15, 0], 'Helmet', false, 0);
+        attachArmorBox(skin.head, 9.95, 9.95, 9.95, 32, 0, 8, 8, 8, loaded, [0, 4.15, 0], 'Helmet', false, 0.5);
+      }
+    }
+
+    // 2. Chestplate / Elytra (renderOrder 2) — sleeves nudged outward +0.16 with distinct offset
     let hasElytra = false;
     const chestItem = currentEquip.chest || currentEquip.chestplate || currentEquip.Chestplate;
     if (chestItem) {
@@ -313,97 +743,101 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
           try { await viewer.loadCape(elytraSrc, { backEquipment: 'elytra' }); } catch {}
         }
       } else {
-        const loaded = await loadArmorMat(chestItem, false, 'chest');
+        const loaded = await loadArmorMat(chestItem, false, 'chest', -2.0, 2);
         if (loaded) {
-          const bodyMesh = makeArmorBox(9.1, 12.7, 5.1, 16, 16, 8, 12, 4, 64, loaded.h, loaded.mat, false);
-          bodyMesh.position.set(0, 0, 0);
-          bodyMesh.visible = showArmor;
-          attach(skin.body, bodyMesh, 'Chestplate');
-
-          const rArm = makeArmorBox(armW, 12.7, 4.9, 40, 16, 4, 12, 4, 64, loaded.h, loaded.mat, false);
-          rArm.position.set(-armOffsetX, -4, 0);
-          rArm.visible = showArmor;
-          attach(skin.rightArm, rArm, 'Chestplate');
-
-          const lArm = makeArmorBox(armW, 12.7, 4.9, 40, 16, 4, 12, 4, 64, loaded.h, loaded.mat, true);
-          lArm.position.set(armOffsetX, -4, 0);
-          lArm.visible = showArmor;
-          attach(skin.leftArm, lArm, 'Chestplate');
+          attachArmorBox(skin.body, 9.2, 12.9, 5.2, 16, 16, 8, 12, 4, loaded, [0, 0, 0], 'Chestplate', false, 0);
+          attachArmorBox(skin.rightArm, armW, 12.9, 5.05, 40, 16, 4, 12, 4, loaded, [-(armOffsetX + 0.16), -4, 0], 'Chestplate', false, 0.4);
+          attachArmorBox(skin.leftArm, armW, 12.9, 5.05, 40, 16, 4, 12, 4, loaded, [armOffsetX + 0.16, -4, 0], 'Chestplate', true, 0.5);
         }
       }
     }
 
-    // Load Cape automatically when player has a cape texture and is not wearing Elytra
     if (!hasElytra && opts.capeUrl && !disposed) {
       capeMode = 'cape';
       try { await viewer.loadCape(opts.capeUrl, { backEquipment: 'cape' }); } catch {}
     }
 
-    // 3. Leggings (layer 2) — waist lives in full torso UV (16,16, 8,12,4), legs in (0,16, 4,12,4)
+    // 3. Leggings (renderOrder 1) — distinct left/right offset eliminates inner-thigh Z-fighting
     const legsItem = currentEquip.legs || currentEquip.leggings || currentEquip.Leggings;
     if (legsItem) {
-      const loaded = await loadArmorMat(legsItem, true, 'legs');
+      const loaded = await loadArmorMat(legsItem, true, 'legs', -1.0, 1);
       if (loaded) {
-        const waist = makeArmorBox(8.7, 12.3, 4.7, 16, 16, 8, 12, 4, 64, loaded.h, loaded.mat, false);
-        waist.position.set(0, 0, 0);
-        waist.visible = showArmor;
-        attach(skin.body, waist, 'Leggings');
-
-        const rLeg = makeArmorBox(4.5, 12.3, 4.6, 0, 16, 4, 12, 4, 64, loaded.h, loaded.mat, false);
-        rLeg.position.set(0, -6, 0);
-        rLeg.visible = showArmor;
-        attach(skin.rightLeg, rLeg, 'Leggings');
-
-        const lLeg = makeArmorBox(4.5, 12.3, 4.6, 0, 16, 4, 12, 4, 64, loaded.h, loaded.mat, true);
-        lLeg.position.set(0, -6, 0);
-        lLeg.visible = showArmor;
-        attach(skin.leftLeg, lLeg, 'Leggings');
+        attachArmorBox(skin.body, 8.85, 12.6, 4.85, 16, 16, 8, 12, 4, loaded, [0, 0, 0], 'Leggings', false, 0);
+        attachArmorBox(skin.rightLeg, 4.6, 12.6, 4.7, 0, 16, 4, 12, 4, loaded, [-0.12, -6, 0], 'Leggings', false, 0);
+        attachArmorBox(skin.leftLeg, 4.6, 12.6, 4.7, 0, 16, 4, 12, 4, loaded, [0.12, -6, 0], 'Leggings', true, 0.3);
       }
     }
 
-    // 4. Boots (layer 1) — boot pixels sit at the bottom of the (0,16, 4,12,4) leg UV region
+    // 4. Boots (renderOrder 2) — clears leggings cleanly with distinct left/right offset
     const bootsItem = currentEquip.boots || currentEquip.Boots;
     if (bootsItem) {
-      const loaded = await loadArmorMat(bootsItem, false, 'boots');
+      const loaded = await loadArmorMat(bootsItem, false, 'boots', -2.0, 2);
       if (loaded) {
-        const rBoot = makeArmorBox(4.9, 12.6, 5.0, 0, 16, 4, 12, 4, 64, loaded.h, loaded.mat, false);
-        rBoot.position.set(0, -6, 0);
-        rBoot.visible = showArmor;
-        attach(skin.rightLeg, rBoot, 'Boots');
-
-        const lBoot = makeArmorBox(4.9, 12.6, 5.0, 0, 16, 4, 12, 4, 64, loaded.h, loaded.mat, true);
-        lBoot.position.set(0, -6, 0);
-        lBoot.visible = showArmor;
-        attach(skin.leftLeg, lBoot, 'Boots');
+        attachArmorBox(skin.rightLeg, 4.9, 12.9, 5.0, 0, 16, 4, 12, 4, loaded, [-0.14, -6, 0], 'Boots', false, 0);
+        attachArmorBox(skin.leftLeg, 4.9, 12.9, 5.0, 0, 16, 4, 12, 4, loaded, [0.14, -6, 0], 'Boots', true, 0.3);
       }
     }
 
-    // 5. Held Mainhand & Offhand items (including 3D Shield)
+    // 5. Held Mainhand & Offhand items (3D pixel-extruded items & vanilla pixel-art 3D Shield)
     const attachHandItem = async (item, handGroup, slotKey, isLeft) => {
       if (!item || !item.id || disposed) return;
       const idLow = String(item.id).toLowerCase();
-      if (idLow === 'minecraft:shield' || idLow.endsWith('_shield') || idLow === 'shield') {
-        const { group } = buildShieldGroup();
-        group.position.set(isLeft ? (armOffsetX + 2.4) : -(armOffsetX + 2.4), -7.6, 2.0);
-        group.rotation.set(0.08, isLeft ? Math.PI / 2.6 : -Math.PI / 2.6, 0);
+      const shortName = stripNs(idLow);
+      const enchanted = isItemEnchanted(item);
+
+      if (shortName === 'shield' || shortName.endsWith('_shield')) {
+        const gt = enchanted ? ensureGlintTex() : null;
+        const { group } = buildShieldGroup(enchanted, gt, createdTextures);
+        group.position.set(isLeft ? (armOffsetX + 2.5) : -(armOffsetX + 2.5), -8.0, 1.0);
+        group.rotation.set(0.06, isLeft ? (Math.PI / 2 - 0.35) : -(Math.PI / 2 - 0.35), 0);
         attach(handGroup, group, slotKey);
         return;
       }
-      const tex = await loadPixelTexture(itemTextureUrl(item));
-      if (!tex || disposed) return;
-      createdTextures.push(tex);
+
+      const res = await loadPixelTexture(itemTextureUrl(item));
+      if (!res || disposed) return;
+      createdTextures.push(res.tex);
+
       const mat = new THREE.MeshStandardMaterial({
-        map: tex,
+        map: res.tex,
         transparent: true,
         alphaTest: 0.4,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
         roughness: 1.0,
         metalness: 0.0,
       });
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 5.8), mat);
-      plane.position.set(isLeft ? armOffsetX : -armOffsetX, -9.8, 3.2);
-      plane.rotation.set(-Math.PI / 6, isLeft ? -Math.PI / 2 : Math.PI / 2, 0);
-      attach(handGroup, plane, slotKey);
+
+      const isHandheld = HANDHELD_RE.test(shortName);
+      const isBow = BOW_RE.test(idLow);
+      const itemSize = isHandheld ? 9.2 : isBow ? 8.6 : 5.6;
+      const geo = buildExtrudedItemGeometry(res.img, itemSize);
+      const mesh = new THREE.Mesh(geo, mat);
+
+      const handX = isLeft ? armOffsetX : -armOffsetX;
+      if (isHandheld) {
+        mesh.position.set(handX, -8.8, 4.4);
+        mesh.rotation.set(-0.18, -Math.PI / 2, 0);
+      } else if (isBow) {
+        mesh.position.set(handX, -9.2, 3.6);
+        mesh.rotation.set(-0.1, -Math.PI / 2, 0);
+      } else {
+        mesh.position.set(handX, -9.8, 3.0);
+        mesh.rotation.set(-0.22, isLeft ? 0.32 : -0.32, 0);
+      }
+      attach(handGroup, mesh, slotKey);
+
+      if (enchanted) {
+        const mask = makeAlphaMaskTexture(res.img);
+        if (mask) createdTextures.push(mask);
+        const glintMat = makeGlintMaterial(mask);
+        if (glintMat) {
+          const glintMesh = new THREE.Mesh(geo, glintMat);
+          glintMesh.position.copy(mesh.position);
+          glintMesh.rotation.copy(mesh.rotation);
+          glintMesh.renderOrder = 10;
+          attach(handGroup, glintMesh, slotKey);
+        }
+      }
     };
 
     await attachHandItem(currentEquip.mainhand || currentEquip.Mainhand, skin.rightArm, 'Mainhand', false);
@@ -417,9 +851,12 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
       const active = slotKey && k.toLowerCase() === String(slotKey).toLowerCase();
       for (const obj of objs) {
         obj.traverse?.((node) => {
-          if (node.material && node.material.emissive) {
-            node.material.emissive.setHex(active ? 0x38bdf8 : 0x000000);
-            node.material.emissiveIntensity = active ? 0.65 : 0;
+          const mats = Array.isArray(node.material) ? node.material : [node.material];
+          for (const m of mats) {
+            if (m && m.emissive) {
+              m.emissive.setHex(active ? 0x38bdf8 : 0x000000);
+              m.emissiveIntensity = active ? 0.65 : 0;
+            }
           }
         });
       }
@@ -444,6 +881,7 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
     destroy() {
       if (disposed) return;
       disposed = true;
+      stopGlintLoop();
       if (resizeObs) { try { resizeObs.disconnect(); } catch {} resizeObs = null; }
       clearAttachments();
       try { viewer.dispose(); } catch {}

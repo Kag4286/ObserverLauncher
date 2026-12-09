@@ -338,8 +338,13 @@ async function run() {
       stageSrc.includes('tex://auto/itemmod/') &&
       stageSrc.includes('armormodlegs')
     );
-    check('stage3d aligns head armor at y=4 and builds 3D shield',
-      stageSrc.includes('m.position.set(0, 4, 0)') && stageSrc.includes('buildShieldGroup')
+    check('stage3d aligns head armor, eliminates Z-fighting, supports enchant glint, Armor Trims, 3D voxel items, and 3D shield',
+      (stageSrc.includes('[0, 4.15, 0]') || stageSrc.includes('[0, 4, 0]')) &&
+      stageSrc.includes('buildShieldGroup') &&
+      stageSrc.includes('isItemEnchanted') &&
+      stageSrc.includes('buildExtrudedItemMesh') &&
+      stageSrc.includes('TRIM_PALETTES') &&
+      stageSrc.includes('LessEqualDepth')
     );
   }
 

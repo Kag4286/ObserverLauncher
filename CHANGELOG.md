@@ -10,6 +10,17 @@ All notable changes to ObserverLauncher are documented here. Format follows
 > sync: a change lands here and in the release summary. Starting with 1.3.0, no release ships
 > without its user-facing summary.
 
+## [12.1.0] - 2026-12-09
+
+**Player Inspector 3.0 Visual Overhaul: Full Armor Trim Compositing, Animated Enchantment Glint, Zero Z-Fighting Armor Hierarchy, Skin-Matched Armor Lighting, 3D Extruded Voxel Held Items, and Pixel-Art 3D Shields.**
+
+### 3D Player Inspector & Texture Pipeline (`src/renderer/js/players/stage3d.entry.js`, `src/main/textures.js`, `tests/v12-refactor.test.js`):
+- **Full Armor Trim Support:** Added `trim` and `trimlegs` kinds to `src/main/textures.js` (`trimCandidates()` supporting both 1.21.2+ `trims/entity/humanoid(_leggings)/` and 1.20-1.21.1 `trims/models/armor/` from local client JARs and CDN fallback). In `stage3d.entry.js`, `buildCompositedArmorTexture()` composites vanilla trim patterns remapped through all 11 material palettes (`quartz`, `iron`, `netherite`, `redstone`, `copper`, `gold`, `emerald`, `diamond`, `lapis`, `amethyst`, `resin`, plus `_darker` same-material variants) directly onto the base armor canvas texture.
+- **Zero Z-Fighting Armor & Glint Hierarchy:** Switched closed armor shells to `THREE.FrontSide`, established strict `renderOrder` (`0` skin, `1` leggings, `2` chestplate/boots, `3` helmet, `10` glint) and per-limb `polygonOffsetFactor` separation (distinct left/right leg and boot offsets, outward sleeve offset, raised helmet chin at `y = 4.15`), and moved enchantment glint onto shared geometry using `THREE.LessEqualDepth` + `depthWrite: false` + `polygonOffsetFactor: -5`.
+- **Skin-Matched Lighting & Leather Dyeing:** Aligned `loadPixelTexture()` color space with `skinview3d`'s linear pipeline so dark armor sets (such as Netherite) are no longer gamma-crushed; added base-pixel tinting for dyed and default undyed leather armor (`#a06540`).
+- **Animated Enchantment Glint:** Added `isItemEnchanted()`, `makeAlphaMaskTexture()`, and `createEnchantGlintTexture()` so enchanted armor, tools, weapons, shields, and innate-glint items render a smooth diagonal purple shimmer masked strictly to opaque pixels.
+- **3D Voxel Held Items & Vanilla Pixel-Art Shield:** Replaced flat 2D item planes with 1-pixel-thick 3D voxel-extruded meshes (`buildExtrudedItemGeometry()`) with authentic third-person grip orientation (`-Math.PI / 2` forward-up tool hold, snug palm hold for standard items), and upgraded `buildShieldGroup()` with a pixel-art 12x22 oak-plank + iron-rim texture, rear grip handle, and forearm placement.
+
 ## [12.0.0] - 2026-12-08
 
 **Major Architecture & UX Release: Curated Pure-JS Dependencies, Player Inspector 3.0 (skinview3d + Multi-Mod Skins + Portrait Stage + Snapshots), Datapack Overlap Detection, HTML Partials Build, MCP 30-Tool Curation, and Horizon Removal.**

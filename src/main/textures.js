@@ -228,7 +228,7 @@ function itemAliasOf(file) {
 // item/block icons; armor layer 1 (helmet/chest/boots) and layer 2 (leggings); itemmod reads a
 // texture from the server's own mods/*.jar (the mirror is vanilla-only, so a modded server's
 // inventory was all text labels before this).
-const KINDS = ['item', 'block', 'armor', 'armorlegs', 'itemmod', 'armormod', 'armormodlegs', 'pack'];
+const KINDS = ['item', 'block', 'armor', 'armorlegs', 'trim', 'trimlegs', 'itemmod', 'armormod', 'armormodlegs', 'pack'];
 
 // Modern list kept strictly 26.x/1.21.x/1.20.x for test assertion contract.
 const MIRROR_VERSIONS = ['26.1', '1.21.11', '1.21.10', '1.21.9', '1.21.8', '1.21.7', '1.21.6', '1.21.5', '1.21.4', '1.21.1', '1.20.2'];
@@ -411,6 +411,19 @@ function readFromLocalClientJarArmor(version, file, legs) {
   for (const c of candidates) {
     try {
       const d = jar.read(c);
+      if (d && d.length) return d;
+    } catch {}
+  }
+  return null;
+}
+
+function readFromLocalClientJarTrim(version, file, legs) {
+  const jar = getClientJarHandle(version);
+  if (!jar) return null;
+  const pattern = String(file || '').replace(/\.png$/, '').toLowerCase();
+  for (const [dir, sfx] of trimCandidates(version, legs)) {
+    try {
+      const d = jar.read(`assets/minecraft/textures/${dir}/${pattern}${sfx}.png`);
       if (d && d.length) return d;
     } catch {}
   }
@@ -695,6 +708,9 @@ function handle(request) {
   } else if (kind === 'armor' || kind === 'armorlegs') {
     const localArmor = readFromLocalClientJarArmor(version, file, kind === 'armorlegs');
     if (localArmor && localArmor.length) return respondWithCachedPng(localArmor, version, kind, file);
+  } else if (kind === 'trim' || kind === 'trimlegs') {
+    const localTrim = readFromLocalClientJarTrim(version, file, kind === 'trimlegs');
+    if (localTrim && localTrim.length) return respondWithCachedPng(localTrim, version, kind, file);
   }
 
   queueRemote(version, kind, file); // fire-and-forget: next render hits the cache
@@ -726,6 +742,13 @@ function armorCandidates(version, legs) {
   const build = modern => modern
     ? [`entity/equipment/${legs ? 'humanoid_leggings' : 'humanoid'}`, '']
     : ['models/armor', `_layer_${layer}`];
+  return newArmorLayout(version) ? [build(true), build(false)] : [build(false), build(true)];
+}
+
+function trimCandidates(version, legs) {
+  const build = modern => modern
+    ? [`trims/entity/${legs ? 'humanoid_leggings' : 'humanoid'}`, '']
+    : ['trims/models/armor', legs ? '_leggings' : ''];
   return newArmorLayout(version) ? [build(true), build(false)] : [build(false), build(true)];
 }
 
@@ -893,6 +916,10 @@ function queueRemote(version, kind, file) {
     const candidateRels = [];
     if (kind === 'armor' || kind === 'armorlegs') {
       for (const [dir, sfx] of armorCandidates(targets[0], kind === 'armorlegs')) {
+        candidateRels.push(`${dir}/${mat}${sfx}.png`);
+      }
+    } else if (kind === 'trim' || kind === 'trimlegs') {
+      for (const [dir, sfx] of trimCandidates(targets[0], kind === 'trimlegs')) {
         candidateRels.push(`${dir}/${mat}${sfx}.png`);
       }
     } else if (kind === 'item') {

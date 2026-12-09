@@ -13,7 +13,7 @@ Host Java or Rust servers on your own PC, share with friends without router port
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache_2.0-blue?style=flat-square&logo=apache)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows_%7C_Linux-2ea44f?style=flat-square&logo=windows&logoColor=white)](https://github.com/Kag4286/ObserverLauncher/releases/latest)
 
-[Releases](https://github.com/Kag4286/ObserverLauncher/releases/latest) · [v12.0.0 Release Notes](docs/release-12.0.0.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Releases](https://github.com/Kag4286/ObserverLauncher/releases/latest) · [v12.1.0 Release Notes](docs/release-12.1.0.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 <br>
 
@@ -63,7 +63,7 @@ Host Java or Rust servers on your own PC, share with friends without router port
 </p>
 
 ### Player Inspector 3.0 & World Map
-- **3D Player Preview (`skinview3d`):** Portrait 3D stage with Mojang, FabricTailor, and SkinsRestorer (Mod + Plugin) skins, capes, Elytra, animated poses, held items, and armor rendering (vanilla + standard humanoid mod armor).
+- **3D Player Preview (`skinview3d`):** Portrait 3D stage with Mojang, FabricTailor, and SkinsRestorer (Mod + Plugin) skins, capes, Elytra, animated poses, 3D voxel held items, pixel-art shields, enchanted glint shimmer, leather dyeing, and vanilla/modded armor with full Armor Trim rendering.
 - **Inventory & Stats:** Inspect 9x4 inventories, Ender Chests, inventory snapshots, advancements, status effects, and server leaderboards; edit saved offline stats or run live `/op`, `/tp`, `/kick`, and `/ban` actions.
 - **Built-in World Map:** Renders `.mca` regions directly from disk (biomes, relief, water, structures) with Low-Resource Mode, Cheat Mode toggle, 1:8 Nether coordinate converter, and Xaero/JourneyMap waypoint support.
 

@@ -38,7 +38,7 @@ be credited in the changelog unless you ask to stay anonymous.
 
 | Version | Supported |
 |---|---|
-| 12.0.x | :white_check_mark: Current release |
+| 12.x | :white_check_mark: Current release |
 | < 12.0 | :x: End of life |
 
 Only the latest release receives security fixes. Users should always update to the newest version.
