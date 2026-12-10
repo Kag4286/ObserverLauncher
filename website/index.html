@@ -1,758 +1,328 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>ObserverLauncher v11.0.1: Desktop Minecraft Server Manager for Windows &amp; Linux</title>
-  <meta name="description" content="Open-source desktop launcher to host Java and Rust Minecraft servers on Windows or Linux with Playit/Pinggy tunnels, Server Doctor, version upgrades, Discord Rich Presence, offline .mca World Map, 3D Player Inspector, hardened security, and an 80-tool local MCP server.">
+  <title>ObserverLauncher v13.0.0: Desktop Minecraft Server Manager for Windows &amp; Linux</title>
+  <meta name="description" content="Open-source desktop manager for hosting Java and Rust Minecraft servers locally on Windows or Linux. Client .mrpack sync, offline .mca World Map &amp; Chunk Pruner, 3D Player Inspector, Config Editor 2.0, Spark telemetry, and a 30-tool local MCP server.">
   <meta name="theme-color" content="#0C0D0F">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="ObserverLauncher v11.0.1: Desktop Minecraft Server Manager">
-  <meta property="og:description" content="Host Java and Rust (Pumpkin/Horizon) Minecraft servers on Windows or Linux with Playit/Pinggy tunnels, Discord Rich Presence, offline .mca World Map, 3D Player Inspector, and an 80-tool MCP server.">
+  <meta property="og:title" content="ObserverLauncher v13.0.0: Desktop Minecraft Server Manager">
+  <meta property="og:description" content="Host Paper, Fabric, NeoForge, Forge, Vanilla, Velocity, or Pumpkin (Rust) Minecraft servers on your PC with built-in tunnels, offline .mca maps, 3D player inspection, and safe updates.">
   <meta property="og:url" content="https://kag4286.github.io/ObserverLauncher/">
   <meta property="og:image" content="https://kag4286.github.io/ObserverLauncher/docs/screenshot-overview.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" type="image/png" href="assets/icon-64.png">
   <link id="fontPreload" rel="preload" as="font" type="font/woff2" href="fonts/manrope-latin-wght-normal.woff2" crossorigin>
-  <link rel="preload" as="image" type="image/webp" imagesrcset="assets/shots/screenshot-overview-680.webp 680w, assets/shots/screenshot-overview.webp 1360w" imagesizes="(max-width: 1040px) 100vw, 660px" fetchpriority="high">
   <link id="fontsStylesheet" rel="stylesheet" href="fonts/fonts.css">
   <link rel="stylesheet" href="style.css">
+  <script>
+    (function(){try{var t=localStorage.getItem('ol_web_theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
+  </script>
 </head>
 <body>
-  <a class="skip-link" href="#top" data-i18n="a11y.skip">Skip to content</a>
+  <a class="skip-link" href="#main" data-i18n="a11y.skip">Skip to main content</a>
+  <div id="srStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
-  <header class="site-header" id="siteHeader">
-    <div class="wrap header-inner">
+  <header class="site-header">
+    <div class="wrap header-bar">
       <a class="brand" href="#top">
-        <picture>
-          <source type="image/webp" srcset="assets/icon-64.webp">
-          <img src="assets/icon-64.png" width="28" height="28" decoding="async" alt="ObserverLauncher icon">
-        </picture>
-        <span>ObserverLauncher</span>
-        <span class="ver-badge" id="headerVersion">v11.0.1</span>
+        <img src="assets/icon-64.png" width="26" height="26" alt="" aria-hidden="true">
+        <span class="brand-name">ObserverLauncher</span>
+        <span class="brand-ver mono" id="headerVer">v13.0.0</span>
       </a>
 
-      <nav class="nav-links" id="desktopNav" aria-label="Main navigation">
-        <span class="nav-glide" id="navGlide" aria-hidden="true"></span>
-        <a href="#workbench" data-section="workbench" data-i18n="nav.workbench">Workflow</a>
-        <a href="#spotlight" data-section="spotlight" data-i18n="nav.spotlight">Map &amp; 3D</a>
-        <a href="#systems" data-section="systems" data-i18n="nav.systems">Discord</a>
-        <a href="#ecosystem" data-section="ecosystem" data-i18n="nav.engines">Engines</a>
-        <a href="#preflight" data-section="preflight" data-i18n="nav.faq">Setup</a>
+      <nav class="nav-desktop" aria-label="Primary navigation">
+        <a href="#capabilities" data-i18n="nav.capabilities">Capabilities</a>
+        <a href="#deep-dive" data-i18n="nav.inspect">Map &amp; 3D</a>
+        <a href="#engines" data-i18n="nav.engines">Engines &amp; CLI</a>
+        <a href="#notes" data-i18n="nav.notes">First run</a>
       </nav>
 
-      <div class="header-actions">
-        <div class="tone-switch tone-switch-desktop" role="radiogroup" aria-label="Reading style">
-          <span class="tone-thumb" aria-hidden="true"></span>
-          <button type="button" class="tone-btn active" data-tone="simple" role="radio" aria-checked="true" data-i18n="tone.simple">Player</button>
-          <button type="button" class="tone-btn" data-tone="tech" role="radio" aria-checked="false" data-i18n="tone.tech">Technical</button>
+      <div class="header-controls">
+        <div class="lang-toggle" role="group" aria-label="Language">
+          <button type="button" class="ctl-btn active" data-lang="en" aria-pressed="true">EN</button>
+          <button type="button" class="ctl-btn" data-lang="vi" aria-pressed="false">VI</button>
         </div>
-        <label class="sr-only" for="langSelect">Language</label>
-        <select id="langSelect" class="lang-select" aria-label="Interface language">
-          <option value="en">English</option>
-          <option value="vi">Tiếng Việt</option>
-          <option value="es">Español</option>
-          <option value="pt-BR">Português (BR)</option>
-          <option value="de">Deutsch</option>
-          <option value="ru">Русский</option>
-          <option value="zh-CN">简体中文</option>
-        </select>
-        <a class="btn sm header-gh" href="https://github.com/Kag4286/ObserverLauncher" target="_blank" rel="noopener noreferrer" aria-label="ObserverLauncher GitHub repository">
-          <svg class="gh-icon" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
-          <span class="gh-label">GitHub</span>
+        <button type="button" class="ctl-btn icon-ctl" id="themeToggle" aria-label="Switch color theme" title="Switch color theme">
+          <span id="themeIcon" aria-hidden="true">Light</span>
+        </button>
+        <a class="ctl-btn gh-link" href="https://github.com/Kag4286/ObserverLauncher" target="_blank" rel="noopener noreferrer">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+          <span>GitHub</span>
         </a>
+        <button type="button" class="ctl-btn menu-toggle" id="mobileMenuBtn" aria-expanded="false" aria-controls="mobileDrawer" aria-label="Open menu">
+          <span data-i18n="nav.menu">Menu</span>
+        </button>
       </div>
     </div>
 
-    <nav class="mobile-subnav" aria-label="Quick section navigation">
-      <div class="wrap mobile-subnav-inner">
-        <div class="tone-switch tone-switch-mobile" role="radiogroup" aria-label="Reading style">
-          <span class="tone-thumb" aria-hidden="true"></span>
-          <button type="button" class="tone-btn active" data-tone="simple" role="radio" aria-checked="true" data-i18n="tone.simple">Player</button>
-          <button type="button" class="tone-btn" data-tone="tech" role="radio" aria-checked="false" data-i18n="tone.tech">Technical</button>
-        </div>
-        <div class="mobile-subnav-links">
-          <a href="#workbench" data-section="workbench" data-i18n="nav.workbench">Workflow</a>
-          <a href="#spotlight" data-section="spotlight" data-i18n="nav.spotlight">Map &amp; 3D</a>
-          <a href="#systems" data-section="systems" data-i18n="nav.systems">Discord</a>
-          <a href="#ecosystem" data-section="ecosystem" data-i18n="nav.engines">Engines</a>
-          <a href="#preflight" data-section="preflight" data-i18n="nav.faq">Setup</a>
-        </div>
+    <nav id="mobileDrawer" class="mobile-drawer" hidden aria-label="Mobile navigation">
+      <div class="wrap mobile-drawer-inner">
+        <a href="#capabilities" data-i18n="nav.capabilities">Capabilities</a>
+        <a href="#deep-dive" data-i18n="nav.inspect">Map &amp; 3D</a>
+        <a href="#engines" data-i18n="nav.engines">Engines &amp; CLI</a>
+        <a href="#notes" data-i18n="nav.notes">First run</a>
+        <a href="https://github.com/Kag4286/ObserverLauncher" target="_blank" rel="noopener noreferrer">GitHub</a>
       </div>
     </nav>
-    <div class="scroll-meter" id="scrollMeter" aria-hidden="true"></div>
   </header>
 
-  <main id="top">
-    <!-- Band 1: Asymmetric Split Hero (44% Copy & Release / 56% Interactive Control Deck with Architectural Callouts) -->
-    <section class="hero-band">
-      <div class="wrap hero-split">
-        <div class="hero-copy">
-          <p class="hero-kicker mono hero-shutter" style="--si:0" data-i18n="hero.kicker">Windows 10/11 &amp; Linux x86_64 · Apache-2.0 · No telemetry</p>
-          <h1 class="hero-glide-in" style="--si:1" data-i18n="hero.title">Host Java or Rust Minecraft servers on your PC without touching router settings.</h1>
-          <p class="lead hero-glide-in" style="--si:2" data-i18n="hero.sub">Stop juggling batch scripts, manual Java downloads, external tunnels, and Dynmap plugins. Run Paper, Fabric, Forge, Pumpkin, or Horizon from one desktop window, or headless via CLI and Docker with offline .mca maps, 3D inspection, and an 80-tool MCP server.</p>
-
-          <div class="hero-actions hero-shutter" id="heroActions" style="--si:3">
-            <a id="dlWin" class="btn primary" href="https://github.com/Kag4286/ObserverLauncher/releases/latest" target="_blank" rel="noopener noreferrer">
-              <span data-i18n="hero.dlWin">Download Windows (.exe)</span>
-              <span class="btn-sub" id="dlWinMeta">v11.0.1</span>
-            </a>
-            <a id="dlLinux" class="btn" href="https://github.com/Kag4286/ObserverLauncher/releases/latest" target="_blank" rel="noopener noreferrer">
-              <span data-i18n="hero.dlLinux">Download Linux (.AppImage)</span>
-              <span class="btn-sub" id="dlLinuxMeta">v11.0.1</span>
-            </a>
-          </div>
-          <p class="release-status mono" id="releaseStatus" aria-live="polite" data-i18n="rel.loading">Checking latest GitHub release...</p>
-
-          <div class="hero-source-row">
-            <div class="cli-pill">
-              <code>git clone https://github.com/Kag4286/ObserverLauncher.git &amp;&amp; npm install &amp;&amp; npm start</code>
-              <button type="button" id="copyCliBtn" class="cli-copy" data-i18n="hero.copy">Copy</button>
-            </div>
-            <a class="inline-anchor" href="#preflight" data-i18n="hero.smartscreenNote">Windows SmartScreen instructions</a>
+  <main id="main">
+    <!-- Band 1: Editorial Hero + OS-Detected Download + Full-Bleed Real Desktop Stage -->
+    <section id="top" class="hero-section">
+      <div class="wrap">
+        <div class="hero-grid">
+          <div class="hero-lead">
+            <h1 data-i18n="hero.title">Host local Minecraft servers from one desktop window.</h1>
+            <p class="hero-sub" data-i18n="hero.sub">Run Paper, Fabric, NeoForge, Forge, Vanilla, Velocity, or Pumpkin (Rust) on Windows or Linux. Built-in Playit and Pinggy tunnels, offline world maps, 3D player inspection, and safe updates stay local on your machine.</p>
           </div>
 
-          <dl class="hero-facts">
-            <div>
-              <dt data-i18n="fact.testsLbl">Automated tests</dt>
-              <dd class="mono" data-i18n="fact.testsVal">200 unit + 23 E2E</dd>
+          <div class="hero-download">
+            <div class="dl-primary-row">
+              <a id="dlPrimary" class="btn-primary" href="https://github.com/Kag4286/ObserverLauncher/releases/latest" target="_blank" rel="noopener noreferrer">
+                <span id="dlPrimaryLabel" data-i18n="dl.win">Download for Windows (.exe)</span>
+              </a>
+              <a id="dlSecondary" class="btn-secondary" href="https://github.com/Kag4286/ObserverLauncher/releases/latest" target="_blank" rel="noopener noreferrer">
+                <span id="dlSecondaryLabel" data-i18n="dl.linux">Linux (.AppImage)</span>
+              </a>
             </div>
-            <div>
-              <dt data-i18n="fact.versionsLbl">Minecraft range</dt>
-              <dd class="mono" data-i18n="fact.versionsVal">1.12 to 26.3</dd>
+            <p class="dl-meta mono" id="releaseMeta" data-i18n="dl.checking">Checking latest GitHub release...</p>
+            <p class="dl-links">
+              <a href="https://github.com/Kag4286/ObserverLauncher/releases" target="_blank" rel="noopener noreferrer" data-i18n="dl.allReleases">All releases</a>
+              <span aria-hidden="true">/</span>
+              <a href="#notes" data-i18n="dl.smartscreen">SmartScreen note</a>
+              <span aria-hidden="true">/</span>
+              <span class="mono">Apache-2.0</span>
+            </p>
+          </div>
+        </div>
+
+        <!-- Real Desktop Window Showcase -->
+        <div class="stage-frame">
+          <div class="stage-viewport">
+            <button type="button" class="stage-img-btn" id="stageZoomBtn" aria-label="Open full-size screenshot">
+              <img id="stageImg" src="docs/screenshot-overview.png" data-asset="docs/screenshot-overview.png" width="1440" height="900" fetchpriority="high" decoding="async" alt="ObserverLauncher Overview desktop interface showing multi-instance sidebar, live server controls, and tunnel sharing">
+            </button>
+          </div>
+
+          <div class="stage-bar">
+            <div class="stage-tabs" role="tablist" aria-label="Application screens" id="stageTabs">
+              <button type="button" class="stage-tab active" role="tab" aria-selected="true" data-shot="0" data-i18n="shot.0.tab">Overview</button>
+              <button type="button" class="stage-tab" role="tab" aria-selected="false" data-shot="1" data-i18n="shot.1.tab">World Map 2.0</button>
+              <button type="button" class="stage-tab" role="tab" aria-selected="false" data-shot="2" data-i18n="shot.2.tab">Player Inspector</button>
+              <button type="button" class="stage-tab" role="tab" aria-selected="false" data-shot="3" data-i18n="shot.3.tab">Content &amp; Mods</button>
+              <button type="button" class="stage-tab" role="tab" aria-selected="false" data-shot="4" data-i18n="shot.4.tab">Performance</button>
             </div>
-            <div>
-              <dt data-i18n="fact.mcpLbl">Automation stack</dt>
-              <dd class="mono" data-i18n="fact.mcpVal">CLI + Docker + 80 MCP</dd>
+            <div class="stage-caption-row">
+              <p id="stageCaption" data-i18n="shot.0.desc">Multi-instance sidebar, server lifecycle controls, LAN and tunnel sharing, and Geyser Bedrock status.</p>
+              <button type="button" class="btn-ghost" id="stageExpandBtn" data-i18n="shot.expand">Full size</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Band 2: Editorial Capability Ledger (Sticky Left Intro + Expandable Hairline Rows) -->
+    <section id="capabilities" class="section rule-top">
+      <div class="wrap ledger-layout">
+        <div class="ledger-intro">
+          <h2 data-i18n="cap.title">Built for real SMP hosting, not demo screenshots.</h2>
+          <p data-i18n="cap.sub">Every tool in v13.0.0 solves a recurring server admin headache directly against your local files, with automatic backups before anything destructive runs.</p>
+        </div>
+
+        <div class="ledger-list">
+          <details class="ledger-item" open>
+            <summary>
+              <span class="ledger-num mono">01</span>
+              <span class="ledger-head" data-i18n="cap.1.title">1-Click Client .mrpack Sync &amp; Instance Diff</span>
+              <span class="ledger-chev" aria-hidden="true">+</span>
+            </summary>
+            <div class="ledger-body">
+              <p data-i18n="cap.1.body">Export a ready-to-play client modpack for Prism Launcher or Modrinth App in one click. Server-only mods are stripped automatically, servers.dat is embedded with your Playit or LAN address, and active resource packs can be bundled. Compare mods, plugins, datapacks, and configs between Test and Live instances before updating.</p>
+            </div>
+          </details>
+
+          <details class="ledger-item">
+            <summary>
+              <span class="ledger-num mono">02</span>
+              <span class="ledger-head" data-i18n="cap.2.title">Offline .mca World Map 2.0 &amp; Safe Chunk Pruner</span>
+              <span class="ledger-chev" aria-hidden="true">+</span>
+            </summary>
+            <div class="ledger-body">
+              <p data-i18n="cap.2.body">Inspect explored biomes, terrain relief, structures, Overworld/Nether 1:8 portal links, and Last Death markers directly from Anvil region files without installing Dynmap. Trim rarely-visited chunks by InhabitedTime across region/, entities/, and poi/ with spawn-radius protection and an automatic pre-prune backup.</p>
+            </div>
+          </details>
+
+          <details class="ledger-item">
+            <summary>
+              <span class="ledger-num mono">03</span>
+              <span class="ledger-head" data-i18n="cap.3.title">Player Inspector 3.1: 3D Preview, Slot Editor &amp; Snapshot Diff</span>
+              <span class="ledger-chev" aria-hidden="true">+</span>
+            </summary>
+            <div class="ledger-body">
+              <p data-i18n="cap.3.body">Inspect online and offline players with 3D skins (Mojang, SkinsRestorer, FabricTailor), full armor trims across all 11 vanilla palettes, enchantment glint, and 256x256 in-game item renders. Edit, enchant, trim, or restore any inventory, armor, or offhand slot visually, or compare two inventory snapshots side by side.</p>
+            </div>
+          </details>
+
+          <details class="ledger-item">
+            <summary>
+              <span class="ledger-num mono">04</span>
+              <span class="ledger-head" data-i18n="cap.4.title">Config Editor 2.0 with Comment-Safe Visual Forms</span>
+              <span class="ledger-chev" aria-hidden="true">+</span>
+            </summary>
+            <div class="ledger-body">
+              <p data-i18n="cap.4.body">Real-time syntax validation for .yml, .toml, and .json blocks broken saves before they crash your server. Switch between Raw text and curated Visual forms for paper-world-defaults.yml, purpur.yml, spigot.yml, bukkit.yml, and Geyser without stripping your comments, backed by rolling 20-snapshot edit history.</p>
+            </div>
+          </details>
+
+          <details class="ledger-item">
+            <summary>
+              <span class="ledger-num mono">05</span>
+              <span class="ledger-head" data-i18n="cap.5.title">Lag Spike Timeline, Spark Profiler &amp; Guided Upgrades</span>
+              <span class="ledger-chev" aria-hidden="true">+</span>
+            </summary>
+            <div class="ledger-body">
+              <p data-i18n="cap.5.body">Auto-captures lag incidents (TPS under 16 or MSPT over 65ms) with online players and recent console logs, plus one-click Spark profiler actions and clickable spark.lucko.me links. Upgrade Minecraft versions in 3 guided steps with Java checks, compatibility breakdowns, and rollbackable content updates.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Band 3: Asymmetric 60/40 Visual Spreads (Real Uncropped Screenshots) -->
+    <section id="deep-dive" class="section rule-top">
+      <div class="wrap spreads">
+        <article class="spread">
+          <figure class="spread-media">
+            <button type="button" class="stage-img-btn" data-zoom-src="docs/screenshot-worldmap.png" data-zoom-alt="ObserverLauncher World Map 2.0 showing biomes, terrain relief, player pins, and portal coordinates" aria-label="View World Map screenshot full size">
+              <img src="docs/screenshot-worldmap.png" data-asset="docs/screenshot-worldmap.png" width="1440" height="900" loading="lazy" decoding="async" alt="ObserverLauncher World Map 2.0 showing biomes, terrain relief, player pins, and portal coordinates">
+            </button>
+          </figure>
+          <div class="spread-copy">
+            <h2 data-i18n="sp.map.title">Inspect and trim worlds straight from disk.</h2>
+            <p data-i18n="sp.map.body">No server plugin required. ObserverLauncher parses .mca region files across Overworld, Nether, and The End in a background worker, maps Overworld to Nether 1:8 portals, and compacts pruned regions atomically after creating a world backup.</p>
+            <ul class="spec-bullets">
+              <li data-i18n="sp.map.b1">Supports Minecraft 1.12 through 26.x Anvil formats</li>
+              <li data-i18n="sp.map.b2">Spawn-radius protection and dry-run space estimate before deleting</li>
+              <li data-i18n="sp.map.b3">Reads Xaero and JourneyMap waypoint files alongside player positions</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="spread spread-reverse">
+          <figure class="spread-media">
+            <button type="button" class="stage-img-btn" data-zoom-src="docs/screenshot-player-inspector.png" data-zoom-alt="ObserverLauncher 3D Player Inspector displaying skin, armor, held items, and inventory grid" aria-label="View Player Inspector screenshot full size">
+              <img src="docs/screenshot-player-inspector.png" data-asset="docs/screenshot-player-inspector.png" width="1920" height="1080" loading="lazy" decoding="async" alt="ObserverLauncher 3D Player Inspector displaying skin, armor, held items, and inventory grid">
+            </button>
+          </figure>
+          <div class="spread-copy">
+            <h2 data-i18n="sp.ply.title">3D player inspection and inventory recovery.</h2>
+            <p data-i18n="sp.ply.body">Check what a player is wearing, carrying, or storing in their Ender Chest whether the server is online or stopped. Edit individual slots safely with version-aware commands or backed-up offline NBT writes.</p>
+            <ul class="spec-bullets">
+              <li data-i18n="sp.ply.b1">256x256 native item renders cached locally from mc-assets</li>
+              <li data-i18n="sp.ply.b2">Resolves skins from FabricTailor, SkinsRestorer, and Mojang</li>
+              <li data-i18n="sp.ply.b3">2-point inventory snapshot diff to track lost or changed items</li>
+            </ul>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Band 4: Architectural Spec Matrix (11 Real Server Engines + Headless/MCP Stack) -->
+    <section id="engines" class="section rule-top">
+      <div class="wrap">
+        <div class="engines-head">
+          <h2 data-i18n="eng.title">11 server engines. Desktop, CLI, Docker, and local MCP.</h2>
+          <p data-i18n="eng.sub">Pick the software your world needs. Java runtimes (Adoptium Temurin 8, 17, 21, 25) install automatically per Minecraft version, while Pumpkin runs natively in Rust with zero JVM.</p>
+        </div>
+
+        <ul class="engine-grid" aria-label="Supported Minecraft server engines">
+          <li class="engine-cell"><img src="software/paper.png" data-asset="software/paper.png" width="24" height="24" loading="lazy" alt=""><div><strong>Paper</strong><span data-i18n="eng.paper">Plugins</span></div></li>
+          <li class="engine-cell"><img src="software/purpur.png" data-asset="software/purpur.png" width="24" height="24" loading="lazy" alt=""><div><strong>Purpur</strong><span data-i18n="eng.purpur">Paper fork</span></div></li>
+          <li class="engine-cell"><img src="software/leaf.png" data-asset="software/leaf.png" width="24" height="24" loading="lazy" alt=""><div><strong>Leaf</strong><span data-i18n="eng.leaf">Performance fork</span></div></li>
+          <li class="engine-cell"><img src="software/folia.png" data-asset="software/folia.png" width="24" height="24" loading="lazy" alt=""><div><strong>Folia</strong><span data-i18n="eng.folia">Region-threaded</span></div></li>
+          <li class="engine-cell"><img src="software/spigot.png" data-asset="software/spigot.png" width="24" height="24" loading="lazy" alt=""><div><strong>Spigot</strong><span data-i18n="eng.spigot">BuildTools</span></div></li>
+          <li class="engine-cell"><img src="software/vanilla.png" data-asset="software/vanilla.png" width="24" height="24" loading="lazy" alt=""><div><strong>Vanilla</strong><span data-i18n="eng.vanilla">Official Mojang</span></div></li>
+          <li class="engine-cell"><img src="software/fabric.png" data-asset="software/fabric.png" width="24" height="24" loading="lazy" alt=""><div><strong>Fabric</strong><span data-i18n="eng.fabric">Modded</span></div></li>
+          <li class="engine-cell"><img src="software/neoforge.png" data-asset="software/neoforge.png" width="24" height="24" loading="lazy" alt=""><div><strong>NeoForge</strong><span data-i18n="eng.neoforge">Modern Forge</span></div></li>
+          <li class="engine-cell"><img src="software/forge.png" data-asset="software/forge.png" width="24" height="24" loading="lazy" alt=""><div><strong>Forge</strong><span data-i18n="eng.forge">Classic mods</span></div></li>
+          <li class="engine-cell"><img src="software/velocity.png" data-asset="software/velocity.png" width="24" height="24" loading="lazy" alt=""><div><strong>Velocity</strong><span data-i18n="eng.velocity">Proxy</span></div></li>
+          <li class="engine-cell"><img src="software/pumpkin.png" data-asset="software/pumpkin.png" width="24" height="24" loading="lazy" alt=""><div><strong>Pumpkin</strong><span data-i18n="eng.pumpkin">Rust native</span></div></li>
+        </ul>
+
+        <div class="stack-split">
+          <dl class="stack-specs">
+            <div class="spec-row">
+              <dt data-i18n="stk.cli.t">Headless CLI &amp; Docker</dt>
+              <dd data-i18n="stk.cli.d">Run servers without Electron on a Linux VPS, or export ready-to-run Dockerfile and docker-compose.yml configurations.</dd>
+            </div>
+            <div class="spec-row">
+              <dt data-i18n="stk.remote.t">Remote Web Dashboard</dt>
+              <dd data-i18n="stk.remote.d">Optional loopback HTTP/SSE dashboard with Bearer token auth, IP allowlist, and read-only mode for Tailscale or LAN control.</dd>
+            </div>
+            <div class="spec-row">
+              <dt data-i18n="stk.mcp.t">Local MCP Server (30 Tools)</dt>
+              <dd data-i18n="stk.mcp.d">Connect Claude Desktop or Cursor over local stdio with explicit confirmation prompts for destructive actions and automatic secret redaction.</dd>
             </div>
           </dl>
-        </div>
 
-        <div class="hero-deck" id="heroDeck">
-          <div class="deck-toolbar">
-            <div class="deck-tabs" role="tablist" aria-label="Core application screens" id="heroDeckTabs">
-              <span class="deck-glide" id="deckGlide" aria-hidden="true"></span>
-              <button type="button" id="heroTab0" class="deck-tab active" data-shot="0" role="tab" aria-selected="true" aria-controls="heroDeckPanel" tabindex="0" data-i18n="sc.0.tab">Overview</button>
-              <button type="button" id="heroTab1" class="deck-tab" data-shot="1" role="tab" aria-selected="false" aria-controls="heroDeckPanel" tabindex="-1" data-i18n="sc.1.tab">Create Wizard</button>
-              <button type="button" id="heroTab2" class="deck-tab" data-shot="2" role="tab" aria-selected="false" aria-controls="heroDeckPanel" tabindex="-1" data-i18n="sc.2.tab">Console</button>
-              <button type="button" id="heroTab3" class="deck-tab" data-shot="3" role="tab" aria-selected="false" aria-controls="heroDeckPanel" tabindex="-1" data-i18n="sc.3.tab">Performance</button>
-            </div>
-            <div class="deck-toolbar-right">
-              <button type="button" class="deck-inspect-btn" id="heroPinsToggle" aria-pressed="false" data-i18n="pin.hint">Inspect zones</button>
-              <button type="button" class="deck-inspect-btn" id="heroZoomBtn" data-i18n="sc.zoom">Full view</button>
-            </div>
-          </div>
-
-          <div id="heroDeckPanel" role="tabpanel" aria-labelledby="heroTab0">
-            <div class="deck-stage" id="heroDeckStage">
-              <button type="button" class="shot-trigger" id="heroShotTrigger" aria-label="Inspect screenshot fullscreen">
-                <picture>
-                  <source id="heroDeckWebp" type="image/webp" srcset="assets/shots/screenshot-overview-680.webp 680w, assets/shots/screenshot-overview.webp 1360w" sizes="(max-width: 1040px) 100vw, 660px">
-                  <img id="heroDeckImg" src="assets/shots/screenshot-overview.webp" width="1360" height="860" fetchpriority="high" decoding="async" alt="ObserverLauncher Overview Control Deck">
-                </picture>
-              </button>
-
-              <!-- Interactive Architectural Callout Pins (toggled on demand via Inspect zones) -->
-              <div class="callout-layer is-hidden" id="heroCalloutLayer" aria-label="Interactive UI annotations">
-                <button type="button" class="callout-pin" data-pin="0" aria-expanded="false" aria-controls="calloutPopover"><span>1</span></button>
-                <button type="button" class="callout-pin" data-pin="1" aria-expanded="false" aria-controls="calloutPopover"><span>2</span></button>
-                <button type="button" class="callout-pin" data-pin="2" aria-expanded="false" aria-controls="calloutPopover"><span>3</span></button>
-              </div>
-
-              <div class="callout-popover" id="calloutPopover" hidden role="region" aria-live="polite">
-                <div class="callout-pop-head">
-                  <strong id="calloutTitle">Multi-Instance Rail</strong>
-                  <button type="button" class="callout-close" id="calloutClose" aria-label="Close callout">&times;</button>
-                </div>
-                <p id="calloutDesc">Switch servers, groups, and independent RCON or port leases from one sidebar.</p>
-              </div>
-            </div>
-
-            <div class="deck-caption">
-              <div>
-                <h2 id="heroDeckTitle" data-i18n="sc.0.title">Overview Control Deck</h2>
-                <p id="heroDeckDesc" data-i18n="sc.0.desc">Multi-instance sidebar with group filters, live server status, LAN sharing, Playit/Pinggy tunnel controls, and Geyser status.</p>
-              </div>
-              <span class="mono deck-index" id="heroDeckCounter">01 / 04</span>
+          <div class="source-box">
+            <p class="source-label" data-i18n="stk.srcLabel">Run from source (Node.js 22+)</p>
+            <div class="cmd-line">
+              <code id="cliCmd">git clone https://github.com/Kag4286/ObserverLauncher.git &amp;&amp; cd ObserverLauncher &amp;&amp; npm install &amp;&amp; npm start</code>
+              <button type="button" class="btn-ghost" id="copyCmdBtn" data-i18n="stk.copy">Copy</button>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Band 2: Contrast Obsidian-Slate Workbench (Manual Host vs ObserverLauncher Convergence) -->
-    <section id="workbench" class="band-stone rule-band" data-spy-section="workbench">
-      <div class="wrap workbench-layout">
-        <div class="workbench-intro">
-          <span class="band-code mono" data-i18n="band.wb">01 / WORKBENCH</span>
-          <h2 data-i18n="wb.title">What you normally wire up by hand versus one desktop workspace.</h2>
-          <p data-i18n="wb.sub">Pick how your group plays below to compare the fragmented manual setup against what ObserverLauncher automates locally.</p>
-
-          <div class="wb-scenarios" role="tablist" aria-label="Hosting scenarios" aria-orientation="vertical" id="wbScenarioTabs">
-            <span class="wb-glide" id="wbGlide" aria-hidden="true"></span>
-            <button type="button" id="wbTab-cgnat" class="wb-btn active" data-scenario="cgnat" role="tab" aria-selected="true" aria-controls="wbDiffPanel" tabindex="0" data-i18n="wb.sc.cgnat">Friends SMP behind CGNAT</button>
-            <button type="button" id="wbTab-modpack" class="wb-btn" data-scenario="modpack" role="tab" aria-selected="false" aria-controls="wbDiffPanel" tabindex="-1" data-i18n="wb.sc.modpack">100+ Modpack testing</button>
-            <button type="button" id="wbTab-crossplay" class="wb-btn" data-scenario="crossplay" role="tab" aria-selected="false" aria-controls="wbDiffPanel" tabindex="-1" data-i18n="wb.sc.crossplay">PC (Java) + Phone (Bedrock)</button>
-            <button type="button" id="wbTab-rust" class="wb-btn" data-scenario="rust" role="tab" aria-selected="false" aria-controls="wbDiffPanel" tabindex="-1" data-i18n="wb.sc.rust">Lightweight Rust server</button>
-          </div>
+    <!-- Band 5: Practical First-Run Notes (3 Real Host Concerns) -->
+    <section id="notes" class="section rule-top">
+      <div class="wrap notes-grid">
+        <div class="note-block">
+          <h3 data-i18n="note.1.t">Windows SmartScreen warning</h3>
+          <p data-i18n="note.1.b">The Windows installer is open source and currently unsigned. If Windows Defender SmartScreen prompts on first launch, click More info, then Run anyway, or inspect and build the repository from source.</p>
         </div>
-
-        <div class="workbench-diff" id="wbDiffPanel" role="tabpanel" aria-labelledby="wbTab-cgnat">
-          <div class="diff-col diff-manual">
-            <div class="diff-col-head">
-              <span class="mono" data-i18n="wb.manualTag">TYPICAL MANUAL STEPS</span>
-              <span class="mono" id="wbManualCount">5 separate tools</span>
-            </div>
-            <ul class="diff-list" id="wbManualList">
-              <li style="--di:0"></li>
-              <li style="--di:1"></li>
-              <li style="--di:2"></li>
-              <li style="--di:3"></li>
-              <li style="--di:4"></li>
-            </ul>
-          </div>
-
-          <div class="wb-bus-col" aria-hidden="true">
-            <svg class="wb-bus" id="wbBusSvg" viewBox="0 0 44 260" preserveAspectRatio="none">
-              <path class="bus-track" d="M0,34 C22,34 18,130 44,130 M0,82 C22,82 20,130 44,130 M0,130 L44,130 M0,178 C22,178 20,130 44,130 M0,226 C22,226 18,130 44,130"/>
-              <path class="bus-pulse" id="wbBusPulse" pathLength="100" d="M0,34 C22,34 18,130 44,130 M0,82 C22,82 20,130 44,130 M0,130 L44,130 M0,178 C22,178 20,130 44,130 M0,226 C22,226 18,130 44,130"/>
-            </svg>
-          </div>
-
-          <div class="diff-col diff-observer">
-            <div class="diff-col-head">
-              <span class="mono" data-i18n="wb.obsTag">IN OBSERVERLAUNCHER</span>
-              <span class="mono" id="wbObsOutcome">Handled inside app</span>
-            </div>
-            <div class="diff-summary" id="wbObsSummary"></div>
-            <div class="tech-receipt" id="wbReceiptWrap">
-              <div class="tech-receipt-inner">
-                <p class="diff-module mono" id="wbObsModules"></p>
-              </div>
-            </div>
-          </div>
+        <div class="note-block">
+          <h3 data-i18n="note.2.t">No router port forwarding needed</h3>
+          <p data-i18n="note.2.b">If your ISP uses CGNAT or you do not want to open ports on your router, turn on the built-in Playit.gg tunnel (Java) or Pinggy UDP tunnel (Bedrock via Geyser) directly from Overview.</p>
         </div>
-      </div>
-    </section>
-
-    <!-- Band 3: Asymmetric Flagship Spotlight (Cartography + Interactive 1:8 Portal Radar & 3D Player Data) -->
-    <section id="spotlight" class="band-dark rule-band" data-spy-section="spotlight">
-      <div class="wrap">
-        <div class="section-head-split">
-          <div>
-            <span class="band-code mono" data-i18n="band.spot">02 / INSPECT WITHOUT PLUGINS</span>
-            <h2 data-i18n="spot.title">Read regions and player data straight from disk.</h2>
-          </div>
-          <p data-i18n="spot.sub">Built-in JavaScript parsers handle Anvil .mca chunk decompression in an idle-reclaimed worker thread, plus NBT equipment across 1.12 through 26.3 saves.</p>
-        </div>
-
-        <!-- Spotlight Row A: World Map + Interactive 1:8 Portal Radar Calculator -->
-        <div class="spot-row-a">
-          <div class="spot-media">
-            <button type="button" class="shot-trigger" data-lightbox-idx="8" aria-label="Open World Map screenshot fullscreen">
-              <img src="assets/shots/screenshot-worldmap.webp" width="1360" height="860" loading="lazy" decoding="async" alt="ObserverLauncher offline .mca World Map">
-            </button>
-            <div class="spot-media-bar">
-              <div>
-                <h3 data-i18n="sc.8.title">Offline .mca World Map</h3>
-                <p data-i18n="sc.8.desc">Explore biomes, terrain relief, structures, 1:8 Nether portal links, and Xaero/JourneyMap waypoints without server plugins.</p>
-              </div>
-              <button type="button" class="btn sm" data-lightbox-idx="8" data-i18n="sc.zoom">Full view</button>
-            </div>
-          </div>
-
-          <aside class="calc-panel" aria-label="Overworld and Nether 1:8 coordinate bridge">
-            <div class="calc-head">
-              <span class="mono calc-kicker" data-i18n="calc.kicker">LIVE PORTAL BRIDGE (WORLDMAP.JS)</span>
-              <h3 data-i18n="calc.title">Overworld / Nether 1:8 Calculator</h3>
-              <p data-i18n="calc.sub">Same floor-division coordinate conversion built into the launcher World Map.</p>
-            </div>
-
-            <div class="calc-dir-row">
-              <button type="button" class="calc-dir-btn active" id="calcDirO2N" data-dir="o2n" aria-pressed="true" data-i18n="calc.o2n">Overworld to Nether</button>
-              <button type="button" class="calc-dir-btn" id="calcDirN2O" data-dir="n2o" aria-pressed="false" data-i18n="calc.n2o">Nether to Overworld</button>
-            </div>
-
-            <div class="calc-inputs">
-              <div class="calc-field">
-                <label for="coordX">X</label>
-                <input id="coordX" type="number" inputmode="numeric" value="800" step="1">
-              </div>
-              <div class="calc-field">
-                <label for="coordZ">Z</label>
-                <input id="coordZ" type="number" inputmode="numeric" value="-1600" step="1">
-              </div>
-            </div>
-
-            <div class="portal-radar" id="portalRadar">
-              <div class="radar-head mono">
-                <span id="radarChunkTag">Chunk [50, -100] · r.1.-4.mca</span>
-                <span class="radar-hint" data-i18n="radar.dragHint">Drag pad or edit X/Z</span>
-              </div>
-              <svg class="radar-svg" id="radarSvg" viewBox="0 0 320 96" role="img" aria-label="Interactive Overworld to Nether 1:8 portal radar">
-                <g class="radar-pad" id="radarSourcePad" tabindex="0" role="application" aria-label="Interactive Overworld coordinate pad. Use arrow keys or drag to move coordinates.">
-                  <rect x="6" y="6" width="130" height="84" rx="4" class="pad-bg"/>
-                  <path d="M38.5 6V90 M71 6V90 M103.5 6V90 M6 27H136 M6 48H136 M6 69H136" class="pad-grid"/>
-                  <line x1="71" y1="6" x2="71" y2="90" class="pad-axis"/>
-                  <line x1="6" y1="48" x2="136" y2="48" class="pad-axis"/>
-                  <text x="12" y="18" class="pad-lbl" data-i18n="radar.ow">OVERWORLD</text>
-                  <g id="radarOwDot" transform="translate(88 32)">
-                    <circle r="10" class="reticle-ring"/>
-                    <circle r="3" class="reticle-core"/>
-                  </g>
-                </g>
-                <g class="radar-bridge">
-                  <path d="M142 48 L178 48" class="bridge-track"/>
-                  <path id="radarBridgeLine" d="M142 48 L178 48" class="bridge-pulse" pathLength="100"/>
-                  <text x="160" y="39" text-anchor="middle" class="bridge-ratio" id="radarRatioLbl">1:8</text>
-                </g>
-                <g class="radar-pad">
-                  <rect x="184" y="6" width="130" height="84" rx="4" class="pad-bg pad-nether"/>
-                  <path d="M216.5 6V90 M249 6V90 M281.5 6V90 M184 27H314 M184 48H314 M184 69H314" class="pad-grid"/>
-                  <line x1="249" y1="6" x2="249" y2="90" class="pad-axis"/>
-                  <line x1="184" y1="48" x2="314" y2="48" class="pad-axis"/>
-                  <text x="190" y="18" class="pad-lbl" data-i18n="radar.nether">NETHER</text>
-                  <g id="radarNeDot" transform="translate(251 46)">
-                    <rect x="-6" y="-6" width="12" height="12" rx="2" class="reticle-box"/>
-                    <circle r="2.5" class="reticle-core"/>
-                  </g>
-                </g>
-              </svg>
-            </div>
-
-            <div class="calc-output" id="calcOutput" aria-live="polite">
-              <span class="mono calc-out-label" id="calcOutDim">NETHER TARGET COORDS</span>
-              <strong class="mono calc-out-coords" id="calcOutCoords">X: 100 · Z: -200</strong>
-            </div>
-
-            <div class="calc-footer">
-              <button type="button" class="btn sm" id="calcResetBtn" data-i18n="calc.reset">Reset</button>
-              <span class="mono calc-hint" id="calcFormula">floor(X / 8), floor(Z / 8)</span>
-            </div>
-          </aside>
-        </div>
-
-        <!-- Spotlight Row B: 3D Player Inspector & Inventory -->
-        <div class="spot-row-b">
-          <div class="spot-player-copy">
-            <h3 data-i18n="ply.spotTitle">3D Player Inspector &amp; 9x4 Inventory</h3>
-            <p data-i18n="ply.spotDesc">Inspect Mojang or SkinsRestorer skins, equipped armor, XP, and Ender Chests offline or live (including native Rust players before .dat files exist).</p>
-
-            <div class="ply-switch" role="tablist" aria-label="Player preview modes" id="plySwitch">
-              <button type="button" id="plyTab6" class="ply-tab active" data-shot="6" role="tab" aria-selected="true" aria-controls="plyPanel" tabindex="0" data-i18n="sc.6.tab">3D Inspector</button>
-              <button type="button" id="plyTab7" class="ply-tab" data-shot="7" role="tab" aria-selected="false" aria-controls="plyPanel" tabindex="-1" data-i18n="sc.7.tab">Inventory</button>
-            </div>
-
-            <dl class="nbt-ledger">
-              <div>
-                <dt data-i18n="nbt.d1k">Save paths checked</dt>
-                <dd class="mono" data-i18n="nbt.d1v">&lt;world&gt;/playerdata/ + players/data/ (26.1+)</dd>
-              </div>
-              <div>
-                <dt data-i18n="nbt.d2k">Armor formats</dt>
-                <dd class="mono" data-i18n="nbt.d2v">Inventory slots &amp; top-level equipment NBT</dd>
-              </div>
-              <div>
-                <dt data-i18n="nbt.d3k">Custom modded 3D armor</dt>
-                <dd data-i18n="nbt.d3v">Surfaces fallback warning notice cleanly for GeckoLib/AzureLib sets</dd>
-              </div>
-            </dl>
-          </div>
-
-          <div class="spot-media" id="plyPanel" role="tabpanel" aria-labelledby="plyTab6">
-            <button type="button" class="shot-trigger" id="plySpotTrigger" data-lightbox-idx="6" aria-label="Open Player screenshot fullscreen">
-              <img id="plySpotImg" src="assets/shots/screenshot-player-inspector.webp" width="1360" height="860" loading="lazy" decoding="async" alt="ObserverLauncher 3D Player Inspector">
-            </button>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Band 4: NEW v9.0.2–v9.0.3 Live Systems Lab (Discord Rich Presence & Webhook 2.0 + Security Redaction & MCP Trust) -->
-    <section id="systems" class="band-systems rule-band" data-spy-section="systems">
-      <div class="wrap">
-        <div class="section-head-split">
-          <div>
-            <span class="band-code mono" data-i18n="band.sys">03 / DISCORD &amp; SECURITY</span>
-            <h2 data-i18n="sys.title">Discord Rich Presence, Webhook 2.0, and v9.0.3 local-first security.</h2>
-          </div>
-          <p data-i18n="sys.sub">Test the exact state rules from discord-rpc.js and the export secret-stripping filter from modpacks.js directly in your browser.</p>
-        </div>
-
-        <div class="systems-split">
-          <!-- Left: Live Discord Rich Presence & Webhook 2.0 Simulator -->
-          <div class="sys-pane discord-lab">
-            <div class="sys-pane-head">
-              <div>
-                <span class="mono calc-kicker" data-i18n="rpc.kicker">LIVE DISCORD SIMULATOR (V9.0.2)</span>
-                <h3 data-i18n="rpc.title">Rich Presence &amp; Webhook 2.0</h3>
-                <p data-i18n="rpc.sub">Connects locally over Discord desktop IPC pipes with zero external telemetry. Toggle server state and privacy switches below.</p>
-              </div>
-            </div>
-
-            <div class="rpc-mode-bar" role="tablist" aria-label="Discord preview mode" id="rpcModeTabs">
-              <span class="rpc-glide" id="rpcGlide" aria-hidden="true"></span>
-              <button type="button" id="rpcTabPresence" class="rpc-tab active" data-rpc-view="presence" role="tab" aria-selected="true" aria-controls="rpcSimPanel" tabindex="0" data-i18n="rpc.tabPresence">Playing Status (IPC)</button>
-              <button type="button" id="rpcTabWebhook" class="rpc-tab" data-rpc-view="webhook" role="tab" aria-selected="false" aria-controls="rpcSimPanel" tabindex="-1" data-i18n="rpc.tabWebhook">Webhook 2.0 Embed</button>
-            </div>
-
-            <div class="rpc-controls">
-              <div class="rpc-states" role="group" aria-label="Simulated server state">
-                <button type="button" class="rpc-state-btn active" data-rpc-state="running" aria-pressed="true" data-i18n="rpc.stateRunning">Running</button>
-                <button type="button" class="rpc-state-btn" data-rpc-state="starting" aria-pressed="false" data-i18n="rpc.stateStarting">Starting</button>
-                <button type="button" class="rpc-state-btn" data-rpc-state="idle" aria-pressed="false" data-i18n="rpc.stateIdle">Idle</button>
-              </div>
-              <div class="rpc-privacy" id="rpcPrivacyRow">
-                <label class="rpc-check">
-                  <input type="checkbox" id="rpcOptName" checked>
-                  <span data-i18n="rpc.optName">Show server name</span>
-                </label>
-                <label class="rpc-check">
-                  <input type="checkbox" id="rpcOptPlayers" checked>
-                  <span data-i18n="rpc.optPlayers">Show players &amp; TPS</span>
-                </label>
-              </div>
-            </div>
-
-            <div id="rpcSimPanel" role="tabpanel" aria-labelledby="rpcTabPresence" class="rpc-stage">
-              <!-- Discord Profile Activity Preview -->
-              <div class="discord-card" id="rpcPresenceCard">
-                <div class="dc-kicker mono" data-i18n="rpc.playing">PLAYING A GAME</div>
-                <div class="dc-row">
-                  <div class="dc-art">
-                    <picture>
-                      <source type="image/webp" srcset="assets/icon-64.webp">
-                      <img src="assets/icon-64.png" width="56" height="56" decoding="async" alt="ObserverLauncher artwork">
-                    </picture>
-                    <span class="dc-dot is-running" id="dcStatusDot" aria-hidden="true"></span>
-                  </div>
-                  <div class="dc-meta">
-                    <strong class="dc-app">ObserverLauncher</strong>
-                    <span class="dc-detail" id="dcDetail">Hosting Survival SMP</span>
-                    <span class="dc-state" id="dcState">4 / 20 players · 20.0 TPS</span>
-                    <span class="dc-elapsed mono" id="dcElapsed" data-i18n="rpc.elapsed">01:42:18 elapsed</span>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Discord Webhook 2.0 Embed Preview -->
-              <div class="webhook-card" id="rpcWebhookCard" hidden>
-                <div class="wh-author">
-                  <picture>
-                    <source type="image/webp" srcset="assets/icon-64.webp">
-                    <img src="assets/icon-64.png" width="28" height="28" decoding="async" alt="ObserverLauncher webhook avatar">
-                  </picture>
-                  <strong data-i18n="rpc.whBot">ObserverLauncher</strong>
-                  <span class="wh-app-tag mono" data-i18n="rpc.whBadge">APP</span>
-                </div>
-                <div class="wh-embed is-running" id="whEmbedBox">
-                  <strong class="wh-title" id="whTitle">[Survival SMP] Server Started</strong>
-                  <p class="wh-desc" id="whDesc">Server is online and accepting connections.</p>
-                  <div class="wh-fields">
-                    <div>
-                      <span class="wh-f-name" data-i18n="rpc.whEnv">Environment</span>
-                      <span class="wh-f-val mono">Fabric · 1.21.1</span>
-                    </div>
-                    <div>
-                      <span class="wh-f-name" data-i18n="rpc.whPlayers">Players</span>
-                      <span class="wh-f-val mono" id="whPlayersVal">4 / 20</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <dl class="ipc-ledger">
-              <div>
-                <dt>IPC Transport</dt>
-                <dd class="mono">\\.\pipe\discord-ipc-0..9 · XDG_RUNTIME_DIR</dd>
-              </div>
-              <div>
-                <dt>Events</dt>
-                <dd class="mono">start · stop · crash · join/leave · backup · low-tps · tunnel</dd>
-              </div>
-              <div>
-                <dt>Delivery</dt>
-                <dd class="mono">safeStorage URL encryption · HTTP 429 retry · 5s RPC dedupe</dd>
-              </div>
-            </dl>
-
-            <p class="sys-footnote mono" data-i18n="rpc.whNote">Webhook URL is encrypted at rest via Electron safeStorage and retries HTTP 429 automatically.</p>
-          </div>
-
-          <!-- Right: v9.0.3 Security Redaction & MCP Trust Inspector -->
-          <div class="sys-pane security-lab">
-            <div class="sys-pane-head">
-              <div>
-                <span class="mono calc-kicker" data-i18n="sec.kicker">SECURITY HARDENING (V9.0.3)</span>
-                <h3 data-i18n="sec.title">Secret Redaction &amp; MCP Trust Tiers</h3>
-                <p data-i18n="sec.sub">Toggle disk vs sanitized output to see how v9.0.3 strips credentials before .mrpack exports and MCP tool reads.</p>
-              </div>
-            </div>
-
-            <div class="sec-toggle-bar">
-              <div class="sec-btn-group" role="group" aria-label="Security redaction comparison">
-                <button type="button" id="secRawBtn" class="sec-view-btn" data-sec-mode="raw" aria-pressed="false" data-i18n="sec.btnRaw">Raw on disk</button>
-                <button type="button" id="secSafeBtn" class="sec-view-btn active" data-sec-mode="safe" aria-pressed="true" data-i18n="sec.btnSafe">Exported / MCP safe</button>
-              </div>
-              <span class="sec-state-tag mono" id="secStateTag" data-i18n="sec.badgeSafe">REDACTED &amp; SANITIZED</span>
-            </div>
-
-            <div class="redact-well" id="redactWell" aria-live="polite">
-              <span class="redact-beam" id="redactBeam" aria-hidden="true"></span>
-              <pre class="mono redact-code" id="redactCode"></pre>
-            </div>
-
-            <div class="mcp-tiers">
-              <span class="mono tier-kicker" data-i18n="sec.tierLabel">MCP 80-tool confirmation model</span>
-              <div class="tier-tabs" role="tablist" aria-label="MCP tool risk tiers" id="secTierTabs">
-                <button type="button" id="tierTabRead" class="tier-tab active" data-tier="read" role="tab" aria-selected="true" aria-controls="secTierPanel" tabindex="0" data-i18n="sec.tierRead">Read</button>
-                <button type="button" id="tierTabWrite" class="tier-tab" data-tier="write" role="tab" aria-selected="false" aria-controls="secTierPanel" tabindex="-1" data-i18n="sec.tierWrite">Write</button>
-                <button type="button" id="tierTabDestroy" class="tier-tab" data-tier="destroy" role="tab" aria-selected="false" aria-controls="secTierPanel" tabindex="-1" data-i18n="sec.tierDestroy">Destroy</button>
-              </div>
-              <p class="tier-desc" id="secTierPanel" role="tabpanel" aria-labelledby="tierTabRead" data-i18n="sec.tierReadDesc">Free loopback inspection (status, logs, crash doctor, mod compat) with secret masking.</p>
-            </div>
-
-            <ul class="sec-check-list">
-              <li data-i18n="sec.chk1">DNS-rebinding and IPv6 SSRF guard on downloads, skins, and webhooks</li>
-              <li data-i18n="sec.chk2">Blocks .bat, .sh, .ps1, .exe, and .dll inside imported .mrpack bundles</li>
-              <li data-i18n="sec.chk3">Loopback-only MCP with 15-fail bearer lockout and POSIX 0600 settings</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Band 5: Ecosystem Filmstrip & Interactive Runtime Ledger -->
-    <section id="ecosystem" class="band-dark rule-band" data-spy-section="ecosystem">
-      <div class="wrap">
-        <div class="section-head-split">
-          <div>
-            <span class="band-code mono" data-i18n="band.eco">04 / MODS, AUTOMATION &amp; SELF-HOST</span>
-            <h2 data-i18n="eco.title">Mod folders, Modrinth/CurseForge, Remote Web UI, CLI, Docker &amp; 80 MCP tools.</h2>
-          </div>
-          <p data-i18n="eco.sub">Scroll or drag the remaining desktop screens sideways. Tap any capture to inspect full resolution.</p>
-        </div>
-
-        <div class="filmstrip" id="filmstrip" aria-label="Additional interface screens">
-          <article class="film-card">
-            <button type="button" class="shot-trigger" data-lightbox-idx="4" aria-label="Inspect Content pagination screenshot">
-              <img src="assets/shots/screenshot-content.webp" width="1360" height="860" loading="lazy" decoding="async" alt="Paginated Content Manager">
-            </button>
-            <div class="film-meta">
-              <span class="mono" data-i18n="film.tag4">05 / CONTENT</span>
-              <h3 data-i18n="sc.4.title">Paginated Content Manager</h3>
-              <p data-i18n="sc.4.desc">Browse large mod or plugin folders cleanly at 25 items per page with instant filtering, toggles, and config tree editor.</p>
-            </div>
-          </article>
-
-          <article class="film-card">
-            <button type="button" class="shot-trigger" data-lightbox-idx="5" aria-label="Inspect Marketplace screenshot">
-              <img src="assets/shots/screenshot-marketplace.webp" width="1360" height="860" loading="lazy" decoding="async" alt="Modrinth and CurseForge Marketplace">
-            </button>
-            <div class="film-meta">
-              <span class="mono" data-i18n="film.tag5">06 / MARKETPLACE</span>
-              <h3 data-i18n="sc.5.title">Modrinth &amp; CurseForge Browser</h3>
-              <p data-i18n="sc.5.desc">Filter by loader and game version, install plugins or mods directly, and import or export .mrpack bundles.</p>
-            </div>
-          </article>
-
-          <article class="film-card">
-            <button type="button" class="shot-trigger" data-lightbox-idx="9" aria-label="Inspect 80-tool MCP settings screenshot">
-              <img src="assets/shots/screenshot-MCP.webp" width="1360" height="860" loading="lazy" decoding="async" alt="Local MCP Server Settings">
-            </button>
-            <div class="film-meta">
-              <span class="mono" data-i18n="film.tag6">07 / LOCAL MCP</span>
-              <h3 data-i18n="sc.9.title">Local MCP Server (80 Tools)</h3>
-              <p data-i18n="sc.9.desc">Connect Claude Desktop or Cursor over stdio MCP with read, write, and destroy confirmation gates plus secret redaction.</p>
-            </div>
-          </article>
-
-          <article class="film-card">
-            <button type="button" class="shot-trigger" data-lightbox-idx="10" aria-label="Inspect Remote Web Dashboard screenshot">
-              <img src="assets/shots/screenshot-remote-ui.webp" width="1360" height="860" loading="lazy" decoding="async" alt="Remote Web Dashboard">
-            </button>
-            <div class="film-meta">
-              <span class="mono" data-i18n="film.tag7">08 / REMOTE WEB</span>
-              <h3 data-i18n="sc.10.title">Remote Web Dashboard (SSE)</h3>
-              <p data-i18n="sc.10.desc">Monitor status, live console logs, players, and backups from phone or browser behind constant-time Bearer auth.</p>
-            </div>
-          </article>
-        </div>
-        <div class="film-rail" aria-hidden="true"><span class="film-rail-bar" id="filmRailBar"></span></div>
-
-        <!-- Runtime Profile Switcher & Engine Grid -->
-        <div class="engines-block">
-          <div class="engines-head">
-            <h3 data-i18n="eng.title">Supported engines by runtime mode</h3>
-            <div class="mode-bar" role="tablist" aria-label="Runtime profiles" id="modeBar">
-              <button type="button" id="modeTab-all" class="mode-pill active" data-mode="all" role="tab" aria-selected="true" aria-controls="modeSpecsPanel" tabindex="0" data-i18n="mode.all">All Engines</button>
-              <button type="button" id="modeTab-java" class="mode-pill" data-mode="java" role="tab" aria-selected="false" aria-controls="modeSpecsPanel" tabindex="-1" data-i18n="mode.java">Java (Paper/Fabric)</button>
-              <button type="button" id="modeTab-rust" class="mode-pill" data-mode="rust" role="tab" aria-selected="false" aria-controls="modeSpecsPanel" tabindex="-1" data-i18n="mode.rust">Rust (Pumpkin/Horizon)</button>
-              <button type="button" id="modeTab-crossplay" class="mode-pill" data-mode="crossplay" role="tab" aria-selected="false" aria-controls="modeSpecsPanel" tabindex="-1" data-i18n="mode.crossplay">Crossplay (Geyser)</button>
-              <button type="button" id="modeTab-automation" class="mode-pill" data-mode="automation" role="tab" aria-selected="false" aria-controls="modeSpecsPanel" tabindex="-1" data-i18n="mode.automation">Headless (CLI/Docker/MCP)</button>
-            </div>
-          </div>
-
-          <div id="modeSpecsPanel" role="tabpanel" aria-labelledby="modeTab-all">
-            <div class="mode-specs" id="modeSpecs">
-              <div class="mode-spec">
-                <span class="mode-spec-lbl" data-i18n="spec.bootLbl">BOOT / RUNTIME</span>
-                <strong class="mono" id="specBoot">Java 8 to 25 &amp; Rust</strong>
-                <span class="spec-meter" aria-hidden="true"><span class="spec-meter-fill" id="meterBoot"></span></span>
-              </div>
-              <div class="mode-spec">
-                <span class="mode-spec-lbl" data-i18n="spec.ramLbl">TYPICAL IDLE RAM</span>
-                <strong class="mono" id="specRam">~120 MB to 4 GB</strong>
-                <span class="spec-meter" aria-hidden="true"><span class="spec-meter-fill" id="meterRam"></span></span>
-              </div>
-              <div class="mode-spec"><span class="mode-spec-lbl" data-i18n="spec.setupLbl">JAVA PROVISIONING</span><strong class="mono" id="specJava" data-i18n="spec.javaAll">Auto OpenJDK / None on Rust</strong></div>
-              <div class="mode-spec"><span class="mode-spec-lbl" data-i18n="spec.netLbl">SHARING &amp; CONTROL</span><strong class="mono" id="specNet">Playit, Pinggy, SSE, CLI, Docker, MCP</strong></div>
-            </div>
-
-            <div class="engine-strip" id="engineStrip">
-              <div class="engine-item" data-modes="all java crossplay automation"><img data-asset="software/paper.png" src="software/paper.png" width="24" height="24" loading="lazy" decoding="async" alt="Paper"><div><b>Paper</b><span data-i18n="eng.paper">Java 17 to 25</span></div></div>
-              <div class="engine-item" data-modes="all java crossplay"><img data-asset="software/purpur.png" src="software/purpur.png" width="24" height="24" loading="lazy" decoding="async" alt="Purpur"><div><b>Purpur / Leaf</b><span data-i18n="eng.purpur">Java 17 to 25</span></div></div>
-              <div class="engine-item" data-modes="all java"><img data-asset="software/folia.png" src="software/folia.png" width="24" height="24" loading="lazy" decoding="async" alt="Folia"><div><b>Folia</b><span data-i18n="eng.folia">Regionized JVM</span></div></div>
-              <div class="engine-item" data-modes="all java"><img data-asset="software/fabric.png" src="software/fabric.png" width="24" height="24" loading="lazy" decoding="async" alt="Fabric"><div><b>Fabric / Quilt</b><span data-i18n="eng.fabric">Mods Java 8 to 25</span></div></div>
-              <div class="engine-item" data-modes="all java"><img data-asset="software/forge.png" src="software/forge.png" width="24" height="24" loading="lazy" decoding="async" alt="Forge"><div><b>Forge</b><span data-i18n="eng.forge">Mods Java 8 to 25</span></div></div>
-              <div class="engine-item" data-modes="all java"><img data-asset="software/neoforge.png" src="software/neoforge.png" width="24" height="24" loading="lazy" decoding="async" alt="NeoForge"><div><b>NeoForge</b><span data-i18n="eng.neoforge">Mods Java 21 to 25</span></div></div>
-              <div class="engine-item" data-modes="all java automation"><img data-asset="software/vanilla.png" src="software/vanilla.png" width="24" height="24" loading="lazy" decoding="async" alt="Vanilla"><div><b>Vanilla / Spigot</b><span data-i18n="eng.vanilla">Official Mojang</span></div></div>
-              <div class="engine-item" data-modes="all java crossplay"><img data-asset="software/velocity.png" src="software/velocity.png" width="24" height="24" loading="lazy" decoding="async" alt="Velocity"><div><b>Velocity</b><span data-i18n="eng.velocity">velocity.toml proxy</span></div></div>
-              <div class="engine-item" data-modes="all rust automation"><img data-asset="software/pumpkin.png" src="software/pumpkin.png" width="24" height="24" loading="lazy" decoding="async" alt="Pumpkin"><div><b>Pumpkin 0.2.2</b><span data-i18n="eng.pumpkin">Rust, zero Java</span></div></div>
-              <div class="engine-item" data-modes="all rust automation"><img data-asset="software/horizon.png" src="software/horizon.png" width="24" height="24" loading="lazy" decoding="async" alt="Horizon"><div><b>Horizon</b><span data-i18n="eng.horizon">Rust, MC 26.3</span></div></div>
-            </div>
-          </div>
-
-          <!-- CLI, Docker, Headless & MCP Self-Host Stack Switcher -->
-          <div class="ops-panel" id="opsPanel">
-            <div class="ops-head">
-              <div>
-                <h3 data-i18n="ops.title">Run headless in terminal, Docker, Prometheus, or AI clients</h3>
-                <p data-i18n="ops.sub">Switch tools below to copy exact commands powered by the same desktop backend.</p>
-              </div>
-              <div class="ops-tabs" role="tablist" aria-label="Automation and self-host modes" id="opsTabs">
-                <span class="ops-glide" id="opsGlide" aria-hidden="true"></span>
-                <button type="button" id="opsTab-cli" class="ops-tab active" data-ops="cli" role="tab" aria-selected="true" aria-controls="opsBodyPanel" tabindex="0" data-i18n="ops.tab.cli">CLI (observer)</button>
-                <button type="button" id="opsTab-docker" class="ops-tab" data-ops="docker" role="tab" aria-selected="false" aria-controls="opsBodyPanel" tabindex="-1" data-i18n="ops.tab.docker">Docker Compose</button>
-                <button type="button" id="opsTab-headless" class="ops-tab" data-ops="headless" role="tab" aria-selected="false" aria-controls="opsBodyPanel" tabindex="-1" data-i18n="ops.tab.headless">Headless Daemon</button>
-                <button type="button" id="opsTab-mcp" class="ops-tab" data-ops="mcp" role="tab" aria-selected="false" aria-controls="opsBodyPanel" tabindex="-1" data-i18n="ops.tab.mcp">MCP (80 Tools)</button>
-              </div>
-            </div>
-
-            <div class="ops-body" id="opsBodyPanel" role="tabpanel" aria-labelledby="opsTab-cli">
-              <div class="ops-cmd-row">
-                <code class="mono" id="opsCmdText">node src/cli.js status --json &amp;&amp; node src/cli.js install luckperms --kind plugin</code>
-                <button type="button" id="copyOpsBtn" class="cli-copy" data-i18n="hero.copy">Copy</button>
-              </div>
-              <p class="ops-desc" id="opsDescText"></p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Band 6: Pre-flight Technical Sheet (SmartScreen & Honest Scope) -->
-    <section id="preflight" class="band-dark rule-band" data-spy-section="preflight">
-      <div class="wrap preflight-grid">
-        <div class="preflight-col">
-          <span class="band-code mono" data-i18n="band.faq">05 / BEFORE YOU RUN</span>
-          <h2 data-i18n="faq.title">Windows SmartScreen &amp; Linux setup</h2>
-          <div class="faq-list">
-            <details class="faq-item" open>
-              <summary data-i18n="faq.q1">Why does Windows SmartScreen warn when opening the .exe?</summary>
-              <div class="faq-body" data-i18n-rich="faq.a1">
-                Open-source installers without a paid EV code-signing certificate trigger Windows SmartScreen initially. Click <strong>More info</strong>, then <strong>Run anyway</strong>, or launch straight from source via <code>npm install &amp;&amp; npm start</code>.
-              </div>
-            </details>
-            <details class="faq-item">
-              <summary data-i18n="faq.q2">How do I run the Linux .AppImage?</summary>
-              <div class="faq-body" data-i18n-rich="faq.a2">
-                Download the latest <code>.AppImage</code> (or <code>.deb</code>), run <code>chmod +x ObserverLauncher-*.AppImage</code>, and launch normally on Ubuntu or Debian <code>x86_64</code> (glibc 2.31+).
-              </div>
-            </details>
-            <details class="faq-item">
-              <summary data-i18n="faq.q3">Does ObserverLauncher collect telemetry or require an account?</summary>
-              <div class="faq-body" data-i18n="faq.a3">
-                No. Zero analytics or telemetry. Network requests run strictly for server/mod/OpenJDK downloads, Mojang skins, and tunnels or webhooks you turn on.
-              </div>
-            </details>
-          </div>
-        </div>
-
-        <div class="preflight-col">
-          <span class="band-code mono" data-i18n="band.scope">06 / HONEST SCOPE</span>
-          <h2 data-i18n="scope.title">Where it fits, and where it does not</h2>
-          <div class="scope-ledger">
-            <div class="scope-group">
-              <h3 data-i18n="scope.goodTitle">Built for</h3>
-              <ul>
-                <li data-i18n="scope.good1">Hosting dedicated Java or Rust servers on your Windows/Linux PC for friends without router setup.</li>
-                <li data-i18n="scope.good2">Testing modpacks locally with 25/page pagination, conflict checks, and update rollback.</li>
-                <li data-i18n="scope.good3">Inspecting offline playerdata and .mca worlds without installing extra web map plugins.</li>
-              </ul>
-            </div>
-            <div class="scope-group">
-              <h3 data-i18n="scope.limitTitle">Current limitations</h3>
-              <ul>
-                <li data-i18n="scope.limit1">Windows 10/11 (x64) and Linux (x86_64) only. No macOS build yet.</li>
-                <li data-i18n="scope.limit2">Designed for personal PCs, not 24/7 multi-node VPS clusters (use Pterodactyl or Crafty for those).</li>
-                <li data-i18n="scope.limit3">Pumpkin and Horizon are upstream WIP Rust engines; Bukkit JVM plugins do not run identically on Rust.</li>
-              </ul>
-            </div>
-          </div>
+        <div class="note-block">
+          <h3 data-i18n="note.3.t">Local files, zero telemetry</h3>
+          <p data-i18n="note.3.b">Your worlds, mods, configs, and backups stay in the folder you pick. ObserverLauncher never sends analytics or uploads your server data to any external account.</p>
         </div>
       </div>
     </section>
   </main>
 
-  <footer class="site-footer" id="siteFooter">
-    <div class="wrap footer-inner">
-      <span data-i18n="footer.copy">ObserverLauncher. Independent open-source project (Apache-2.0). Not affiliated with Mojang or Microsoft.</span>
-      <div class="footer-links">
-        <button type="button" id="motionToggle" class="motion-toggle mono" aria-pressed="false" data-i18n="motion.full">Motion: Full</button>
-        <a href="https://github.com/Kag4286/ObserverLauncher" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="https://github.com/Kag4286/ObserverLauncher/releases" target="_blank" rel="noopener noreferrer" data-i18n="footer.releases">Releases</a>
-        <a href="https://github.com/Kag4286/ObserverLauncher/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a>
-        <a href="https://github.com/Kag4286/ObserverLauncher/blob/main/docs/release-11.0.1.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.notes">Release Notes</a>
-        <a href="https://github.com/Kag4286/ObserverLauncher/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.issues">Issues</a>
+  <footer class="site-footer rule-top">
+    <div class="wrap footer-bar">
+      <div class="footer-id">
+        <strong>ObserverLauncher</strong>
+        <span class="mono">Apache-2.0</span>
       </div>
+      <nav class="footer-links" aria-label="Project links">
+        <a href="https://github.com/Kag4286/ObserverLauncher" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/Kag4286/ObserverLauncher/releases" target="_blank" rel="noopener noreferrer" data-i18n="ft.releases">Releases</a>
+        <a href="https://github.com/Kag4286/ObserverLauncher/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" data-i18n="ft.changelog">Changelog</a>
+        <a href="https://github.com/Kag4286/ObserverLauncher/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer" data-i18n="ft.security">Security</a>
+      </nav>
     </div>
   </footer>
 
-  <!-- Fullscreen Lightbox (Zero Blur Overlay, inert siblings on open) -->
-  <div id="shotLightbox" class="lightbox" hidden role="dialog" aria-modal="true" aria-labelledby="lbTitle" aria-describedby="lbDesc">
-    <div class="lightbox-card">
-      <div class="lightbox-head">
-        <div>
-          <span class="mono lightbox-counter" id="lbCounter">01 / 11</span>
-          <h3 id="lbTitle">Overview</h3>
-          <p id="lbDesc"></p>
-        </div>
-        <div class="lightbox-actions">
-          <button type="button" class="btn sm" id="lbPrev" aria-label="Previous screenshot" data-i18n="lb.prev">Prev</button>
-          <button type="button" class="btn sm" id="lbNext" aria-label="Next screenshot" data-i18n="lb.next">Next</button>
-          <button type="button" class="btn sm" id="lbClose" aria-label="Close fullscreen preview" data-i18n="lb.close">Close</button>
-        </div>
-      </div>
-      <div class="lightbox-stage">
-        <img id="lbImg" width="1360" height="860" decoding="async" src="assets/shots/screenshot-overview.webp" alt="">
-      </div>
+  <!-- Accessible Fullscreen Screenshot Lightbox -->
+  <dialog id="shotDialog" class="shot-dialog" aria-label="Full-size screenshot preview">
+    <div class="shot-dialog-head">
+      <span id="shotDialogTitle" class="mono">Overview</span>
+      <button type="button" class="ctl-btn" id="shotDialogClose" aria-label="Close preview" data-i18n="shot.close">Close</button>
     </div>
-  </div>
+    <div class="shot-dialog-body">
+      <img id="shotDialogImg" src="docs/screenshot-overview.png" width="1440" height="900" alt="">
+    </div>
+  </dialog>
 
-  <!-- Single Glass Surface Allowed (R-10 Dose Cap): Mobile Sticky Bottom Dock -->
-  <div id="mobileDock" class="mobile-dock" aria-label="Quick download bar">
-    <a id="dockDl" class="btn primary dock-dl" href="https://github.com/Kag4286/ObserverLauncher/releases/latest" target="_blank" rel="noopener noreferrer">
-      <span id="dockDlLabel" data-i18n="hero.dlWin">Download Windows (.exe)</span>
-      <span class="btn-sub" id="dockDlMeta">v11.0.1</span>
-    </a>
-    <a class="btn dock-faq" href="#preflight" data-i18n="dock.faq">SmartScreen</a>
-  </div>
-
-  <div id="srStatus" class="sr-only" aria-live="polite" aria-atomic="true"></div>
-
-  <script defer src="locales/en.js"></script>
-  <script defer src="app.js"></script>
+  <script src="app.js" defer></script>
 </body>
 </html>
