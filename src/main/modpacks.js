@@ -537,6 +537,45 @@ function registerModpacks(ipcMain, ctx) {
     } catch (error) { return marketplaceError(error); }
     finally { try { if (stagingDir) fs.rmSync(stagingDir, { recursive: true, force: true }); } catch {} }
   });
+
+  // v13.0.0 Pillar 1: 1-Click Client .mrpack Sync preview & export
+  ipcMain.handle('modpack:export-client-preview', async () => {
+    try {
+      if (!ctx.currentServerPath) return { ok: false, error: 'Choose a server folder first.' };
+      const { loadSettings } = require('./settings.js');
+      const { planClientMrpack } = require('./client-sync.js');
+      const plan = planClientMrpack(ctx.currentServerPath, {
+        settings: loadSettings(),
+        dependenciesForFn: dependenciesFor,
+      });
+      if (!plan.ok) return plan;
+      const { _internal, ...safe } = plan;
+      return safe;
+    } catch (error) { return marketplaceError(error); }
+  });
+
+  ipcMain.handle('modpack:export-client', async (_, opts = {}) => {
+    try {
+      if (!ctx.currentServerPath) return { ok: false, error: 'Choose a server folder first.' };
+      const { loadSettings } = require('./settings.js');
+      const { exportClientMrpack } = require('./client-sync.js');
+      const folderName = String(opts.packName || path.basename(ctx.currentServerPath) || 'client-pack').replace(/[^a-zA-Z0-9._ -]+/g, '_');
+      // SECURITY: never accept an arbitrary destPath from renderer IPC; always require the OS Save Dialog.
+      const saveDialog = await dialog.showSaveDialog(ctx.win, {
+        title: 'Export Client Modpack (.mrpack)',
+        defaultPath: `${folderName}-client.mrpack`,
+        filters: [{ name: 'Modrinth modpack', extensions: ['mrpack'] }],
+      });
+      if (saveDialog.canceled || !saveDialog.filePath) return { ok: false, cancelled: true };
+      const destPath = saveDialog.filePath;
+      const { destPath: _ignored, ...safeOpts } = (opts && typeof opts === 'object') ? opts : {};
+      return await exportClientMrpack(ctx.currentServerPath, destPath, {
+        ...safeOpts,
+        settings: loadSettings(),
+        dependenciesForFn: dependenciesFor,
+      });
+    } catch (error) { return marketplaceError(error); }
+  });
 }
 
 module.exports = { importMrpackFromPath, importCfModpack, importModpackFromPath, registerModpacks, mrpackCompat, detectServerCompat, mcFromJar, buildMrpackEntries, dependenciesFor, isBlockedModpackFile, sanitizePropertiesForExport };

@@ -383,35 +383,83 @@ function imDepInstalled(dep){
     return ids.some(id=>cands.includes(id));
   });
 }
+function imDepKey(d){
+  return String(d?.projectId||d?.slug||d?.title||'');
+}
+function imSyncInstallCta(){
+  const btn=$('#imInstall');
+  if(!btn||installState.busy||installState.done)return;
+  if(!installState.detail)return;
+  const chosenDeps=imGetSelectedDeps();
+  if(chosenDeps.length>0){
+    const reqOnly=chosenDeps.every(d=>d.type==='required');
+    const lbl=reqOnly?(chosenDeps.length===1?'Required Dep':'Required Deps'):(chosenDeps.length===1?'Dep':'Deps');
+    btn.textContent=`${t('im.install')} + ${chosenDeps.length} ${lbl}`;
+  }else{
+    btn.textContent=t('im.install');
+  }
+}
+function imGetSelectedDeps(){
+  const sel=installState.selectedDeps;
+  if(!sel||!sel.size)return [];
+  return (installState.deps||[]).filter(d=>d.type!=='incompatible'&&!imDepInstalled(d)&&sel.has(imDepKey(d)));
+}
 function imRenderDeps(){
   const sec=$('#imDepsSection'),list=$('#imDeps'),btn=$('#imInstallDeps');
   if(!sec)return;
   const chosen=imChosenVersion();
   const isDatapack=(installState.item?.kind==='datapack'||(chosen?.loaders||[]).map(l=>String(l).toLowerCase()).includes('datapack'));
-  if(isDatapack){sec.hidden=true;return}
+  if(isDatapack){sec.hidden=true;installState.deps=[];installState.selectedDeps=new Set();imSyncInstallCta();return}
   const allDeps=Array.isArray(chosen?.dependencies)?chosen.dependencies:[];
   const incompat=allDeps.filter(d=>d.type==='incompatible');
   const required=allDeps.filter(d=>d.type==='required');
-  const optional=allDeps.filter(d=>d.type==='optional').slice(0,6);
+  const optional=allDeps.filter(d=>d.type==='optional').slice(0,8);
   const deps=[...incompat,...required,...optional];
-  if(!deps.length){sec.hidden=true;installState.deps=[];return}
+  if(!deps.length){sec.hidden=true;installState.deps=[];installState.selectedDeps=new Set();imSyncInstallCta();return}
   installState.deps=deps;
-  sec.hidden=false;
-  list.innerHTML=deps.map(d=>{
-    const name=d.title||d.slug||(d.projectId?('project '+String(d.projectId).slice(0,8)):t('im.depUnknown'));
-    const bad=d.type==='incompatible';
-    const opt=d.type==='optional';
-    const present=imDepInstalled(d);
-    const activeConflict=bad&&present;
-    const done=!bad&&present;
-    const tag=activeConflict?t('im.depConflictActive'):bad?t('im.depIncompat'):done?t('im.depInstalled'):opt?t('im.depOptional'):t('im.depRequired');
-    return `<li class="im-dep${bad?' bad':''}${activeConflict?' conflict':''}${done?' done':''}${opt?' opt':''}">${d.icon?`<img src="${esc(d.icon)}" alt="">`:''}<span class="im-dep-name">${esc(name)}</span><span class="im-dep-tag">${esc(tag)}</span></li>`;
-  }).join('');
-  const need=required.filter(d=>!imDepInstalled(d)).length;
-  // v5.3.0: CurseForge has no official relationType table, so its deps are best-effort (uncertain).
   const cfNoAuto=installState.item?.source==='curseforge';
-  btn.hidden=cfNoAuto||need===0;
-  btn.textContent=t('im.installDeps',{n:need});
+  const verKey=chosen?.id||'__default__';
+  if(installState.depsVerKey!==verKey){
+    installState.depsVerKey=verKey;
+    installState.selectedDeps=new Set(
+      cfNoAuto?[]:required.filter(d=>!imDepInstalled(d)&&d.projectId).map(imDepKey)
+    );
+  }
+  sec.hidden=false;
+  const reqMissing=required.filter(d=>!imDepInstalled(d));
+  const optMissing=optional.filter(d=>!imDepInstalled(d));
+  const installed=[...required,...optional].filter(d=>imDepInstalled(d));
+  const renderRow=(d,mode)=>{
+    const key=imDepKey(d);
+    const name=d.title||d.slug||(d.projectId?('project '+String(d.projectId).slice(0,8)):t('im.depUnknown'));
+    const present=imDepInstalled(d);
+    const activeConflict=mode==='incompat'&&present;
+    const tag=activeConflict?t('im.depConflictActive'):mode==='incompat'?t('im.depIncompat'):mode==='done'?t('im.depInstalled'):mode==='opt'?t('im.depOptional'):t('im.depRequired');
+    const canCheck=(mode==='req'||mode==='opt')&&!!d.projectId;
+    const checked=mode==='done'||(canCheck&&installState.selectedDeps.has(key));
+    const chkHtml=mode==='incompat'
+      ?'<span class="im-dep-ico bad" aria-hidden="true">!</span>'
+      :`<input type="checkbox" class="im-dep-chk" data-dep-key="${esc(key)}"${checked?' checked':''}${mode==='done'||!canCheck?' disabled':''}>`;
+    const cls=`im-dep${mode==='incompat'?' bad':''}${activeConflict?' conflict':''}${mode==='done'?' done':''}${mode==='opt'?' opt':''}`;
+    return `<li class="${cls}"><label class="im-dep-row">${chkHtml}${d.icon?`<img src="${esc(d.icon)}" alt="">`:''}<span class="im-dep-name">${esc(name)}</span><span class="im-dep-tag">${esc(tag)}</span></label></li>`;
+  };
+  const sections=[];
+  if(incompat.length)sections.push(`<li class="im-dep-group bad">Incompatible (${incompat.length})</li>`+incompat.map(d=>renderRow(d,'incompat')).join(''));
+  if(reqMissing.length)sections.push(`<li class="im-dep-group req">Required — will install automatically (${reqMissing.length})</li>`+reqMissing.map(d=>renderRow(d,'req')).join(''));
+  if(optMissing.length)sections.push(`<li class="im-dep-group opt">Optional (${optMissing.length})</li>`+optMissing.map(d=>renderRow(d,'opt')).join(''));
+  if(installed.length)sections.push(`<li class="im-dep-group done">Already Installed (${installed.length})</li>`+installed.map(d=>renderRow(d,'done')).join(''));
+  list.innerHTML=sections.join('');
+  list.querySelectorAll('.im-dep-chk[data-dep-key]').forEach(cb=>{
+    cb.onchange=()=>{
+      const k=cb.dataset.depKey;
+      if(cb.checked)installState.selectedDeps.add(k);
+      else installState.selectedDeps.delete(k);
+      imSyncInstallCta();
+    };
+  });
+  // Unified CTA replaces the confusing separate 'Install dependencies' button.
+  if(btn){btn.hidden=true;btn.textContent=t('im.installDeps',{n:reqMissing.length});}
+  imSyncInstallCta();
 }
 // SOURCE LINKS: project page + source (if Modrinth gave one). Both go through the allowlisted
 // market:open-external IPC; the URL is never navigated in-app.
@@ -643,16 +691,67 @@ function imSetError(msg){
   $('#imBar').style.width='100%';$('#imBar').classList.remove('ok');$('#imBar').classList.add('bad');
   $('#imBarLabel').textContent=msg;
 }
+function imInstallOneDep(d,item,srv,mc,depKind){
+  return window.observer.marketInstall({
+    id:d.projectId,
+    source:item?.source==='modrinth'?'modrinth':(item?.source||'modrinth'),
+    kind:depKind,
+    loader:srv.loader!=='unknown'?srv.loader:undefined,
+    version:mc||undefined,
+    versionId:d.versionId||undefined,
+    title:d.title||d.slug
+  });
+}
 async function startInstall(){
   const {item,versionId}=installState;
+  const chosenDeps=item.kind==='modpack'?[]:imGetSelectedDeps();
   imSetBusy(true,t('im.downloading'),t('nsw.latestSub'));
   $('#imBar').style.width='0%';$('#imBar').classList.remove('ok','bad');
   try{
+    let depsToInstall=[];
+    if(chosenDeps.length){
+      const srv=imDetectServer();
+      const mc=$('#marketVersion')?.value||srv.mc||item?.version||'';
+      const depKind=item.kind==='modpack'?'mod':item.kind;
+      $('#imPhase').textContent=t('im.depsInstalling');
+      $('#imBarLabel').textContent=`Resolving ${chosenDeps.length} dependencies…`;
+      const reqPicked=chosenDeps.filter(d=>d.type==='required');
+      const optPicked=chosenDeps.filter(d=>d.type!=='required');
+      let transitive=reqPicked;
+      try{ if(reqPicked.length) transitive=await imCollectTransitiveDeps(reqPicked,srv,mc,depKind,2); }catch{ transitive=reqPicked; }
+      const seenIds=new Set(transitive.map(d=>String(d.projectId||'')));
+      depsToInstall=[...transitive,...optPicked.filter(d=>!seenIds.has(String(d.projectId||'')))];
+      const totalSteps=depsToInstall.length+1;
+      const depFailed=[];
+      let lastFiles=null;
+      for(let i=0;i<depsToInstall.length;i++){
+        const d=depsToInstall[i];
+        const dName=d.title||d.slug||d.projectId;
+        $('#imPhase').textContent=`[${i+1}/${totalSteps}] Installing dependency`;
+        $('#imBarLabel').textContent=`${dName}…`;
+        $('#imBar').style.width=Math.round((i/totalSteps)*100)+'%';
+        try{
+          const dr=await imInstallOneDep(d,item,srv,mc,depKind);
+          if(dr&&dr.ok){ if(dr.files)lastFiles=dr.files; }
+          else depFailed.push(dName);
+        }catch{ depFailed.push(dName); }
+      }
+      if(lastFiles) state.files=lastFiles;
+      $('#imPhase').textContent=`[${totalSteps}/${totalSteps}] Installing ${item.title||'package'}`;
+      $('#imBar').style.width=Math.round(((totalSteps-1)/totalSteps)*100)+'%';
+      $('#imBarLabel').textContent=`${item.title||item.id}…`;
+      if(depFailed.length) toast(`Some dependencies failed: ${depFailed.join(', ')}`,'warn');
+    }
     let r;
     if(item.kind==='modpack')r=await window.observer.installMarketModpack({id:item.id,source:item.source,version:item.version,versionId:versionId||undefined,loader:installState.targetLoader||item.loader||undefined});
     else r=await window.observer.marketInstall({...item,versionId:versionId||undefined});
-    if(r.ok){imSetDone(r);toast(t('toast.installed',{n:r.name||item.title}),'success');if(r.blocked&&r.blocked.length&&typeof openBlockedDialog==='function')openBlockedDialog(r)}
-    else if(r.cancelled){imSetBusy(false);$('#imProgressSection').hidden=true}
+    if(r.ok){
+      const doneRes=depsToInstall.length?{...r,name:`${r.name||item.title} (+${depsToInstall.length} deps)`}:r;
+      imSetDone(doneRes);
+      toast(t('toast.installed',{n:doneRes.name||item.title}),'success');
+      if(r.blocked&&r.blocked.length&&typeof openBlockedDialog==='function')openBlockedDialog(r);
+    }
+    else if(r.cancelled){imSetBusy(false);$('#imProgressSection').hidden=true;imSyncInstallCta();}
     else if(r.blocked){imSetError(r.error||t('mkt.cfBlocked'));if(r.projectUrl)window.observer.marketOpenExternal(r.projectUrl)}
     else imSetError(r.error||t('mkt.installFailed'));
   }catch(e){imSetError(e?.message||t('mkt.installFailed'))}
@@ -706,15 +805,7 @@ async function imInstallDeps(){
   let done=0,lastFiles=null;const failed=[];
   for(const d of deps){
     try{
-      const r=await window.observer.marketInstall({
-        id:d.projectId,
-        source:installState.item?.source==='modrinth'?'modrinth':(installState.item?.source||'modrinth'),
-        kind:depKind,
-        loader:srv.loader!=='unknown'?srv.loader:undefined,
-        version:mc||undefined,
-        versionId:d.versionId||undefined,
-        title:d.title||d.slug
-      });
+      const r=await imInstallOneDep(d,installState.item,srv,mc,depKind);
       if(r.ok){done++;if(r.files)lastFiles=r.files;}else failed.push(d.title||d.slug||d.projectId);
     }catch{failed.push(d.title||d.slug||d.projectId)}
     $('#imBar').style.width=Math.round((done+failed.length)/deps.length*100)+'%';
@@ -763,7 +854,7 @@ function openInstallModal(item){
     }
   }
   item.targetLoader=activeLdr;
-  installState={item,detail:null,versionId:null,busy:false,done:false,targetLoader:activeLdr,buildMode:'compat',stableOnly:false,buildQuery:''};
+  installState={item,detail:null,versionId:null,busy:false,done:false,targetLoader:activeLdr,buildMode:'compat',stableOnly:false,buildQuery:'',depsVerKey:null,selectedDeps:new Set()};
   const m=$('#installModal');
   // Cancel a pending close from the previous modal, or its timer will hide THIS one mid-open.
   if(m._closeTimer){ clearTimeout(m._closeTimer); m._closeTimer=0; }

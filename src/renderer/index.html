@@ -407,8 +407,14 @@
                 <div id="invItemDetail" class="inv-item-detail"></div>
                 <div class="inspect-section pd-snapshots-sec" id="pdSnapshotsSec" style="margin-top:14px">
                   <div class="inspect-section-head">
-                    <h3>Inventory Snapshots</h3>
+                    <h3>Inventory Snapshots &amp; Timeline Diff</h3>
                     <button type="button" class="btn secondary sm" id="pdSnapCaptureBtn">Capture Snapshot</button>
+                  </div>
+                  <div class="pd-snap-timeline-bar" id="pdSnapTimelineBar" hidden style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 8px">
+                    <select id="pdSnapBaseSelect" class="ol-select" aria-label="Base snapshot" style="min-width:160px"></select>
+                    <span class="text-muted" style="font-size:12px">vs</span>
+                    <select id="pdSnapTargetSelect" class="ol-select" aria-label="Target snapshot" style="min-width:160px"></select>
+                    <button type="button" class="btn secondary sm" id="pdSnapCompareBtn">Compare</button>
                   </div>
                   <div id="pdSnapDiffBox" class="pd-snap-diff" hidden style="margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid var(--border);font-size:12px"></div>
                   <div id="pdSnapshotsList" class="pd-backups-list"></div>
@@ -601,6 +607,30 @@
         <article class="perf-chart"><div class="chart-head"><h3 data-i18n="perf.tickHead">Tick</h3><button class="text-btn" data-command="tps" data-i18n="perf.requestTps">Refresh</button></div><div class="chart-wrap"><canvas id="perfTickChart" width="1000" height="280"></canvas><div class="chart-empty" id="tickChartEmpty"><b data-i18n="perf.noTick">No data yet</b><span data-i18n="perf.noTickSub">Start the server to see live stats.</span></div></div><div class="chart-legend"><span><i class="legend-tps"></i> TPS</span><span><i class="legend-danger"></i> MSPT</span></div></article>
         <article class="perf-chart"><div class="chart-head"><h3 data-i18n="perf.resHead">CPU &amp; RAM</h3><span class="chart-live" id="resourceLiveBadge">● LIVE</span></div><div class="chart-wrap"><canvas id="perfResourceChart" width="1000" height="280"></canvas><div class="chart-empty" id="resourceChartEmpty"><b data-i18n="perf.noRes">No data yet</b><span data-i18n="perf.noResSub">Start the server to see live stats.</span></div></div><div class="chart-legend"><span><i class="legend-cpu"></i> CPU</span><span><i class="legend-ram"></i> RAM</span></div><div hidden aria-hidden="true"><span id="perfLauncherMem">—</span><span id="appMemory">—</span></div></article>
       </div>
+      <div class="perf-v13-grid" id="perfV13Grid">
+        <section class="perf-v13-card" id="perfSparkCard">
+          <div class="perf-v13-head">
+            <h3>Spark Profiler &amp; Hotspots</h3>
+            <span class="text-muted" style="font-size:11.5px">Runs live Spark diagnostics without typing commands</span>
+          </div>
+          <div class="perf-spark-actions" id="perfSparkBar">
+            <button type="button" class="btn secondary sm" data-spark-action="cpu30">CPU Profile (30s)</button>
+            <button type="button" class="btn secondary sm" data-spark-action="alloc30">RAM / GC Alloc (30s)</button>
+            <button type="button" class="btn secondary sm" data-spark-action="health">Health Report</button>
+            <button type="button" class="btn secondary sm" data-spark-action="tickmonitor">Tick Monitor (&gt;60ms)</button>
+            <button type="button" class="btn danger-ghost sm" data-spark-action="stop">Stop Profiler</button>
+          </div>
+          <div id="perfSparkLinks" class="perf-spark-links"></div>
+        </section>
+        <section class="perf-v13-card" id="perfSpikesCard">
+          <div class="perf-v13-head">
+            <h3>Lag Spike Timeline <span class="stat-pill" id="perfSpikesCount">0</span></h3>
+            <button type="button" class="btn secondary xs" id="perfSpikesClearBtn">Clear</button>
+          </div>
+          <div id="perfSpikesList" class="perf-spikes-list"></div>
+          <div id="perfSpikeDetail" class="perf-spike-detail" hidden></div>
+        </section>
+      </div>
       <details class="perf-details"><summary data-i18n="perf.details">Details &amp; tools</summary><div class="perf-diagnostics" id="perfDiagnostics"></div></details>
     </section>
     <section id="content" class="tab">
@@ -609,6 +639,7 @@
         <div class="tab-head-actions">
           <span class="stat-pill" id="contentSummaryPill">0 items</span>
           <span class="stat-pill" id="contentUpdatesPill" hidden></span>
+          <button type="button" class="btn sm secondary" id="contentUpdatesOpenBtn" title="Review and apply content updates">Updates <span class="cu-badge" id="contentUpdatesBadge" hidden>0</span></button>
           <button class="btn sm edit-files-btn" id="edBrowse" data-i18n-title="ed.entryT" title="Edit config &amp; text files"><span class="ef-icon">{&nbsp;}</span> <span data-i18n="cnt.editFiles">Edit files</span></button>
           <div class="menu" id="addMenu">
             <button type="button" class="btn sm primary menu-summary" aria-expanded="false" data-i18n="cnt.add">+ Add</button>
@@ -704,6 +735,16 @@
               <p class="cell-sub" data-i18n-html="cnt.shareD">Export everything installed via the Marketplace into a standard <code>.mrpack</code> friends can import into their own server.</p>
               <button class="btn secondary sm" id="exportModpack" data-i18n="cnt.shareT">Export .mrpack</button>
             </section>
+            <section class="flat-cell">
+              <div class="sec-head"><img src="./assets/icons/modrinth.svg" alt=""><h3>1-Click Client Sync (.mrpack)</h3></div>
+              <p class="cell-sub">Build a ready-to-play client pack for Prism Launcher or Modrinth App: strips server-only mods, embeds <code>servers.dat</code>, and attaches your resource pack.</p>
+              <button class="btn primary sm" id="exportClientPackBtn">Export Client Pack</button>
+            </section>
+            <section class="flat-cell">
+              <div class="sec-head"><img src="./assets/icons/ui/funnel.svg" alt=""><h3>Compare Instances (Diff)</h3></div>
+              <p class="cell-sub">Compare mods, plugins, datapacks, and key configs between two servers (e.g. Test vs Live) before promoting updates.</p>
+              <button class="btn secondary sm" id="compareInstancesBtn">Compare Instances</button>
+            </section>
           </div>
         </details>
       </div>
@@ -721,17 +762,26 @@
           <button class="btn sm secondary" id="edBack" data-i18n="nsw.back">Back</button>
           <div class="ed-path"><span class="ed-ext" id="edExt">—</span><b id="edPath">—</b><span class="ed-dot" id="edDot" hidden>●</span><span class="im-badge warn" id="edReadOnly" hidden data-i18n="ed.readonly">READ-ONLY</span></div>
           <div class="ed-actions">
+            <div class="ed-mode-switch" id="edModeSwitch" hidden style="display:inline-flex;gap:4px">
+              <button type="button" class="btn sm secondary" id="edModeVisual">Visual</button>
+              <button type="button" class="btn sm secondary active" id="edModeRaw">Raw</button>
+            </div>
+            <button type="button" class="btn sm secondary" id="edHistoryBtn">History</button>
             <button class="btn sm secondary" id="edFormat" hidden data-i18n="ed.format">Format JSON</button>
             <button class="btn sm secondary" id="edWrap" data-i18n="ed.wrap">Wrap</button>
             <button class="btn sm secondary" id="edReload" data-i18n="ed.reload">Reload</button>
+            <button type="button" class="btn sm danger-ghost" id="edSaveAnyway" hidden>Save anyway</button>
             <button class="btn sm primary" id="edSave" data-i18n="ed.save">Save</button>
           </div>
         </header>
         <div class="ed-banners">
           <div class="proxy-notice" id="edRunning" hidden data-i18n="ed.running">Server is running — config changes apply after restart.</div>
           <div class="proxy-notice ed-conflict" id="edConflict" hidden><span data-i18n="ed.conflict">This file changed on disk since you opened it.</span> <button class="btn sm secondary" id="edReload2" data-i18n="ed.reload">Reload</button> <button class="btn sm danger-ghost" id="edOverwrite" data-i18n="ed.overwrite">Overwrite anyway</button></div>
+          <div class="proxy-notice ed-lint-banner" id="edLintBanner" hidden></div>
         </div>
-        <div class="ed-body">
+        <div id="edHistoryPanel" class="ed-history-panel" hidden></div>
+        <div id="edVisualForm" class="ed-visual-form" hidden></div>
+        <div class="ed-body" id="edRawBody">
           <div class="ed-gutter" id="edGutter">1</div>
           <div class="ed-code-wrap">
             <pre class="ed-highlight" id="edHl" aria-hidden="true"><code></code></pre>
@@ -857,7 +907,9 @@
               <button class="filter-chip" id="wmSlime" data-i18n="wm.slime" hidden>Slime chunks</button>
               <button class="filter-chip" id="wmStructures" data-i18n="wm.structures" hidden>Structures</button>
               <button class="filter-chip" id="wmGrid" data-i18n="wm.grid">Grid</button>
-              <button class="filter-chip" id="wmNetherLink" data-i18n="wm.netherLink" hidden>Portal link</button>
+              <button class="filter-chip" id="wmNetherLink" data-i18n="wm.netherLink">Portal link</button>
+              <button class="filter-chip" id="wmLastDeaths">Last deaths</button>
+              <button class="btn sm secondary" id="wmPruneBtn" title="Trim unused chunks by InhabitedTime">Prune chunks</button>
               <span class="wm-slice-ctrl" id="wmSliceCtrl" hidden>
                 <label id="wmSliceLabel" for="wmSliceSlider" class="wm-slice-badge">Y: Surface</label>
                 <input type="range" id="wmSliceSlider" min="-64" max="320" value="320" class="wm-slice-slider" title="Vertical elevation slice" aria-label="Vertical elevation slice">
@@ -2068,7 +2120,7 @@
     </div>
   </div>
 </div>
-<!-- v9.1.0 D3: Guided Minecraft Version Upgrade Assistant modal -->
+<!-- v9.1.0 D3 / v13.0.0: Guided 3-Step Minecraft Version Upgrade Assistant modal -->
 <div id="upgradeModal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="upgTitle">
   <div class="modal wide upg-modal">
     <button type="button" class="modal-close" id="upgClose" aria-label="Close">&times;</button>
@@ -2078,6 +2130,11 @@
         <p class="text-muted" data-i18n="upg.sub">Preflights Java &amp; mod/plugin compatibility, backs up your world, and upgrades safely.</p>
       </div>
     </div>
+    <ol class="upg-stepper" id="upgStepper" aria-label="Upgrade steps">
+      <li class="upg-step active" data-upg-step="1"><i>1</i><span>Target &amp; Java</span></li>
+      <li class="upg-step" data-upg-step="2"><i>2</i><span>Compatibility</span></li>
+      <li class="upg-step" data-upg-step="3"><i>3</i><span>Upgrade</span></li>
+    </ol>
     <div class="upg-grid">
       <div class="set-field"><span data-i18n="upg.current">Current setup</span><div id="upgCurrentLabel" class="upg-current mono">—</div></div>
       <label class="set-field"><span data-i18n="upg.target">Target version</span><select id="upgVersionSelect" class="launcher-select ol-select" aria-label="Target Minecraft version"></select></label>
@@ -2089,12 +2146,34 @@
     <div id="upgReport" class="upg-report" hidden>
       <div id="upgJavaRow" class="upg-java-row"></div>
       <div id="upgCompatSummary" class="upg-compat-summary"></div>
-      <ul id="upgIncompatList" class="doc-list" hidden></ul>
+      <div class="upg-buckets" id="upgBuckets">
+        <details class="upg-bucket ok" id="upgCompatWrap" hidden>
+          <summary><span class="upg-b-dot ok"></span><b id="upgCompatHead">Compatible (0)</b><small>Will auto-update to target version</small></summary>
+          <ul id="upgCompatList" class="upg-bucket-list"></ul>
+        </details>
+        <details class="upg-bucket bad" id="upgIncompatWrap" hidden open>
+          <summary><span class="upg-b-dot bad"></span><b id="upgIncompatHead">Incompatible (0)</b><small>No build found for target version</small></summary>
+          <ul id="upgIncompatList" class="upg-bucket-list"></ul>
+        </details>
+        <details class="upg-bucket muted" id="upgUntrackedWrap" hidden>
+          <summary><span class="upg-b-dot muted"></span><b id="upgUntrackedHead">Untracked / Manual JARs (0)</b><small>Installed outside Marketplace — verify manually</small></summary>
+          <ul id="upgUntrackedList" class="upg-bucket-list"></ul>
+        </details>
+      </div>
       <div class="upg-options">
         <label class="set-check"><input type="checkbox" id="upgOptBackup" checked><span data-i18n="upg.optBackup">Create world backup before upgrading</span></label>
         <label class="set-check"><input type="checkbox" id="upgOptUpdateContent" checked><span data-i18n="upg.optUpdateContent">Auto-update compatible plugins/mods to target version</span></label>
         <label class="set-check"><input type="checkbox" id="upgOptDisableIncompat"><span data-i18n="upg.optDisableIncompat">Disable incompatible plugins/mods before first boot</span></label>
       </div>
+    </div>
+    <div id="upgProgressWrap" class="upg-progress-wrap" hidden>
+      <div class="set-progress-track"><div class="set-progress-fill" id="upgProgressFill"></div></div>
+      <ol class="upg-stages" id="upgStages">
+        <li class="upg-stage" data-stage="backup" id="upgStageBackup"><span class="upg-st-ico">○</span><b>Backup World</b><small></small></li>
+        <li class="upg-stage" data-stage="download" id="upgStageDownload"><span class="upg-st-ico">○</span><b>Download Server JAR</b><small></small></li>
+        <li class="upg-stage" data-stage="content" id="upgStageContent"><span class="upg-st-ico">○</span><b>Update Compatible Content</b><small></small></li>
+        <li class="upg-stage" data-stage="disable" id="upgStageDisable"><span class="upg-st-ico">○</span><b>Disable Incompatible JARs</b><small></small></li>
+      </ol>
     </div>
     <div class="confirm-actions">
       <button type="button" class="btn secondary" id="upgCancelBtn" data-i18n="cf.cancel">Cancel</button>
@@ -2156,5 +2235,122 @@
     <div class="nsw-actions"><span class="im-note" id="imNote"></span><span class="nsw-actions-spacer"></span><button class="btn secondary" id="imCancel" data-i18n="im.cancel">Cancel</button><button class="btn primary" id="imInstall" data-i18n="im.install">Install</button></div>
   </div>
 </div>
+
+<!-- v13.0.0 Pillar 1: 1-Click Client .mrpack Sync Modal -->
+<div id="clientSyncModal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="clientSyncTitle">
+  <div class="modal glass wide">
+    <button type="button" class="modal-close" id="clientSyncClose" aria-label="Close">×</button>
+    <div class="doc-head"><div><h2 id="clientSyncTitle">Export Client Modpack (.mrpack)</h2><p class="text-muted">Friends drop this file into Prism Launcher or Modrinth App to join directly.</p></div></div>
+    <div class="v13-form-grid">
+      <label class="set-field"><span>Pack name</span><input type="text" id="csPackName" placeholder="My SMP Pack"></label>
+      <label class="set-field"><span>Server name (servers.dat)</span><input type="text" id="csServerName" placeholder="My SMP"></label>
+      <label class="set-field" style="grid-column:1 / -1"><span>Server IP / Playit address (servers.dat)</span><input type="text" id="csServerIp" placeholder="play.example.com:25565"></label>
+    </div>
+    <div class="v13-checks">
+      <label class="set-check"><input type="checkbox" id="csIncludeServersDat" checked> <span>Embed <code>client-overrides/servers.dat</code> (auto-adds server to Multiplayer list)</span></label>
+      <label class="set-check"><input type="checkbox" id="csIncludeLocal" checked> <span>Bundle unmatched local/CurseForge client JARs into <code>client-overrides/mods/</code></span></label>
+      <label class="set-check" id="csIncludeRpWrap"><input type="checkbox" id="csIncludeRp" checked> <span id="csIncludeRpLabel">Attach server resource pack</span></label>
+    </div>
+    <div id="csPreviewBox" class="v13-preview-box">Scanning server mods…</div>
+    <div class="nsw-actions"><span id="csWarnText" class="text-muted" style="font-size:12px"></span><span class="nsw-actions-spacer"></span><button type="button" class="btn secondary" id="csCancel">Cancel</button><button type="button" class="btn primary" id="csExportBtn">Export .mrpack</button></div>
+  </div>
+</div>
+
+<!-- v13.0.0 Pillar 1: Compare Instances Modal -->
+<div id="instanceDiffModal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="instDiffTitle">
+  <div class="modal glass wide">
+    <button type="button" class="modal-close" id="instDiffClose" aria-label="Close">×</button>
+    <div class="doc-head"><div><h2 id="instDiffTitle">Compare Instances (Test vs Live)</h2><p class="text-muted">Inspect mods, plugins, datapacks, and config diffs before promoting updates.</p></div></div>
+    <div class="v13-diff-pickers">
+      <select id="idiffSelectA" class="ol-select" aria-label="Instance A"></select>
+      <span class="text-muted">vs</span>
+      <select id="idiffSelectB" class="ol-select" aria-label="Instance B"></select>
+      <button type="button" class="btn primary sm" id="idiffRunBtn">Compare</button>
+    </div>
+    <div id="idiffSummary" class="v13-diff-summary" hidden></div>
+    <div id="idiffResult" class="v13-diff-result">Select two instances and click Compare.</div>
+  </div>
+</div>
+
+<!-- v13.0.0 Pillar 2: Safe Chunk Pruner Modal -->
+<div id="chunkPrunerModal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="chunkPrunerTitle">
+  <div class="modal glass wide">
+    <button type="button" class="modal-close" id="cpClose" aria-label="Close">×</button>
+    <div class="doc-head"><div><h2 id="chunkPrunerTitle">Chunk Pruner (World Trimmer)</h2><p class="text-muted">Trim rarely-visited chunks across region/, entities/, and poi/ with an automatic pre-prune backup.</p></div></div>
+    <div class="v13-form-grid">
+      <label class="set-field"><span>Dimension</span><select id="cpDim" class="ol-select"><option value="overworld">Overworld</option><option value="nether">Nether</option><option value="end">The End</option></select></label>
+      <label class="set-field"><span>Prune if InhabitedTime &lt; (minutes)</span><input type="number" id="cpMinutes" min="0" max="10000" value="5"></label>
+      <label class="set-field"><span>Protect Spawn radius (chunks)</span><input type="number" id="cpSpawnRadius" min="0" max="64" value="8"></label>
+    </div>
+    <div id="cpPreviewBox" class="v13-preview-box">Click Scan (Dry-Run) to calculate prunable chunks and space reclaimed.</div>
+    <div class="nsw-actions"><span class="text-muted" style="font-size:11.5px">Requires server stopped. Auto-backup runs before deleting.</span><span class="nsw-actions-spacer"></span><button type="button" class="btn secondary" id="cpScanBtn">Scan (Dry-Run)</button><button type="button" class="btn danger" id="cpExecuteBtn" disabled>Backup &amp; Prune</button></div>
+  </div>
+</div>
+
+<!-- v13.0.0 Pillar 4: Visual Inventory / Armor / Offhand Slot Editor Modal -->
+<div id="playerSlotEditModal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="pseTitle">
+  <div class="modal glass">
+    <button type="button" class="modal-close" id="pseClose" aria-label="Close">×</button>
+    <div class="doc-head"><div><h2 id="pseTitle">Edit Slot</h2><p class="text-muted" id="pseSub">Slot —</p></div></div>
+    <div class="v13-form-grid">
+      <label class="set-field" style="grid-column:1 / -1"><span>Item ID</span><input type="text" id="pseItemId" placeholder="minecraft:diamond_sword" autocomplete="off"></label>
+      <label class="set-field"><span>Count (1–64)</span><input type="number" id="pseCount" min="1" max="64" value="1"></label>
+      <label class="set-field"><span>Damage used (0 = full durability)</span><input type="number" id="pseDamage" min="0" max="10000" value="0"></label>
+      <label class="set-field" style="grid-column:1 / -1"><span>Custom name (optional)</span><input type="text" id="pseCustomName" placeholder="Excalibur"></label>
+    </div>
+    <div class="v13-subsec">
+      <div class="v13-subsec-head"><b>Enchantments</b><button type="button" class="btn secondary xs" id="pseAddEnchBtn">+ Add</button></div>
+      <div id="pseEnchList" class="v13-ench-list"></div>
+    </div>
+    <div class="v13-subsec">
+      <div class="v13-subsec-head"><b>Armor Trim (optional)</b></div>
+      <div class="v13-form-grid">
+        <label class="set-field"><span>Pattern</span><select id="pseTrimPattern" class="ol-select"><option value="">None</option><option value="bolt">Bolt</option><option value="coast">Coast</option><option value="dune">Dune</option><option value="eye">Eye</option><option value="flow">Flow</option><option value="host">Host</option><option value="raiser">Raiser</option><option value="rib">Rib</option><option value="sentry">Sentry</option><option value="shaper">Shaper</option><option value="silence">Silence</option><option value="snout">Snout</option><option value="spire">Spire</option><option value="tide">Tide</option><option value="vex">Vex</option><option value="ward">Ward</option><option value="wayfinder">Wayfinder</option><option value="wild">Wild</option></select></label>
+        <label class="set-field"><span>Material</span><select id="pseTrimMaterial" class="ol-select"><option value="">None</option><option value="quartz">Quartz</option><option value="iron">Iron</option><option value="netherite">Netherite</option><option value="redstone">Redstone</option><option value="copper">Copper</option><option value="gold">Gold</option><option value="emerald">Emerald</option><option value="diamond">Diamond</option><option value="lapis">Lapis</option><option value="amethyst">Amethyst</option><option value="resin">Resin</option></select></label>
+      </div>
+    </div>
+    <div class="set-chips" id="pseQuickItems" style="margin:6px 0 10px">
+      <button type="button" class="filter-chip" data-pse-pick="minecraft:netherite_sword">Netherite Sword</button>
+      <button type="button" class="filter-chip" data-pse-pick="minecraft:netherite_helmet">Netherite Helmet</button>
+      <button type="button" class="filter-chip" data-pse-pick="minecraft:elytra">Elytra</button>
+      <button type="button" class="filter-chip" data-pse-pick="minecraft:shield">Shield</button>
+      <button type="button" class="filter-chip" data-pse-pick="minecraft:totem_of_undying">Totem</button>
+      <button type="button" class="filter-chip" data-pse-pick="minecraft:enchanted_golden_apple">Enchanted Apple</button>
+    </div>
+    <div class="nsw-actions"><button type="button" class="btn danger-ghost sm" id="pseClearBtn">Clear slot</button><span class="nsw-actions-spacer"></span><button type="button" class="btn secondary" id="pseCancel">Cancel</button><button type="button" class="btn primary" id="pseSaveBtn">Apply to slot</button></div>
+  </div>
+</div>
+
+<!-- v13.0.0: Content Updates Review Modal (Plugins, Mods, Datapacks) -->
+<div id="contentUpdatesModal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="cuTitle">
+  <div class="modal glass wide cu-modal">
+    <button type="button" class="modal-close" id="cuClose" aria-label="Close">&times;</button>
+    <div class="doc-head">
+      <div>
+        <h2 id="cuTitle">Content Updates</h2>
+        <p class="text-muted">Review available updates for installed plugins, mods, and datapacks before applying.</p>
+      </div>
+      <button type="button" class="btn secondary sm" id="cuCheckBtn">Check again</button>
+    </div>
+    <div class="cu-toolbar">
+      <span id="cuSummary" class="text-muted">Checking updates…</span>
+      <div class="cu-sel-btns">
+        <button type="button" class="text-btn" id="cuSelectAllBtn">Select all</button>
+        <button type="button" class="text-btn" id="cuSelectNoneBtn">Select none</button>
+      </div>
+    </div>
+    <div id="cuList" class="cu-list"></div>
+    <div id="cuProgressWrap" class="cu-progress" hidden>
+      <div class="set-progress-track"><div class="set-progress-fill" id="cuProgressFill"></div></div>
+      <small id="cuProgressLabel" class="text-muted">Updating…</small>
+    </div>
+    <div class="nsw-actions">
+      <button type="button" class="btn danger-ghost sm" id="cuRollbackBtn" hidden>Undo / Rollback Last Update</button>
+      <span class="nsw-actions-spacer"></span>
+      <button type="button" class="btn secondary" id="cuCancelBtn">Close</button>
+      <button type="button" class="btn primary" id="cuApplyBtn" disabled>Update Selected (0)</button>
+    </div>
+  </div>
+</div>
 <script src="locales/meta.js"></script><script src="locales/en.js"></script><script src="locales/vi.js"></script><script src="locales/es.js"></script><script src="locales/pt-BR.js"></script><script src="locales/de.js"></script><script src="locales/ru.js"></script><script src="locales/zh-CN.js"></script><script src="js/00-core.js"></script><script src="js/00b-tooltip.js"></script><script src="js/00b-instance-art.js"></script><script src="js/00-dropdown.js"></script><script src="js/01-content.js"></script><script src="js/01b-editor.js"></script><script src="js/02-worldmap.js"></script><script src="js/02b-gamerules.js"></script><script src="dist/player-stage3d.bundle.js"></script><script src="js/03b-player-3d.js"></script>
-<script src="js/03-players.js"></script><script src="js/players/snapshots.js"></script><script src="js/04-worlds.js"></script><script src="js/05-marketplace.js"></script><script src="js/06-properties.js"></script><script src="js/07-overview.js"></script><script src="js/08-shell.js"></script><script src="js/08b-console.js"></script><script src="js/10-properties.js"></script><script src="js/11-market.js"></script><script src="js/12-wizard.js"></script><script src="js/13-bootcheck.js"></script></body></html>
+<script src="js/03-players.js"></script><script src="js/players/snapshots.js"></script><script src="js/04-worlds.js"></script><script src="js/05-marketplace.js"></script><script src="js/06-properties.js"></script><script src="js/07-overview.js"></script><script src="js/08-shell.js"></script><script src="js/08b-console.js"></script><script src="js/10-properties.js"></script><script src="js/11-market.js"></script><script src="js/12-wizard.js"></script><script src="js/12b-v13-ui.js"></script><script src="js/13-bootcheck.js"></script></body></html>

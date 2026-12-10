@@ -356,7 +356,10 @@ async function adoptProcess(ctx, stored, deps) {
 
   // Attach RCON so console commands work on the adopted process.
   try {
-    const props = serverFiles(stored.serverPath).properties || {};
+    const sf = serverFiles(stored.serverPath);
+    const props = sf.properties || {};
+    const isEnabledSpark = f => /^spark[\W_]/i.test(String(f)) && !/\.disabled$/i.test(String(f));
+    ctx.sparkAvailable = (sf.mods || []).some(isEnabledSpark) || (sf.plugins || []).some(isEnabledSpark);
     // Read the ADOPTED instance's own settings (not the active one) for its RCON port/password.
     const s = require('./settings.js').loadSettingsFor(instId);
     const port = Number(s.rconPort) || Number(props['rcon.port']);
@@ -592,6 +595,7 @@ async function startServerInternal(ctx, settings) {
       const prevPlayersLen = Array.isArray(ctx.live.players) ? ctx.live.players.length : 0;
       const prevTps = ctx.live.tps;
       parseServerLine(x, ctx.live, ctx.send);
+      try { require('./lag-spikes.js').observeConsoleForSpark(ctx, x); } catch {}
       if (ctx.discordRpc && (prevPlayersLen !== (ctx.live.players || []).length || prevTps !== ctx.live.tps)) {
         try { ctx.discordRpc.updateFromContext(ctx); } catch {}
       }
@@ -754,6 +758,35 @@ function registerServer(ipcMain, ctx) {
     } catch (error) {
       return { ok: false, error: error?.message || 'Could not force-stop the server.' };
     }
+  });
+
+  // v13.0.0 Pillar 5: Lag Spike Timeline & Spark Profiler Diagnostics
+  ipcMain.handle('perf:lag-spikes-list', async () => {
+    try {
+      const ls = require('./lag-spikes.js');
+      const id = typeof ctx.inst === 'function' ? ctx.inst() : 'default';
+      return { ok: true, spikes: ls.listSpikes(id), sparkReports: ls.listSparkReports(id) };
+    } catch (e) { return { ok: false, error: e?.message || 'Could not load lag spikes.' }; }
+  });
+  ipcMain.handle('perf:lag-spikes-clear', async () => {
+    try {
+      const id = typeof ctx.inst === 'function' ? ctx.inst() : 'default';
+      return require('./lag-spikes.js').clearSpikes(id);
+    } catch (e) { return { ok: false, error: e?.message || 'Could not clear lag spikes.' }; }
+  });
+  ipcMain.handle('perf:spark-run', async (_, { action } = {}) => {
+    try {
+      if (!ctx.serverProcess || ctx.serverStatus === 'stopped') {
+        return { ok: false, error: 'Start the server before running Spark diagnostics.' };
+      }
+      const cmd = require('./lag-spikes.js').getSparkCommand(action);
+      if (!cmd) return { ok: false, error: 'Unknown Spark action.' };
+      const r = await sendConsoleCommand(ctx, cmd);
+      if (r && r.reply) {
+        try { require('./lag-spikes.js').observeConsoleForSpark(ctx, r.reply); } catch {}
+      }
+      return r && r.ok ? { ok: true, command: cmd, reply: r.reply || '' } : { ok: false, error: (r && r.error) || 'Failed to run Spark command.' };
+    } catch (e) { return { ok: false, error: e?.message || 'Failed to run Spark command.' }; }
   });
 }
 

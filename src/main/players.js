@@ -152,14 +152,21 @@ function registerPlayers(ipcMain, ctx) {
     return snapshots.listPlayerSnapshots(instId, uuid);
   });
   ipcMain.handle('player:snapshots:capture', async (_, payload) => snapshots.capturePlayerSnapshot(ctx, payload || {}));
-  ipcMain.handle('player:snapshots:diff', async (_, { uuid, name, snapId } = {}) => {
+  ipcMain.handle('player:snapshots:diff', async (_, { uuid, name, snapId, targetSnapId } = {}) => {
     const instId = typeof ctx.inst === 'function' ? ctx.inst() : 'default';
     const snapRes = snapshots.getPlayerSnapshot(instId, uuid, snapId);
     if (!snapRes.ok) return snapRes;
-    const liveRes = await readPlayer(ctx, uuid, name);
-    if (!liveRes.ok) return liveRes;
-    const current = snapshots.buildSnapshotPayload(liveRes.data, { uuid, name });
-    return { ok: true, snapshot: snapRes.snapshot, diff: snapshots.diffSnapshots(snapRes.snapshot, current) };
+    let compareTo = null;
+    if (targetSnapId) {
+      const targetRes = snapshots.getPlayerSnapshot(instId, uuid, targetSnapId);
+      if (!targetRes.ok) return targetRes;
+      compareTo = targetRes.snapshot;
+    } else {
+      const liveRes = await readPlayer(ctx, uuid, name);
+      if (!liveRes.ok) return liveRes;
+      compareTo = snapshots.buildSnapshotPayload(liveRes.data, { uuid, name });
+    }
+    return { ok: true, snapshot: snapRes.snapshot, targetSnapshot: targetSnapId ? compareTo : null, diff: snapshots.diffSnapshots(snapRes.snapshot, compareTo) };
   });
   ipcMain.handle('player:snapshots:restore', async (_, payload) => snapshots.restorePlayerSnapshot(ctx, payload || {}));
   ipcMain.handle('player:snapshots:delete', async (_, { uuid, snapId } = {}) => {
@@ -167,6 +174,7 @@ function registerPlayers(ipcMain, ctx) {
     return snapshots.deletePlayerSnapshot(instId, uuid, snapId);
   });
   ipcMain.handle('player:live:clear-slot', async (_, payload) => snapshots.clearOnlinePlayerSlot(ctx, payload || {}));
+  ipcMain.handle('player:edit-slot', async (_, payload) => require('./player-item-editor.js').editPlayerSlot(ctx, payload || {}));
 }
 
 // Pure: apply validated edits to a player's .dat (backup first). Shared by IPC + MCP.

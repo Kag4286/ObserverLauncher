@@ -536,7 +536,7 @@ function wmSyncCheatMode() {
   const curState = (typeof state !== 'undefined' ? state : window.state) || {};
   const isCheat = !!(curState.settings && curState.settings.worldmapCheatMode);
   wm.cheatMode = isCheat;
-  const cheatElements = [$('#wmSlime'), $('#wmStructures'), $('#wmNetherLink'), $('#wmSliceCtrl')];
+  const cheatElements = [$('#wmSlime'), $('#wmStructures'), $('#wmSliceCtrl')];
   for (const el of cheatElements) {
     if (el) { el.hidden = !isCheat; el.style.display = isCheat ? '' : 'none'; }
   }
@@ -547,7 +547,6 @@ function wmSyncCheatMode() {
     wm.sliceY = null;
     $('#wmSlime')?.classList.remove('active');
     $('#wmStructures')?.classList.remove('active');
-    $('#wmNetherLink')?.classList.remove('active');
     if (wmSliceSlider) wmSliceSlider.value = 320;
     if (wmSliceLabel) wmSliceLabel.textContent = 'Y: Surface';
   }
@@ -640,6 +639,17 @@ function wmVisible() {
         yaw: p.yaw,
         health: p.health,
         food: p.food
+      });
+    }
+    if (wm.layers.lastDeaths && p.lastDeath && p.lastDeath.dim === wm.dim) {
+      list.push({
+        type: 'wp',
+        x: p.lastDeath.x,
+        y: p.lastDeath.y,
+        z: p.lastDeath.z,
+        name: `${p.name || p.uuid.slice(0, 8)} (Last Death)`,
+        color: '#EF4444',
+        icon: 'death'
       });
     }
   }
@@ -1086,6 +1096,14 @@ $('#wmNetherLink')?.addEventListener('click', () => {
   $('#wmNetherLink').classList.toggle('active', wm.layers.netherLink);
   wmDrawSoon();
 });
+$('#wmLastDeaths')?.addEventListener('click', () => {
+  wm.layers.lastDeaths = !wm.layers.lastDeaths;
+  $('#wmLastDeaths').classList.toggle('active', wm.layers.lastDeaths);
+  wmDrawSoon();
+});
+window._wmState = wm;
+window._wmReload = wmLoad;
+window._wmDrawSoon = wmDrawSoon;
 
 // Elevation slice slider
 const wmSliceSlider = document.getElementById('wmSliceSlider');

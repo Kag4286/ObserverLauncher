@@ -619,7 +619,7 @@ function registerMarketplace(ipcMain, ctx) {
     if (u.username || u.password) return { ok: false, error: 'Links with embedded credentials are not allowed.' };
     const host = u.hostname.toLowerCase();
     // 4.0.0: extended for the New Server wizard's "Learn more" links (official software sites).
-    const allowed = ['modrinth.com', 'hangar.papermc.io', 'spigotmc.org', 'pumpkinmc.org', 'github.com', 'gitlab.com', 'bitbucket.org', 'curseforge.com', 'papermc.io', 'purpurmc.org', 'leafmc.one', 'fabricmc.net', 'neoforged.net', 'minecraftforge.net', 'minecraft.net'];
+    const allowed = ['modrinth.com', 'hangar.papermc.io', 'spigotmc.org', 'pumpkinmc.org', 'github.com', 'gitlab.com', 'bitbucket.org', 'curseforge.com', 'papermc.io', 'purpurmc.org', 'leafmc.one', 'fabricmc.net', 'neoforged.net', 'minecraftforge.net', 'minecraft.net', 'spark.lucko.me'];
     if (!allowed.some(h => host === h || host.endsWith('.' + h))) return { ok: false, error: 'This link is not on the allowlist.' };
     try { await shell.openExternal(u.href); return { ok: true }; } catch (e) { return { ok: false, error: e?.message || 'Could not open the link.' }; }
   });

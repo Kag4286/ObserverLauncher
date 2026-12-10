@@ -37,19 +37,59 @@
     });
   });
 
-  // 3. Inventory Snapshots & 1-Click Diff / Restore
+  function renderDiffHtml(diff, labelA, labelB) {
+    const parts = [];
+    if (labelA && labelB) parts.push(`<div class="text-muted" style="margin-bottom:4px">Comparing <b>${esc(labelA)}</b> → <b>${esc(labelB)}</b></div>`);
+    if (diff.removed.length) parts.push(`<div style="color:var(--danger)"><b>Lost (${diff.removed.length}):</b> ${diff.removed.slice(0, 12).map(x => `${esc(x.id.replace(/^minecraft:/, ''))} ×${x.count}`).join(', ')}</div>`);
+    if (diff.added.length) parts.push(`<div style="color:var(--success)"><b>Added (${diff.added.length}):</b> ${diff.added.slice(0, 12).map(x => `${esc(x.id.replace(/^minecraft:/, ''))} ×${x.count}`).join(', ')}</div>`);
+    if (diff.changed.length) parts.push(`<div style="color:var(--warn)"><b>Count changed (${diff.changed.length}):</b> ${diff.changed.slice(0, 10).map(x => `${esc(x.id.replace(/^minecraft:/, ''))} ${x.beforeCount}→${x.afterCount}`).join(', ')}</div>`);
+    if (!parts.length || (labelA && parts.length === 1)) parts.push('<div class="text-muted">Inventories match identically.</div>');
+    return parts.join('');
+  }
+
+  // 3. Inventory Snapshots & 2-Point Timeline Diff / Restore
   async function refreshPlayerSnapshots(uuid, name) {
     const listEl = document.getElementById('pdSnapshotsList');
     const diffBox = document.getElementById('pdSnapDiffBox');
+    const timelineBar = document.getElementById('pdSnapTimelineBar');
+    const baseSel = document.getElementById('pdSnapBaseSelect');
+    const targetSel = document.getElementById('pdSnapTargetSelect');
+    const cmpBtn = document.getElementById('pdSnapCompareBtn');
     if (!listEl || !window.observer || typeof window.observer.playerSnapshotsList !== 'function') return;
     if (diffBox) { diffBox.hidden = true; diffBox.innerHTML = ''; }
-    if (!uuid) { listEl.innerHTML = ''; return; }
+    if (!uuid) { listEl.innerHTML = ''; if (timelineBar) timelineBar.hidden = true; return; }
     try {
       const res = await window.observer.playerSnapshotsList({ uuid });
       if (!res || !res.ok || !Array.isArray(res.snapshots) || !res.snapshots.length) {
+        if (timelineBar) timelineBar.hidden = true;
         listEl.innerHTML = '<div class="text-muted" style="font-size:12px;padding:6px 0">No inventory snapshots saved yet. Click Capture Snapshot before boss fights or events.</div>';
         return;
       }
+
+      if (timelineBar && baseSel && targetSel && cmpBtn) {
+        const optsHtml = res.snapshots.map((s) => {
+          const dt = s.createdAt ? new Date(s.createdAt).toLocaleTimeString() : s.id;
+          return `<option value="${esc(s.id)}">${esc(s.label || 'Snapshot')} (${esc(dt)})</option>`;
+        }).join('');
+        baseSel.innerHTML = optsHtml;
+        targetSel.innerHTML = `<option value="">Current inventory</option>${optsHtml}`;
+        if (res.snapshots.length > 1) baseSel.value = res.snapshots[1].id;
+        timelineBar.hidden = false;
+        if (typeof baseSel._olSync === 'function') baseSel._olSync();
+        if (typeof targetSel._olSync === 'function') targetSel._olSync();
+        cmpBtn.onclick = async () => {
+          const snapId = baseSel.value;
+          const targetSnapId = targetSel.value || undefined;
+          const r = await window.observer.playerSnapshotsDiff({ uuid, name, snapId, targetSnapId });
+          if (!r || !r.ok) return toast((r && r.error) || 'Could not compare snapshots.', 'error');
+          if (!diffBox) return;
+          const lblA = r.snapshot?.label || snapId;
+          const lblB = r.targetSnapshot ? (r.targetSnapshot.label || targetSnapId) : 'Current';
+          diffBox.innerHTML = renderDiffHtml(r.diff, lblA, lblB);
+          diffBox.hidden = false;
+        };
+      }
+
       listEl.innerHTML = res.snapshots.map((s) => {
         const dt = s.createdAt ? new Date(s.createdAt).toLocaleString() : s.id;
         return `<div class="pd-backup-row" data-snap-id="${esc(s.id)}">
@@ -68,13 +108,7 @@
           const r = await window.observer.playerSnapshotsDiff({ uuid, name, snapId });
           if (!r || !r.ok) return toast((r && r.error) || 'Could not diff snapshot.', 'error');
           if (!diffBox) return;
-          const d = r.diff;
-          const parts = [];
-          if (d.removed.length) parts.push(`<div style="color:var(--danger)"><b>Lost (${d.removed.length}):</b> ${d.removed.slice(0, 8).map(x => `${esc(x.id.replace(/^minecraft:/, ''))} ×${x.count}`).join(', ')}</div>`);
-          if (d.added.length) parts.push(`<div style="color:var(--success)"><b>Added (${d.added.length}):</b> ${d.added.slice(0, 8).map(x => `${esc(x.id.replace(/^minecraft:/, ''))} ×${x.count}`).join(', ')}</div>`);
-          if (d.changed.length) parts.push(`<div style="color:var(--warn)"><b>Count changed (${d.changed.length}):</b> ${d.changed.slice(0, 6).map(x => `${esc(x.id.replace(/^minecraft:/, ''))} ${x.beforeCount}→${x.afterCount}`).join(', ')}</div>`);
-          if (!parts.length) parts.push('<div class="text-muted">Inventory matches this snapshot identically.</div>');
-          diffBox.innerHTML = parts.join('');
+          diffBox.innerHTML = renderDiffHtml(r.diff, r.snapshot?.label || snapId, 'Current');
           diffBox.hidden = false;
         };
       });

@@ -374,12 +374,46 @@ function registerContent(ipcMain, ctx) {
     if (r.ok) ctx.edWatchFile(safeTarget(ctx.currentServerPath, rel), r.mtime);
     return r;
   });
-  ipcMain.handle('editor:save', async (_, { rel, content, baseMtime, force }) => {
-    const r = editor.saveFile(ctx.currentServerPath, rel, content, baseMtime, force);
+  ipcMain.handle('editor:save', async (_, { rel, content, baseMtime, force, allowInvalid }) => {
+    const cfgHist = require('./config-history.js');
+    const prev = editor.openFile(ctx.currentServerPath, rel);
+    if (prev && prev.ok) {
+      try { cfgHist.recordConfigSnapshot(ctx.inst(), rel, prev.content); } catch {}
+    }
+    const r = editor.saveFile(ctx.currentServerPath, rel, content, baseMtime, force, Boolean(allowInvalid));
     if (r.ok) ctx.edWatchMtime = r.mtime;
     return r;
   });
   ipcMain.handle('editor:list', async () => editor.listFiles(ctx.currentServerPath));
+  ipcMain.handle('editor:validate', async (_, { rel, content } = {}) => editor.validateConfigContent(rel, content));
+  ipcMain.handle('editor:history-list', async (_, { rel } = {}) => {
+    try { return { ok: true, snapshots: require('./config-history.js').listConfigSnapshots(ctx.inst(), rel) }; }
+    catch (e) { return { ok: false, error: e?.message || 'Could not list snapshots.' }; }
+  });
+  ipcMain.handle('editor:history-diff', async (_, { rel, t, currentContent } = {}) => {
+    try { return require('./config-history.js').diffConfigSnapshot(ctx.inst(), rel, t, currentContent); }
+    catch (e) { return { ok: false, error: e?.message || 'Could not diff snapshot.' }; }
+  });
+  ipcMain.handle('editor:history-restore', async (_, { rel, t } = {}) => {
+    try {
+      const cfgHist = require('./config-history.js');
+      const snap = cfgHist.getConfigSnapshot(ctx.inst(), rel, t);
+      if (!snap.ok) return snap;
+      const cur = editor.openFile(ctx.currentServerPath, rel);
+      if (cur && cur.ok) cfgHist.recordConfigSnapshot(ctx.inst(), rel, cur.content);
+      const r = editor.saveFile(ctx.currentServerPath, rel, snap.content, cur?.mtime, true, true);
+      if (r.ok) ctx.edWatchMtime = r.mtime;
+      return r.ok ? { ...r, content: snap.content } : r;
+    } catch (e) { return { ok: false, error: e?.message || 'Could not restore snapshot.' }; }
+  });
+  ipcMain.handle('editor:schema-get', async (_, { rel, content } = {}) => {
+    try { return require('./config-schemas.js').readVisualConfig(rel, content); }
+    catch (e) { return { ok: false, error: e?.message || 'Could not inspect schema.' }; }
+  });
+  ipcMain.handle('editor:visual-apply', async (_, { rel, content, updates } = {}) => {
+    try { return require('./config-schemas.js').applyVisualConfig(rel, content, updates); }
+    catch (e) { return { ok: false, error: e?.message || 'Could not apply visual changes.' }; }
+  });
 
   // Never rejects: the Map tab renders the 'none' view on {level:null} and
   // toasts r.error — a throw here used to leave the tab blank with no message.
@@ -454,6 +488,41 @@ function registerContent(ipcMain, ctx) {
     } catch (error) {
       return { ok: false, error: error?.message || 'Could not read biome data.', biomes: [], structures: [] };
     }
+  });
+
+  // v13.0.0 Pillar 2: Safe Anvil (.mca) Chunk Pruner dry-run scan & execution
+  ipcMain.handle('worldmap:prune-scan', async (_, opts = {}) => {
+    try {
+      if (!ctx.currentServerPath) return { ok: false, error: 'Choose a server folder first.' };
+      const lvlName = serverFiles(ctx.currentServerPath).properties['level-name'] || 'world';
+      const dim = opts.dim || 'overworld';
+      let spawnX = 0, spawnZ = 0;
+      try {
+        const lvl = await worldmap.readLevel(ctx.currentServerPath, lvlName);
+        if (lvl && lvl.ok && lvl.spawn) { spawnX = lvl.spawn.x || 0; spawnZ = lvl.spawn.z || 0; }
+      } catch {}
+      const { scanPrunableChunks } = require('./chunk-pruner.js');
+      const scan = scanPrunableChunks(ctx.currentServerPath, lvlName, dim, {
+        maxInhabitedMinutes: opts.maxInhabitedMinutes ?? 5,
+        protectSpawnRadius: opts.protectSpawnRadius ?? 8,
+        spawnX,
+        spawnZ,
+      });
+      if (!scan.ok) return scan;
+      const { planByFile, ...safe } = scan;
+      return safe;
+    } catch (e) { return { ok: false, error: e?.message || 'Could not scan chunks.' }; }
+  });
+
+  ipcMain.handle('worldmap:prune-execute', async (_, opts = {}) => {
+    try {
+      const { pruneWorldChunks } = require('./chunk-pruner.js');
+      const res = await pruneWorldChunks(ctx, opts);
+      if (res && res.ok) {
+        try { await worldmapWorker.terminate(); } catch {}
+      }
+      return res;
+    } catch (e) { return { ok: false, error: e?.message || 'Could not prune chunks.' }; }
   });
 
   // v7.0.0Z Track 2: Resource pack handlers

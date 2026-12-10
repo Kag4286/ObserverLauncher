@@ -34,9 +34,10 @@ function pollCommandsFor(ctx, software, tick) {
   } else if (software === 'forge') {
     cmds.push(ctx.sparkAvailable ? 'spark tps' : 'forge tps');
   } else if (ctx.sparkAvailable) {
-    // v11.0.0: Fabric / Quilt / Vanilla servers with Spark installed never tripped `tpsUnsupported`,
-    // so `spark tps` was never sent. Poll Spark directly when present.
+    // Fabric / Quilt / Vanilla servers with Spark installed: poll `spark tps` (async -> stdin
+    // fallback) AND synchronous `tick query` (so adopted/RCON-only Fabric 1.20.3+ gets MSPT too).
     cmds.push('spark tps');
+    if (software === 'fabric' || software === 'vanilla') cmds.push('tick query');
   } else if (software === 'fabric' || software === 'vanilla') {
     // MC 1.20.3+ supports `/tick query` natively (reports MSPT); rejected safely on older versions.
     cmds.push('tick query');
@@ -59,7 +60,9 @@ async function pollTick(ctx, software, tick) {
         const resp = await client.exec(cmd);
         const text = String(resp || '');
         if (cmd !== 'list' && /Unknown or incomplete command|Unknown command|see below for error|<--\[HERE\]/i.test(text)) {
-          ctx.tpsUnsupported = true;
+          // Only mark tpsUnsupported when the primary TPS command fails (never let an older MC
+          // rejecting `tick query` silence `spark tps` or `tps`).
+          if (cmd !== 'tick query' || !ctx.sparkAvailable) ctx.tpsUnsupported = true;
           continue;
         }
         // v11.0.0: Spark runs `spark tps` asynchronously on spark-worker-pool, so RCON often

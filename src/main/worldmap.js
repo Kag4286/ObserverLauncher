@@ -130,6 +130,16 @@ async function readPlayers(root, levelName) {
       const pitch = Number(Array.isArray(rot) ? rot[1] : 0) || 0;
       const health = Number(S.Health ?? (S.simple && S.simple.health) ?? 20);
       const food = Number(S.foodLevel ?? (S.simple && S.simple.food_level) ?? 20);
+      let lastDeath = null;
+      const ld = S.LastDeathLocation;
+      if (ld && typeof ld === 'object' && Array.isArray(ld.pos) && ld.pos.length >= 3) {
+        lastDeath = {
+          dim: dimName(ld.dimension),
+          x: Number(ld.pos[0]) || 0,
+          y: Number(ld.pos[1]) || 64,
+          z: Number(ld.pos[2]) || 0,
+        };
+      }
       players.push({
         uuid,
         name: names[uuid.toLowerCase()] || (uuid.length >= 8 ? uuid.slice(0, 8) : uuid),
@@ -141,6 +151,7 @@ async function readPlayers(root, levelName) {
         pitch,
         health,
         food,
+        lastDeath,
       });
     } catch {}
   }
@@ -376,7 +387,8 @@ function readChunkNbtSyncFd(fd, sectorOff) {
       status = 'full';
     }
   }
-  return { Status: status };
+  const inhabited = s.InhabitedTime !== undefined ? s.InhabitedTime : (L && L.InhabitedTime !== undefined ? L.InhabitedTime : undefined);
+  return inhabited !== undefined ? { Status: status, InhabitedTime: inhabited } : { Status: status };
 }
 
 // Synchronous twin of readChunkNbt — needed because scanExploredChunks is sync (its IPC handler
@@ -1139,4 +1151,4 @@ function clearBiomeCaches() {
   worldBiomeRegistries.clear();
 }
 
-module.exports = { readLevel, readPlayers, readWaypoints, writeWaypoints, longToBigInt, dimName, WP_FILE, getRegionDirs, scanExploredChunks, readBiomes, biomeFromChunk, unpackHeightmap, downsampleHeights, biomeGridFromSection, listDimensions, surfaceBlocksFromChunk, blockAt, extractBlockName, resolveBiome, getChunkSections, biomesFromChunkArray, getBiomeRegistry, decompressLz4Block, decompressLz4, readChunkRaw, readChunkNbtFd, extractStructureStarts, isSlimeChunk, toNetherCoords, toOverworldCoords, clearBiomeCaches };
+module.exports = { readLevel, readPlayers, readWaypoints, writeWaypoints, longToBigInt, dimName, WP_FILE, getRegionDirs, scanExploredChunks, readBiomes, biomeFromChunk, unpackHeightmap, downsampleHeights, biomeGridFromSection, listDimensions, surfaceBlocksFromChunk, blockAt, extractBlockName, resolveBiome, getChunkSections, biomesFromChunkArray, getBiomeRegistry, decompressLz4Block, decompressLz4, readChunkRaw, readChunkNbtFd, readChunkNbtSyncFd, extractStructureStarts, isSlimeChunk, toNetherCoords, toOverworldCoords, clearBiomeCaches };

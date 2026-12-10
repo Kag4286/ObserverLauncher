@@ -250,6 +250,24 @@ function registerInstanceHandlers(ipcMain, ctx) {
     return setInstanceStyle(String(id || ''), { accent, artSeed });
   });
 
+  // v13.0.0 Pillar 1: Compare two registered instances (Test vs Live diff)
+  ipcMain.handle('instances:diff', async (_, { idA, idB } = {}) => {
+    try {
+      const store = loadSettingsStore();
+      const instA = (store.instances || []).find(i => i.id === String(idA || ''));
+      const instB = (store.instances || []).find(i => i.id === String(idB || ''));
+      if (!instA || !instB) return { ok: false, error: 'Select two valid server instances to compare.' };
+      if (!instA.serverPath || !instB.serverPath) return { ok: false, error: 'Both instances must have a configured server folder.' };
+      const { diffInstances } = require('./instance-diff.js');
+      return diffInstances(instA.serverPath, instB.serverPath, {
+        labelA: instA.name || instA.id,
+        labelB: instB.name || instB.id,
+      });
+    } catch (e) {
+      return { ok: false, error: e?.message || 'Could not compare instances.' };
+    }
+  });
+
   ipcMain.handle('instances:remove', async (_, id, opts) => {
     const target = String(id || '');
     const st = ctx.instances && ctx.instances.get(target);

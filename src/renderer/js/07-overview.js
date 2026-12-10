@@ -834,6 +834,50 @@ function closeUpgradeModal(){
   m.classList.remove('show');m.hidden=true;
   if(typeof releaseFocus==='function')releaseFocus(m);
 }
+function setUpgStep(stepNum){
+  $$('#upgStepper .upg-step').forEach(el=>{
+    const n=Number(el.dataset.upgStep||0);
+    el.classList.toggle('active',n===stepNum);
+    el.classList.toggle('done',n<stepNum);
+  });
+}
+function resetUpgStages(){
+  const wrap=$('#upgProgressWrap'),fill=$('#upgProgressFill');
+  if(wrap)wrap.hidden=true;
+  if(fill){fill.style.width='0%';fill.classList.remove('ok','bad');}
+  $$('#upgStages .upg-stage').forEach(li=>{
+    li.className='upg-stage';
+    const ico=li.querySelector('.upg-st-ico');if(ico)ico.textContent='○';
+    const sm=li.querySelector('small');if(sm)sm.textContent='';
+  });
+}
+function applyUpgProgress(p){
+  if(!p||!p.stage)return;
+  const wrap=$('#upgProgressWrap'),fill=$('#upgProgressFill');
+  if(wrap)wrap.hidden=false;
+  const order=['backup','download','content','disable'];
+  const idx=order.indexOf(p.stage);
+  if(p.stage==='done'){
+    if(fill){fill.style.width='100%';fill.classList.add('ok');}
+    return;
+  }
+  const li=$(`#upgStages .upg-stage[data-stage="${p.stage}"]`);
+  if(li){
+    li.className='upg-stage '+String(p.state||'running');
+    const ico=li.querySelector('.upg-st-ico');
+    if(ico)ico.textContent=p.state==='done'?'✓':p.state==='error'?'✕':p.state==='skipped'?'—':'●';
+    const sm=li.querySelector('small');
+    if(sm)sm.textContent=p.detail||'';
+  }
+  if(fill&&idx>=0){
+    const base=(idx+(p.state==='done'||p.state==='skipped'?1:0.35))/order.length;
+    fill.style.width=Math.min(100,Math.round(base*100))+'%';
+    if(p.state==='error')fill.classList.add('bad');
+  }
+}
+if(window.observer&&window.observer.onUpgradeProgress){
+  window.observer.onUpgradeProgress(applyUpgProgress);
+}
 async function openUpgradeModal(){
   if(state.running||state.status!=='stopped')return toast(t('upg.stopFirst'),'error');
   const f=state.files||{};
@@ -843,6 +887,8 @@ async function openUpgradeModal(){
   _upgState={software:sw,preflight:null};
   const m=$('#upgradeModal'),cur=$('#upgCurrentLabel'),sel=$('#upgVersionSelect'),rep=$('#upgReport'),runBtn=$('#upgRunBtn'),st=$('#upgStatusText');
   if(!m||!sel)return;
+  setUpgStep(1);
+  resetUpgStages();
   if(cur)cur.textContent=`${sw} · ${(f.target&&f.target.mc)||f.jar||'?'}`;
   if(rep)rep.hidden=true;
   if(runBtn)runBtn.disabled=true;
@@ -861,11 +907,12 @@ async function openUpgradeModal(){
   sel.closest('.ol-dd')?._olSync?.();
 }
 async function runUpgradePreflight(){
-  const sel=$('#upgVersionSelect'),btn=$('#upgPreflightBtn'),st=$('#upgStatusText'),rep=$('#upgReport'),jRow=$('#upgJavaRow'),cSum=$('#upgCompatSummary'),iList=$('#upgIncompatList'),runBtn=$('#upgRunBtn');
+  const sel=$('#upgVersionSelect'),btn=$('#upgPreflightBtn'),st=$('#upgStatusText'),rep=$('#upgReport'),jRow=$('#upgJavaRow'),cSum=$('#upgCompatSummary'),runBtn=$('#upgRunBtn');
   const targetVersion=(sel?.value||'').trim();
   if(!targetVersion||!window.observer.upgradePreflight)return;
   if(btn)btn.disabled=true;
   if(runBtn)runBtn.disabled=true;
+  resetUpgStages();
   if(st)st.textContent=t('upg.checking');
   try{
     const r=await window.observer.upgradePreflight({software:_upgState.software,targetVersion});
@@ -874,6 +921,7 @@ async function runUpgradePreflight(){
       return;
     }
     _upgState.preflight=r;
+    setUpgStep(2);
     if(st)st.textContent='';
     if(rep)rep.hidden=false;
     if(jRow){
@@ -894,10 +942,26 @@ async function runUpgradePreflight(){
     }
     const compat=r.compatible||[],incompat=r.incompatible||[],untracked=r.untracked||[];
     if(cSum)cSum.textContent=t('upg.compatSummary',{c:compat.length,i:incompat.length,u:untracked.length});
-    if(iList){
-      iList.hidden=!incompat.length;
-      iList.innerHTML=incompat.map(x=>`<li class="doc-item"><div class="doc-item-body"><b>${esc(x.title||x.fileName)}</b><small>${esc(x.reason||'')}</small></div></li>`).join('');
+    const cWrap=$('#upgCompatWrap'),cHead=$('#upgCompatHead'),cList=$('#upgCompatList');
+    if(cWrap&&cList){
+      cWrap.hidden=!compat.length;
+      if(cHead)cHead.textContent=`Compatible (${compat.length})`;
+      cList.innerHTML=compat.map(x=>`<li class="upg-b-row"><b>${esc(x.title||x.fileName)}</b><span class="mono upg-ver-arrow">${esc(x.fileName)} → ${esc(x.nextVersion||x.nextFileName||'latest')}</span></li>`).join('');
     }
+    const iWrap=$('#upgIncompatWrap'),iHead=$('#upgIncompatHead'),iList=$('#upgIncompatList');
+    if(iWrap&&iList){
+      iWrap.hidden=!incompat.length;
+      if(iHead)iHead.textContent=`Incompatible (${incompat.length})`;
+      iList.innerHTML=incompat.map(x=>`<li class="upg-b-row bad"><b>${esc(x.title||x.fileName)}</b><small>${esc(x.reason||'')}</small></li>`).join('');
+    }
+    const uWrap=$('#upgUntrackedWrap'),uHead=$('#upgUntrackedHead'),uList=$('#upgUntrackedList');
+    if(uWrap&&uList){
+      uWrap.hidden=!untracked.length;
+      if(uHead)uHead.textContent=`Untracked / Manual JARs (${untracked.length})`;
+      uList.innerHTML=untracked.map(x=>`<li class="upg-b-row muted"><b>${esc(x.fileName)}</b><small>${esc(x.kind||'mod')}</small></li>`).join('');
+    }
+    const disChk=$('#upgOptDisableIncompat');
+    if(disChk&&incompat.length>0)disChk.checked=true;
     if(runBtn)runBtn.disabled=false;
   }finally{if(btn)btn.disabled=false;}
 }
@@ -910,8 +974,12 @@ async function runUpgradeExecution(){
     ok:t('upg.runBtn'),
   });
   if(!ok)return;
-  const runBtn=$('#upgRunBtn'),st=$('#upgStatusText');
+  const runBtn=$('#upgRunBtn'),st=$('#upgStatusText'),pfBtn=$('#upgPreflightBtn');
+  setUpgStep(3);
+  resetUpgStages();
+  const wrap=$('#upgProgressWrap');if(wrap)wrap.hidden=false;
   if(runBtn)runBtn.disabled=true;
+  if(pfBtn)pfBtn.disabled=true;
   if(st)st.textContent=t('upg.running');
   try{
     const r=await window.observer.upgradeRun({
@@ -930,7 +998,7 @@ async function runUpgradeExecution(){
     closeUpgradeModal();
     refreshUI();
     toast(t('upg.done',{s:r.software,v:r.targetVersion,u:(r.updatedContent||[]).length}),'success');
-  }finally{if(runBtn)runBtn.disabled=false;}
+  }finally{if(runBtn)runBtn.disabled=false;if(pfBtn)pfBtn.disabled=false;}
 }
 $('#upgradeServerBtn')?.addEventListener('click',openUpgradeModal);
 $('#upgClose')?.addEventListener('click',closeUpgradeModal);

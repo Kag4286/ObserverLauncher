@@ -496,6 +496,24 @@ function metricChart(canvas,expanded=false,mode='combined'){if(!canvas)return;co
     // MSPT plotted on the SAME up=good axis as TPS: normalized as 1-min(mspt/100,1), so a rising
     // line always means "healthier" for both series, instead of TPS-up/MSPT-down being opposite.
     draw('mspt',cDanger,100,v=>1-Math.min(v,100)/100);
+    // v13.0.0: Draw Lag Spike Timeline markers aligned to chart timestamps
+    const spikes = Array.isArray(window._v13LagSpikes) ? window._v13LagSpikes : [];
+    if (expanded && spikes.length && chartSamples.length > 1) {
+      const t0 = Number(chartSamples[0]?.t || chartSamples[0]?.ts || 0);
+      const t1 = Number(chartSamples[chartSamples.length - 1]?.t || chartSamples[chartSamples.length - 1]?.ts || 0);
+      if (t1 > t0) {
+        for (const sp of spikes) {
+          const st = Number(sp.ts);
+          if (st < t0 || st > t1) continue;
+          const px = p + ((st - t0) / (t1 - t0)) * (w - p * 2);
+          ctx.strokeStyle = 'rgba(239,68,68,0.55)';
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(px, p); ctx.lineTo(px, h - p); ctx.stroke();
+          ctx.fillStyle = '#ef4444';
+          ctx.beginPath(); ctx.arc(px, p + 4, 3.5, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+    }
     if(expanded){ctx.fillStyle=cMuted;ctx.font=`11px ${cFont}`;ctx.fillText(t('chart.target'),4,p-4);ctx.fillText(t('chart.danger'),4,h-6);ctx.fillText(t('chart.live'),w-120,h-8)}
   } else {
     draw('tps',cAccent,20);draw('cpu',cWarn,100);draw('ram',cSuccess,100);

@@ -182,15 +182,24 @@ async function executeUpgrade(ctx, opts = {}, deps = {}) {
   const targetVersion = String(opts.targetVersion || '').trim();
   if (!targetVersion || targetVersion.length > 64) return { ok: false, error: 'Target version is required.' };
 
+  const emitStage = (stage, state, detail) => {
+    try { ctx.send && ctx.send('server:upgrade-progress', { stage, state, detail: detail || '' }); } catch {}
+  };
+
   // 1) Pre-upgrade safety world backup (if requested and at least one world exists).
   let backupName = null;
   if (opts.createBackup !== false && (info.worlds || []).length > 0) {
+    emitStage('backup', 'running', 'Backing up world…');
     const createBackupFn = deps.createBackup || require('./backups.js').createBackupInternal;
     const br = await createBackupFn(ctx, { auto: false });
     if (!br || !br.ok) {
+      emitStage('backup', 'error', (br && br.error) || 'Backup failed');
       return { ok: false, error: `Pre-upgrade backup failed: ${(br && br.error) || 'unknown error'}. Upgrade aborted safely.` };
     }
     backupName = br.name || null;
+    emitStage('backup', 'done', backupName || 'Backup created');
+  } else {
+    emitStage('backup', 'skipped', 'Skipped');
   }
 
   // 2) Archive current server jar so we can restore atomically if the download fails.
@@ -215,6 +224,7 @@ async function executeUpgrade(ctx, opts = {}, deps = {}) {
   };
 
   // 3) Download / install the new server build.
+  emitStage('download', 'running', `Downloading ${software} ${targetVersion}…`);
   let newJar = null;
   try {
     if (DIRECT_JAR_ENGINES.has(software)) {
@@ -245,13 +255,16 @@ async function executeUpgrade(ctx, opts = {}, deps = {}) {
     }
   } catch (err) {
     restoreArchivedJar();
+    emitStage('download', 'error', err?.message || 'Download failed');
     return { ok: false, error: `Server download failed (previous server jar restored): ${err?.message || err}` };
   }
+  emitStage('download', 'done', newJar || `${software} ${targetVersion}`);
 
   // 4) Optional content update to targetVersion (records pending session -> 120s stability rollback).
   let updatedContent = [];
   const errors = [];
   if (opts.updateContent !== false) {
+    emitStage('content', 'running', `Updating compatible mods/plugins to ${targetVersion}…`);
     try {
       const applyUpdatesFn = deps.applyUpdates || require('./content-updates.js').applyUpdates;
       const ur = await applyUpdatesFn(root, { version: targetVersion });
@@ -259,14 +272,19 @@ async function executeUpgrade(ctx, opts = {}, deps = {}) {
       if (ur && Array.isArray(ur.errors)) {
         for (const e of ur.errors) errors.push(e);
       }
+      emitStage('content', 'done', `${updatedContent.length} updated`);
     } catch (err) {
       errors.push({ phase: 'content-update', error: err?.message || String(err) });
+      emitStage('content', 'error', err?.message || 'Update error');
     }
+  } else {
+    emitStage('content', 'skipped', 'Skipped');
   }
 
   // 5) Optional auto-disable of incompatible mods/plugins so first boot stays clean.
   const disabledContent = [];
   if (opts.disableIncompatible && Array.isArray(opts.incompatibleFiles)) {
+    emitStage('disable', 'running', `Disabling ${opts.incompatibleFiles.length} incompatible file(s)…`);
     const toggleFn = deps.toggleContent || require('./content-ops.js').toggleContent;
     for (const item of opts.incompatibleFiles) {
       if (!item || !item.fileName) continue;
@@ -276,7 +294,11 @@ async function executeUpgrade(ctx, opts = {}, deps = {}) {
         if (tr && tr.ok) disabledContent.push(tr.to || item.fileName);
       } catch {}
     }
+    emitStage('disable', 'done', `${disabledContent.length} disabled`);
+  } else {
+    emitStage('disable', 'skipped', 'Skipped');
   }
+  emitStage('done', 'done', `Upgraded to ${software} ${targetVersion}`);
 
   try { ctx.appendLog && ctx.appendLog(`Upgraded ${software} server to ${targetVersion} (${newJar || 'done'}).`, 'system'); } catch {}
   return {

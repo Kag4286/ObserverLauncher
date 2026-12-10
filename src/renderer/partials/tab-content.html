@@ -4,6 +4,7 @@
         <div class="tab-head-actions">
           <span class="stat-pill" id="contentSummaryPill">0 items</span>
           <span class="stat-pill" id="contentUpdatesPill" hidden></span>
+          <button type="button" class="btn sm secondary" id="contentUpdatesOpenBtn" title="Review and apply content updates">Updates <span class="cu-badge" id="contentUpdatesBadge" hidden>0</span></button>
           <button class="btn sm edit-files-btn" id="edBrowse" data-i18n-title="ed.entryT" title="Edit config &amp; text files"><span class="ef-icon">{&nbsp;}</span> <span data-i18n="cnt.editFiles">Edit files</span></button>
           <div class="menu" id="addMenu">
             <button type="button" class="btn sm primary menu-summary" aria-expanded="false" data-i18n="cnt.add">+ Add</button>
@@ -99,6 +100,16 @@
               <p class="cell-sub" data-i18n-html="cnt.shareD">Export everything installed via the Marketplace into a standard <code>.mrpack</code> friends can import into their own server.</p>
               <button class="btn secondary sm" id="exportModpack" data-i18n="cnt.shareT">Export .mrpack</button>
             </section>
+            <section class="flat-cell">
+              <div class="sec-head"><img src="./assets/icons/modrinth.svg" alt=""><h3>1-Click Client Sync (.mrpack)</h3></div>
+              <p class="cell-sub">Build a ready-to-play client pack for Prism Launcher or Modrinth App: strips server-only mods, embeds <code>servers.dat</code>, and attaches your resource pack.</p>
+              <button class="btn primary sm" id="exportClientPackBtn">Export Client Pack</button>
+            </section>
+            <section class="flat-cell">
+              <div class="sec-head"><img src="./assets/icons/ui/funnel.svg" alt=""><h3>Compare Instances (Diff)</h3></div>
+              <p class="cell-sub">Compare mods, plugins, datapacks, and key configs between two servers (e.g. Test vs Live) before promoting updates.</p>
+              <button class="btn secondary sm" id="compareInstancesBtn">Compare Instances</button>
+            </section>
           </div>
         </details>
       </div>
@@ -116,17 +127,26 @@
           <button class="btn sm secondary" id="edBack" data-i18n="nsw.back">Back</button>
           <div class="ed-path"><span class="ed-ext" id="edExt">—</span><b id="edPath">—</b><span class="ed-dot" id="edDot" hidden>●</span><span class="im-badge warn" id="edReadOnly" hidden data-i18n="ed.readonly">READ-ONLY</span></div>
           <div class="ed-actions">
+            <div class="ed-mode-switch" id="edModeSwitch" hidden style="display:inline-flex;gap:4px">
+              <button type="button" class="btn sm secondary" id="edModeVisual">Visual</button>
+              <button type="button" class="btn sm secondary active" id="edModeRaw">Raw</button>
+            </div>
+            <button type="button" class="btn sm secondary" id="edHistoryBtn">History</button>
             <button class="btn sm secondary" id="edFormat" hidden data-i18n="ed.format">Format JSON</button>
             <button class="btn sm secondary" id="edWrap" data-i18n="ed.wrap">Wrap</button>
             <button class="btn sm secondary" id="edReload" data-i18n="ed.reload">Reload</button>
+            <button type="button" class="btn sm danger-ghost" id="edSaveAnyway" hidden>Save anyway</button>
             <button class="btn sm primary" id="edSave" data-i18n="ed.save">Save</button>
           </div>
         </header>
         <div class="ed-banners">
           <div class="proxy-notice" id="edRunning" hidden data-i18n="ed.running">Server is running — config changes apply after restart.</div>
           <div class="proxy-notice ed-conflict" id="edConflict" hidden><span data-i18n="ed.conflict">This file changed on disk since you opened it.</span> <button class="btn sm secondary" id="edReload2" data-i18n="ed.reload">Reload</button> <button class="btn sm danger-ghost" id="edOverwrite" data-i18n="ed.overwrite">Overwrite anyway</button></div>
+          <div class="proxy-notice ed-lint-banner" id="edLintBanner" hidden></div>
         </div>
-        <div class="ed-body">
+        <div id="edHistoryPanel" class="ed-history-panel" hidden></div>
+        <div id="edVisualForm" class="ed-visual-form" hidden></div>
+        <div class="ed-body" id="edRawBody">
           <div class="ed-gutter" id="edGutter">1</div>
           <div class="ed-code-wrap">
             <pre class="ed-highlight" id="edHl" aria-hidden="true"><code></code></pre>

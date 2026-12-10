@@ -161,8 +161,14 @@
                 <div id="invItemDetail" class="inv-item-detail"></div>
                 <div class="inspect-section pd-snapshots-sec" id="pdSnapshotsSec" style="margin-top:14px">
                   <div class="inspect-section-head">
-                    <h3>Inventory Snapshots</h3>
+                    <h3>Inventory Snapshots &amp; Timeline Diff</h3>
                     <button type="button" class="btn secondary sm" id="pdSnapCaptureBtn">Capture Snapshot</button>
+                  </div>
+                  <div class="pd-snap-timeline-bar" id="pdSnapTimelineBar" hidden style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0 8px">
+                    <select id="pdSnapBaseSelect" class="ol-select" aria-label="Base snapshot" style="min-width:160px"></select>
+                    <span class="text-muted" style="font-size:12px">vs</span>
+                    <select id="pdSnapTargetSelect" class="ol-select" aria-label="Target snapshot" style="min-width:160px"></select>
+                    <button type="button" class="btn secondary sm" id="pdSnapCompareBtn">Compare</button>
                   </div>
                   <div id="pdSnapDiffBox" class="pd-snap-diff" hidden style="margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid var(--border);font-size:12px"></div>
                   <div id="pdSnapshotsList" class="pd-backups-list"></div>

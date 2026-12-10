@@ -200,6 +200,12 @@ function isPreRenderedIcon(img) {
 
 function applyIsometricBlockIfNeeded(img) {
   if (!img || img.dataset.iso === '1' || !isBlockItem(img.dataset.id)) return;
+  // Pre-rendered in-game inventory assets (e.g. 256x256 from Owen1212055/mc-assets) are already
+  // authentic 3D renders; never distort or re-cube them.
+  if ((img.naturalWidth || 0) >= 64) {
+    img.dataset.iso = '1';
+    return;
+  }
   try {
     const origSrc = img.src;
     const cached = isoBlockCache.get(origSrc);
@@ -545,7 +551,7 @@ function renderItemGrid(id,items){
   else list.sort((a,b)=>a.slot-b.slot);
   if(!list.length){n.innerHTML=`<div style="grid-column:1/-1" class="inv-empty"><b>${esc(t('pd.noMatch'))}</b><span>${esc(t('pd.noMatchSub'))}</span></div>`;return}
   n.innerHTML=list.map((x)=>{
-    if(x.empty) return `<div class="inv-cell empty" data-tip="Slot ${x.slot}"></div>`;
+    if(x.empty) return `<div class="inv-cell empty" data-source="${source}" data-slot="${x.slot}" data-tip="Slot ${x.slot} (Click to add item)" tabindex="0"></div>`;
     const label=x.customName||itemLabel(x.id);
     const iconRef=x.itemModel||x.id;
     const iconUrl=itemIconUrl(iconRef);

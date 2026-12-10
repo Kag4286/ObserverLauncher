@@ -93,3 +93,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${GITHUB_REF_NAME}" dist/*.tar.gz --repo "${GITHUB_REPOSITORY}" --clobber
+
+      - name: Sync release notes from CHANGELOG.md (keeps draft status)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if node scripts/extract-release-notes.js "${GITHUB_REF_NAME}" --out dist/release-notes.md; then
+            gh release edit "${GITHUB_REF_NAME}" --title "ObserverLauncher ${GITHUB_REF_NAME}" --notes-file dist/release-notes.md --repo "${GITHUB_REPOSITORY}"
+          else
+            echo "::warning::No matching section for ${GITHUB_REF_NAME} in CHANGELOG.md; draft release notes left unchanged."
+          fi

@@ -28,5 +28,29 @@
         <article class="perf-chart"><div class="chart-head"><h3 data-i18n="perf.tickHead">Tick</h3><button class="text-btn" data-command="tps" data-i18n="perf.requestTps">Refresh</button></div><div class="chart-wrap"><canvas id="perfTickChart" width="1000" height="280"></canvas><div class="chart-empty" id="tickChartEmpty"><b data-i18n="perf.noTick">No data yet</b><span data-i18n="perf.noTickSub">Start the server to see live stats.</span></div></div><div class="chart-legend"><span><i class="legend-tps"></i> TPS</span><span><i class="legend-danger"></i> MSPT</span></div></article>
         <article class="perf-chart"><div class="chart-head"><h3 data-i18n="perf.resHead">CPU &amp; RAM</h3><span class="chart-live" id="resourceLiveBadge">● LIVE</span></div><div class="chart-wrap"><canvas id="perfResourceChart" width="1000" height="280"></canvas><div class="chart-empty" id="resourceChartEmpty"><b data-i18n="perf.noRes">No data yet</b><span data-i18n="perf.noResSub">Start the server to see live stats.</span></div></div><div class="chart-legend"><span><i class="legend-cpu"></i> CPU</span><span><i class="legend-ram"></i> RAM</span></div><div hidden aria-hidden="true"><span id="perfLauncherMem">—</span><span id="appMemory">—</span></div></article>
       </div>
+      <div class="perf-v13-grid" id="perfV13Grid">
+        <section class="perf-v13-card" id="perfSparkCard">
+          <div class="perf-v13-head">
+            <h3>Spark Profiler &amp; Hotspots</h3>
+            <span class="text-muted" style="font-size:11.5px">Runs live Spark diagnostics without typing commands</span>
+          </div>
+          <div class="perf-spark-actions" id="perfSparkBar">
+            <button type="button" class="btn secondary sm" data-spark-action="cpu30">CPU Profile (30s)</button>
+            <button type="button" class="btn secondary sm" data-spark-action="alloc30">RAM / GC Alloc (30s)</button>
+            <button type="button" class="btn secondary sm" data-spark-action="health">Health Report</button>
+            <button type="button" class="btn secondary sm" data-spark-action="tickmonitor">Tick Monitor (&gt;60ms)</button>
+            <button type="button" class="btn danger-ghost sm" data-spark-action="stop">Stop Profiler</button>
+          </div>
+          <div id="perfSparkLinks" class="perf-spark-links"></div>
+        </section>
+        <section class="perf-v13-card" id="perfSpikesCard">
+          <div class="perf-v13-head">
+            <h3>Lag Spike Timeline <span class="stat-pill" id="perfSpikesCount">0</span></h3>
+            <button type="button" class="btn secondary xs" id="perfSpikesClearBtn">Clear</button>
+          </div>
+          <div id="perfSpikesList" class="perf-spikes-list"></div>
+          <div id="perfSpikeDetail" class="perf-spike-detail" hidden></div>
+        </section>
+      </div>
       <details class="perf-details"><summary data-i18n="perf.details">Details &amp; tools</summary><div class="perf-diagnostics" id="perfDiagnostics"></div></details>
     </section>

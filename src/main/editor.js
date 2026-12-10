@@ -59,12 +59,23 @@ function openFile(root, rel) {
   };
 }
 
-function saveFile(root, rel, content, baseMtime, force) {
+function saveFile(root, rel, content, baseMtime, force, allowInvalid = false) {
   const chk = validateEditorTarget(root, rel);
   if (chk.error) return { ok: false, error: chk.error };
   const target = chk.target;
   const body = String(content ?? '');
   if (Buffer.byteLength(body, 'utf8') > MAX_EDIT) return { ok: false, error: 'tooBigSave', maxEdit: MAX_EDIT };
+  if (!allowInvalid) {
+    const val = validateConfigContent(rel, body);
+    if (!val.ok) {
+      return {
+        ok: false,
+        syntaxError: true,
+        errors: val.errors,
+        error: val.errors[0]?.message || 'Syntax error detected. Fix before saving or choose Save anyway.',
+      };
+    }
+  }
   let stat;
   try { stat = fs.statSync(target); } catch { return { ok: false, error: 'notFound' }; }
   if (!force && Number(baseMtime) !== stat.mtimeMs) {
@@ -112,6 +123,9 @@ function listFiles(root) {
 function validateConfigContent(rel, content) {
   const ext = String(path.extname(String(rel || ''))).toLowerCase();
   const body = String(content ?? '');
+  if (Buffer.byteLength(body, 'utf8') > MAX_EDIT) {
+    return { ok: false, errors: [{ message: 'File exceeds the 2 MB syntax validation limit.', line: null, col: null }], warnings: [] };
+  }
   if (ext === '.yml' || ext === '.yaml') {
     return require('./yaml-config.js').validateYaml(body);
   }

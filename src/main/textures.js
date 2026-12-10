@@ -665,34 +665,18 @@ function handle(request) {
   }
 
   if (kind === 'item' || kind === 'block') {
-    const isoLocal = resolveLocal(version, 'iso3d-v2', file);
-    if (isoLocal) return pngResponse(isoLocal);
-
-    const baseName = file.replace(/\.png$/, '');
-    const customVanilla = renderCustomVanillaItem(baseName);
-    if (customVanilla) return respondWithCachedPng(customVanilla, version, kind, file);
-
-    // Offline-first 3D Client JAR block model composite
-    const jar3d = readFromLocalClientJarBlock3D(version, file);
-    if (jar3d) return respondWithCachedPng(jar3d, version, 'iso3d-v2', file);
+    // v13.0.0: Prioritize genuine pre-rendered 256x256 in-game Minecraft inventory renders
+    // from Owen1212055/mc-assets (cached permanently under mc-assets-v1/).
+    const mcAssetLocal = resolveLocal('mc-assets-v1', 'item', file);
+    if (mcAssetLocal) return pngResponse(mcAssetLocal);
+    // Queue non-blocking background download of the authentic 256x256 in-game render so the
+    // inventory upgrades seamlessly via icons:update while serving instant offline fallback below.
+    queueMcAssetFetch(version, kind, file);
   }
 
   const local = resolveLocal(version, kind, file);
   if (local) {
-    if (kind === 'item' || kind === 'block') {
-      // Lazily upgrade any pre-v9.1 single-face cached block PNG to 64x64 multi-face 3D iso
-      queueBlockCompositeIfNeeded(version, kind, file);
-      if (file.endsWith('_bed.png')) {
-        try {
-          if (fs.statSync(local).size <= 500) fs.unlinkSync(local);
-          else return pngResponse(local);
-        } catch { return pngResponse(local); }
-      } else {
-        return pngResponse(local);
-      }
-    } else {
-      return pngResponse(local);
-    }
+    return pngResponse(local);
   }
   // An aliased item serves the base texture's cached copy immediately, so the second open of the
   // inspector does not flash the placeholder first.
@@ -901,12 +885,38 @@ function queueBlockCompositeIfNeeded(version, kind, file) {
   });
 }
 
+const mcAssetMisses = new Set();
+
+async function fetchMcAsset(version, kind, file) {
+  const mat = String(file || '').replace(/\.png$/, '').toUpperCase();
+  if (!mat || mcAssetMisses.has(mat)) return false;
+  const urls = [
+    `https://cdn.jsdelivr.net/gh/Owen1212055/mc-assets@main/item-assets/${encodeURIComponent(mat)}.png`,
+    `https://raw.githubusercontent.com/Owen1212055/mc-assets/main/item-assets/${encodeURIComponent(mat)}.png`,
+  ];
+  for (const url of urls) {
+    if (await fetchInto(url, 'item', file, 'mc-assets-v1')) {
+      broadcast('icons:update', { rel: `${version}/${kind}/${file}` });
+      return true;
+    }
+  }
+  mcAssetMisses.add(mat);
+  return false;
+}
+
+function queueMcAssetFetch(version, kind, file) {
+  const mat = String(file || '').replace(/\.png$/, '').toUpperCase();
+  if (!mat || mcAssetMisses.has(mat)) return;
+  runInflight(`mc-assets-v1/${mat}`, () => fetchMcAsset(version, kind, file));
+}
+
 function queueRemote(version, kind, file) {
   runInflight(`${version}/${kind}/${file}`, async () => {
     const mat = file.replace(/\.png$/, '');
     const targets = versionTargets(version);
 
     if (kind === 'item' || kind === 'block') {
+      if (await fetchMcAsset(version, kind, file)) return;
       if (await compositeVanillaBlockIso(version, file, targets)) {
         broadcast('icons:update', { rel: `${version}/${kind}/${file}` });
         return;

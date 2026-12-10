@@ -39,6 +39,7 @@ async function openEd(rel,from){
   edUpdateStats();
   edRefreshView();
   edShow('editor');
+  if (typeof window._v13OnEditorOpen === 'function') window._v13OnEditorOpen(r);
   ta.scrollTop=0;ta.focus();
 }
 async function closeEd(){
@@ -46,10 +47,15 @@ async function closeEd(){
   edShow(edState.from==='browser'?'browser':'bays');
   edState={...edState,rel:null,dirty:false,conflict:false};
 }
-async function saveEd(){
+async function saveEd(allowInvalid = false){
   if(edState.readOnly||!edState.rel)return;
-  const r=await window.observer.editorSave({rel:edState.rel,content:$('#edText').value,baseMtime:edState.mtime,force:edState.conflict});
+  const r=await window.observer.editorSave({rel:edState.rel,content:$('#edText').value,baseMtime:edState.mtime,force:edState.conflict,allowInvalid:allowInvalid===true});
   if(!r||!r.ok){
+    if(r&&r.syntaxError){
+      if (typeof window._v13ShowEditorLint === 'function') window._v13ShowEditorLint({ ok: false, errors: r.errors || [{ message: r.error }] });
+      toast(r.error || 'Syntax error detected. Fix before saving or click Save anyway.','error');
+      return;
+    }
     if(r&&r.conflict){edState.conflict=true;$('#edConflict').hidden=false;toast(t('ed.conflict'),'error');return}
     if(r&&r.error==='tooBigSave'){toast(t('ed.tooBigSave'),'error');return}
     toast(t('ed.notFound'),'error');return;
@@ -57,6 +63,7 @@ async function saveEd(){
   edState.mtime=r.mtime;edState.conflict=false;edState.content=$('#edText').value;
   $('#edConflict').hidden=true;
   edState.dirty=false;edUpdateStats();
+  if (typeof window._v13OnEditorSave === 'function') window._v13OnEditorSave();
   toast(t('ed.saved'),'success');
 }
 function formatEd(){

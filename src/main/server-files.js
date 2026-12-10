@@ -794,26 +794,39 @@ function parseServerLine(text, live, send) {
   // The single-line patterns below cannot see those, so remember the header and consume the NEXT
   // line. State is keyed per `live` (WeakMap) so multiple instances never cross-contaminate.
   const pend = _sparkPending.get(live) || {};
-  const body = clean.replace(/^((?:\[[^\]]*\]|⚡)\s*:?\s*)+/, '').trim();
-  if (pend.tps) {
-    if (!body) return;
-    const nums = body.match(/\d+(?:\.\d+)?/g);
-    if (nums && nums.length) { const v = Number(nums[0]); if (Number.isFinite(v) && v >= 0 && v <= 25 && v !== live.tps) { live.tps = v; changed = true; } }
-    pend.tps = false; _sparkPending.set(live, pend);
-    if (changed && typeof send === 'function') send('server:live', live);
-    return;
+  const now = Date.now();
+  // Strip Log4j/Fabric/Paper/Spark prefixes: [HH:MM:SS], [Thread/INFO], (Minecraft), [⚡], ⚡, :
+  const body = clean.replace(/^(?:(?:\[[^\]]*\]|\([^)]*\)|⚡|[:>])\s*)+/, '').trim();
+  if (pend.tps && (now - (pend.tpsAt || 0)) < 4000) {
+    if (/^\*?\d+(?:\.\d+)?(?:\s*,\s*\*?\d+(?:\.\d+)?)+/.test(body)) {
+      const nums = body.match(/\d+(?:\.\d+)?/g);
+      if (nums && nums.length) {
+        const v = Number(nums[0]);
+        if (Number.isFinite(v) && v >= 0 && v <= 25 && v !== live.tps) { live.tps = v; changed = true; }
+      }
+      pend.tps = false; _sparkPending.set(live, pend);
+      if (changed && typeof send === 'function') send('server:live', live);
+      return;
+    }
+  } else if (pend.tps) {
+    pend.tps = false;
   }
-  if (pend.mspt) {
-    if (!body) return;
+  if (pend.mspt && (now - (pend.msptAt || 0)) < 4000) {
     const m = body.match(/([\d.]+)\/([\d.]+)\/([\d.]+)\/([\d.]+)/);
-    if (m) { const v = Number(m[2]); if (Number.isFinite(v) && v >= 0 && v < 10000 && v !== live.mspt) { live.mspt = v; changed = true; } }
-    pend.mspt = false; _sparkPending.set(live, pend);
-    if (changed && typeof send === 'function') send('server:live', live);
-    return;
+    if (m) {
+      const v = Number(m[2]);
+      if (Number.isFinite(v) && v >= 0 && v < 10000 && v !== live.mspt) { live.mspt = v; changed = true; }
+      pend.mspt = false; _sparkPending.set(live, pend);
+      if (changed && typeof send === 'function') send('server:live', live);
+      return;
+    }
+  } else if (pend.mspt) {
+    pend.mspt = false;
   }
-  // A spark header ends with a colon and has NO numbers after it; flag it and wait one line.
-  if (/^TPS from last[^:]*:\s*$/i.test(body)) { pend.tps = true; _sparkPending.set(live, pend); return; }
-  if (/^Tick durations[^:]*:\s*$/i.test(body)) { pend.mspt = true; _sparkPending.set(live, pend); return; }
+  // A spark header ends with a colon and has NO numbers after it; flag it with a 4s TTL so
+  // blank [⚡] separators or interleaved chat/join logs never wipe the pending state.
+  if (/(?:^|\s)TPS from last[^:]*:\s*$/i.test(body)) { pend.tps = true; pend.tpsAt = now; _sparkPending.set(live, pend); return; }
+  if (/(?:^|\s)Tick durations[^:]*:\s*$/i.test(body)) { pend.mspt = true; pend.msptAt = now; _sparkPending.set(live, pend); return; }
   // Paper/Purpur/Leaf/Folia panel can emit:
   //   TPS from last 5s, 10s, 1m, 5m, 15m: *20.0, 20.0, 20.0, 20.0, 20.0
   //   TPS from last 1m, 5m, 15m: *20.0, 20.0, 20.0
@@ -858,7 +871,15 @@ function parseServerLine(text, live, send) {
   );
   if (mspt) {
     const v = Number(mspt[1]);
-    if (Number.isFinite(v) && v >= 0 && v < 10000 && v !== live.mspt) { live.mspt = v; changed = true; }
+    if (Number.isFinite(v) && v >= 0 && v < 10000 && v !== live.mspt) {
+      live.mspt = v;
+      changed = true;
+      // On Fabric/Vanilla 1.20.3+ `/tick query` reports MSPT synchronously without a TPS line;
+      // derive estimated TPS when TPS hasn't been reported by Spark or Paper yet.
+      if (live.tps == null && v > 0) {
+        live.tps = Math.min(20, +(1000 / v).toFixed(2));
+      }
+    }
   }
   if (changed && typeof send === 'function') send('server:live', live);
 }

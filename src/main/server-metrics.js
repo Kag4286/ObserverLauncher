@@ -149,7 +149,10 @@ function pushHistory(ctx, sample) {
     // 5.4.0: persist the coarse sample so the 24h range survives a restart. Guarded on ctx.inst so
     // pure unit tests (a plain ctx object) never touch the disk; recordSample itself buffers and
     // flushes at most once a minute.
-    if (typeof ctx.inst === 'function') { try { metricsStore.recordSample(ctx.inst(), sample); } catch {} }
+    if (typeof ctx.inst === 'function') {
+      try { metricsStore.recordSample(ctx.inst(), sample); } catch {}
+      try { require('./lag-spikes.js').evaluateAndCapture(ctx, sample); } catch {}
+    }
   }
 }
 // Pure: filter history to the last `minutes`, downsample to at most `maxSamples` so a big window
