@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" href="assets/icon-64.png">
   <link id="fontPreload" rel="preload" as="font" type="font/woff2" href="fonts/manrope-latin-wght-normal.woff2" crossorigin>
   <link id="fontsStylesheet" rel="stylesheet" href="fonts/fonts.css">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=13.0.0">
   <script>
     (function(){try{var t=localStorage.getItem('ol_web_theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
   </script>
@@ -40,10 +40,16 @@
       </nav>
 
       <div class="header-controls">
-        <div class="lang-toggle" role="group" aria-label="Language">
-          <button type="button" class="ctl-btn active" data-lang="en" aria-pressed="true">EN</button>
-          <button type="button" class="ctl-btn" data-lang="vi" aria-pressed="false">VI</button>
-        </div>
+        <label class="sr-only" for="langSelect">Language</label>
+        <select id="langSelect" class="lang-select" aria-label="Interface language">
+          <option value="en">EN · English</option>
+          <option value="vi">VI · Tiếng Việt</option>
+          <option value="es">ES · Español</option>
+          <option value="pt-BR">PT · Português</option>
+          <option value="de">DE · Deutsch</option>
+          <option value="ru">RU · Русский</option>
+          <option value="zh-CN">ZH · 简体中文</option>
+        </select>
         <button type="button" class="ctl-btn icon-ctl" id="themeToggle" aria-label="Switch color theme" title="Switch color theme">
           <span id="themeIcon" aria-hidden="true">Light</span>
         </button>
@@ -323,6 +329,6 @@
     </div>
   </dialog>
 
-  <script src="app.js" defer></script>
+  <script src="app.js?v=13.0.0" defer></script>
 </body>
 </html>

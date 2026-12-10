@@ -34,13 +34,22 @@
     });
   }
 
+  const ASSET_VER = '13.0.0';
+  const SUPPORTED_LANGS = ['en', 'vi', 'es', 'pt-BR', 'de', 'ru', 'zh-CN'];
   const localeCache = {};
   let currentLang = (() => {
     try {
       const saved = localStorage.getItem('ol_web_lang');
-      if (saved === 'en' || saved === 'vi') return saved;
+      if (SUPPORTED_LANGS.includes(saved)) return saved;
     } catch {}
-    return /^vi\b/i.test(navigator.language || '') ? 'vi' : 'en';
+    const nav = String(navigator.language || '').toLowerCase();
+    if (nav.startsWith('vi')) return 'vi';
+    if (nav.startsWith('es')) return 'es';
+    if (nav.startsWith('pt')) return 'pt-BR';
+    if (nav.startsWith('de')) return 'de';
+    if (nav.startsWith('ru')) return 'ru';
+    if (nav.startsWith('zh')) return 'zh-CN';
+    return 'en';
   })();
   let currentShot = 0;
   let releaseState = { status: 'loading', tag: FALLBACK_VERSION, win: null, linux: null };
@@ -63,7 +72,7 @@
     if (localeCache[lang]) return Promise.resolve(localeCache[lang]);
     return new Promise((resolve) => {
       const s = document.createElement('script');
-      s.src = `locales/${lang}.js`;
+      s.src = `locales/${lang}.js?v=${ASSET_VER}`;
       s.onload = () => {
         const loaded = window.__OBSERVER_WEB_LOCALES && window.__OBSERVER_WEB_LOCALES[lang];
         if (loaded) localeCache[lang] = loaded;
@@ -122,18 +131,15 @@
       const v = t(k);
       if (v) el.textContent = v;
     });
-    document.querySelectorAll('[data-lang]').forEach((btn) => {
-      const active = btn.dataset.lang === currentLang;
-      btn.classList.toggle('active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    });
+    const sel = document.getElementById('langSelect');
+    if (sel && sel.value !== currentLang) sel.value = currentLang;
     syncThemeLabel();
     selectShot(currentShot, false);
     renderReleaseUi();
   }
 
   async function setLanguage(lang) {
-    if (lang !== 'en' && lang !== 'vi') return;
+    if (!SUPPORTED_LANGS.includes(lang)) return;
     currentLang = lang;
     try { localStorage.setItem('ol_web_lang', lang); } catch {}
     await loadLocale(lang);
@@ -158,10 +164,8 @@
     announce(next === 'light' ? 'Light theme enabled' : 'Dark theme enabled');
   });
 
-  // Language Switcher
-  document.querySelectorAll('[data-lang]').forEach((btn) => {
-    btn.addEventListener('click', () => setLanguage(btn.dataset.lang));
-  });
+  // Language Switcher (7 locales)
+  document.getElementById('langSelect')?.addEventListener('change', (e) => setLanguage(e.target.value));
 
   // Mobile Menu Drawer
   const menuBtn = document.getElementById('mobileMenuBtn');

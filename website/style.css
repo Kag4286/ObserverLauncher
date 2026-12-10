@@ -130,23 +130,17 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   align-items: center;
   gap: 8px;
 }
-.lang-toggle {
-  display: inline-flex;
+.lang-select {
+  min-height: 40px;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: var(--r-sm);
-  overflow: hidden;
+  background: var(--bg);
+  color: var(--text-2);
+  font: 500 13px/1 var(--font-sans);
+  max-width: 144px;
 }
-.lang-toggle .ctl-btn {
-  border: 0;
-  border-radius: 0;
-  min-width: 40px;
-  padding: 0 10px;
-}
-.lang-toggle .ctl-btn.active {
-  background: var(--surface-2);
-  color: var(--text);
-  font-weight: 700;
-}
+.lang-select:hover { color: var(--text); border-color: var(--border-strong); background: var(--surface); }
 .ctl-btn {
   display: inline-flex;
   align-items: center;
@@ -665,8 +659,8 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   .brand { gap: 7px; }
   .brand-name { font-size: 14px; }
   .header-controls { gap: 5px; }
-  .ctl-btn { padding: 0 8px; font-size: 12px; }
-  .lang-toggle .ctl-btn { min-width: 32px; padding: 0 6px; }
+  .ctl-btn, .lang-select { min-height: 44px; padding: 0 8px; font-size: 12px; }
+  .lang-select { max-width: 96px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
