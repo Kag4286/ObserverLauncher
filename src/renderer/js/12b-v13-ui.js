@@ -435,12 +435,15 @@
     list.appendChild(row);
   }
 
-  function openSlotEditor(slotNum, slotLabel, itemObj) {
+  function openSlotEditor(slotNum, slotLabel, itemObj, container = 'inventory') {
     if (!pseModal || typeof selectedPlayer === 'undefined' || !selectedPlayer?.uuid) return;
-    pseCtx = { slot: Number(slotNum), uuid: selectedPlayer.uuid, name: selectedPlayer.name };
+    pseCtx = { slot: Number(slotNum), uuid: selectedPlayer.uuid, name: selectedPlayer.name, container };
     document.getElementById('pseTitle').textContent = `Edit ${slotLabel}`;
-    document.getElementById('pseSub').textContent = `${selectedPlayer.name || selectedPlayer.uuid} · Slot ${slotNum} (${state?.running ? 'Live /item replace' : 'Offline .dat + backup'})`;
-    document.getElementById('pseItemId').value = itemObj?.id || '';
+    document.getElementById('pseSub').textContent = `${selectedPlayer.name || selectedPlayer.uuid} · ${container === 'ender' ? 'Ender Chest' : 'Slot'} ${slotNum} (${state?.running ? 'Live /item replace' : 'Offline .dat + backup'})`;
+    const idInput = document.getElementById('pseItemId');
+    if (idInput) idInput.value = itemObj?.id || '';
+    const sugBox = document.getElementById('pseItemSuggestions');
+    if (sugBox) sugBox.hidden = true;
     document.getElementById('pseCount').value = itemObj?.count || 1;
     document.getElementById('pseDamage').value = itemObj?.durability ? Math.max(0, (itemObj.durability.max || 0) - (itemObj.durability.remaining || 0)) : (itemObj?.damage || 0);
     document.getElementById('pseCustomName').value = itemObj?.customName || '';
@@ -469,21 +472,65 @@
     });
   });
 
-  // Click any 9x4 / Hotbar slot (empty or filled) to edit, OR double-click / click Armor/Offhand rail
+  // v13.1.0: Curated searchable Item ID Picker with 256px mc-assets icons (no <datalist>)
+  const V13_ITEM_CATALOG = [
+    'netherite_sword','diamond_sword','iron_sword','golden_sword','stone_sword','wooden_sword','mace','trident','bow','crossbow','arrow','spectral_arrow','shield','totem_of_undying',
+    'netherite_pickaxe','diamond_pickaxe','iron_pickaxe','netherite_axe','diamond_axe','netherite_shovel','diamond_shovel','netherite_hoe','shears','flint_and_steel','fishing_rod','brush','spyglass',
+    'netherite_helmet','netherite_chestplate','netherite_leggings','netherite_boots','diamond_helmet','diamond_chestplate','diamond_leggings','diamond_boots',
+    'iron_helmet','iron_chestplate','iron_leggings','iron_boots','golden_helmet','leather_helmet','turtle_helmet','elytra',
+    'enchanted_golden_apple','golden_apple','golden_carrot','cooked_beef','cooked_porkchop','bread','cake','chorus_fruit','milk_bucket','potion','splash_potion','lingering_potion',
+    'ender_pearl','ender_eye','firework_rocket','wind_charge','experience_bottle','enchanted_book','name_tag','saddle','lead','compass','recovery_compass','clock','map','bucket','water_bucket','lava_bucket',
+    'diamond','netherite_ingot','netherite_scrap','emerald','gold_ingot','iron_ingot','copper_ingot','coal','redstone','lapis_lazuli','quartz','amethyst_shard','ancient_debris','nether_star','heavy_core','breeze_rod','blaze_rod','ghast_tear','shulker_shell',
+    'diamond_block','netherite_block','emerald_block','gold_block','iron_block','beacon','conduit','dragon_egg','ender_chest','shulker_box','chest','barrel','anvil','enchanting_table','crafting_table','furnace','blast_furnace','smoker','brewing_stand','smithing_table','grindstone','stonecutter',
+    'obsidian','crying_obsidian','respawn_anchor','tnt','end_crystal','torch','lantern','soul_lantern','glowstone','sea_lantern','scaffolding','oak_log','spruce_log','oak_planks','cobblestone','stone','deepslate','glass','white_wool','white_bed',
+    'hopper','piston','sticky_piston','observer','dispenser','dropper','repeater','comparator','redstone_block','redstone_lamp','lever','rail','powered_rail','minecart','oak_boat',
+  ];
+  const pseItemInput = document.getElementById('pseItemId');
+  const pseSugBox = document.getElementById('pseItemSuggestions');
+  function renderItemSuggestions(q) {
+    if (!pseSugBox) return;
+    const norm = String(q || '').trim().toLowerCase().replace(/^minecraft:/, '').replace(/\s+/g, '_');
+    const hits = norm
+      ? V13_ITEM_CATALOG.filter(id => id.includes(norm)).slice(0, 12)
+      : V13_ITEM_CATALOG.slice(0, 12);
+    if (!hits.length) { pseSugBox.hidden = true; return; }
+    pseSugBox.innerHTML = hits.map(id => {
+      const label = id.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+      const src = typeof itemIconUrl === 'function' ? itemIconUrl(`minecraft:${id}`) : `tex://auto/item/${id}.png`;
+      return `<button type="button" class="v13-sug-row" role="option" data-sug-id="minecraft:${esc(id)}"><img src="${esc(src)}" width="20" height="20" alt=""><span>${esc(label)}</span><small class="mono">minecraft:${esc(id)}</small></button>`;
+    }).join('');
+    pseSugBox.hidden = false;
+    pseSugBox.querySelectorAll('[data-sug-id]').forEach((b) => {
+      b.onmousedown = (ev) => {
+        ev.preventDefault();
+        if (pseItemInput) pseItemInput.value = b.dataset.sugId;
+        pseSugBox.hidden = true;
+      };
+    });
+  }
+  pseItemInput?.addEventListener('focus', () => renderItemSuggestions(pseItemInput.value));
+  pseItemInput?.addEventListener('input', () => renderItemSuggestions(pseItemInput.value));
+  pseItemInput?.addEventListener('blur', () => { setTimeout(() => { if (pseSugBox) pseSugBox.hidden = true; }, 140); });
+
+  // Click any 9x4 / Hotbar OR Ender Chest slot (empty or filled) to edit, OR dblclick Armor/Offhand rail
   document.getElementById('pdPanelInventory')?.addEventListener('dblclick', (e) => {
     const cell = e.target.closest('.inv-cell[data-slot]');
-    if (!cell || cell.dataset.source === 'ender' || cell.classList.contains('empty')) return;
+    if (!cell || cell.classList.contains('empty')) return;
+    const isEnder = cell.dataset.source === 'ender';
     const slotNum = Number(cell.dataset.slot);
-    const cur = (typeof lastInspectData !== 'undefined' && lastInspectData?.inventory)
-      ? lastInspectData.inventory.find(x => Number(x.slot) === slotNum)
+    const pool = isEnder ? lastInspectData?.enderChest : lastInspectData?.inventory;
+    const cur = (typeof lastInspectData !== 'undefined' && Array.isArray(pool))
+      ? pool.find(x => Number(x.slot) === slotNum)
       : null;
-    openSlotEditor(slotNum, `Inventory Slot ${slotNum}`, cur);
+    openSlotEditor(slotNum, isEnder ? `Ender Chest Slot ${slotNum}` : `Inventory Slot ${slotNum}`, cur, isEnder ? 'ender' : 'inventory');
   });
 
   document.getElementById('pdPanelInventory')?.addEventListener('click', (e) => {
     const cell = e.target.closest('.inv-cell.empty[data-slot]');
-    if (!cell || cell.dataset.source === 'ender') return;
-    openSlotEditor(Number(cell.dataset.slot), `Inventory Slot ${cell.dataset.slot}`, null);
+    if (!cell) return;
+    const isEnder = cell.dataset.source === 'ender';
+    const slotNum = Number(cell.dataset.slot);
+    openSlotEditor(slotNum, isEnder ? `Ender Chest Slot ${slotNum}` : `Inventory Slot ${slotNum}`, null, isEnder ? 'ender' : 'inventory');
   });
 
   const RAIL_SLOT_MAP = {
@@ -526,7 +573,7 @@
         trim: pat && mat ? { pattern: pat, material: mat } : null,
       };
     }
-    const r = await window.observer.playerEditSlot({ uuid: pseCtx.uuid, name: pseCtx.name, slot: pseCtx.slot, item });
+    const r = await window.observer.playerEditSlot({ uuid: pseCtx.uuid, name: pseCtx.name, slot: pseCtx.slot, item, container: pseCtx.container || 'inventory' });
     if (!r || !r.ok) return toast((r && r.error) || 'Could not update slot.', 'error');
     toast(clearSlot ? `Cleared slot (${r.mode}).` : `Updated slot (${r.mode}).`, 'success');
     closePse();
@@ -622,4 +669,239 @@
 
   document.querySelector('.nav-item[data-tab="performance"]')?.addEventListener('click', refreshLagSpikes);
   refreshLagSpikes();
+
+  // =========================================================================
+  // v13.1.0 PILLAR 3: Mod Bisect Wizard (Binary-Search Crash Isolator)
+  // =========================================================================
+  const bisectModal = document.getElementById('modBisectModal');
+  const closeBisect = () => closeModalEl(bisectModal);
+  document.getElementById('bisectClose')?.addEventListener('click', closeBisect);
+  document.getElementById('bisectCancelBtn')?.addEventListener('click', closeBisect);
+  wireBackdropAndEsc(bisectModal, closeBisect);
+
+  let _bisectPinned = new Set();
+  function renderBisectState(st) {
+    const setupP = document.getElementById('bisectSetupPane');
+    const activeP = document.getElementById('bisectActivePane');
+    const foundP = document.getElementById('bisectFoundPane');
+    if (!setupP || !activeP || !foundP) return;
+    if (st && st.active && st.session) {
+      const s = st.session;
+      const isFound = s.status === 'found';
+      setupP.hidden = true;
+      activeP.hidden = isFound;
+      foundP.hidden = !isFound;
+      if (isFound) {
+        const box = document.getElementById('bisectFoundBox');
+        if (box) {
+          box.textContent = s.culprit
+            ? `Culprit mod isolated in ${s.history.length} step(s):\n\n  ${s.culprit}\n\nChoose whether to keep it disabled while restoring all other mods.`
+            : 'Bisect completed without isolating a single culprit (may be a multi-mod interaction).';
+        }
+      } else {
+        const box = document.getElementById('bisectProgressBox');
+        if (box) {
+          box.textContent = [
+            `Step ${s.step} of ~${s.totalStepsEst}`,
+            `Suspects remaining: ${s.suspects.length}`,
+            `Enabled for this test: ${s.activeHalf.length} suspect(s) + ${(s.pinned || []).length} pinned library mod(s)`,
+            `Temporarily disabled: ${s.disabledHalf.length} mod(s)`,
+            '',
+            '1. Start your server from Overview and check if it still crashes.',
+            '2. Stop the server, then click "Still Crashed" or "Ran Fine" below.',
+          ].join('\n');
+        }
+      }
+      return;
+    }
+    setupP.hidden = false;
+    activeP.hidden = true;
+    foundP.hidden = true;
+    const mods = (st && Array.isArray(st.mods)) ? st.mods : [];
+    _bisectPinned = new Set(mods.filter(m => m.suggestedPin).map(m => m.baseName));
+    const listEl = document.getElementById('bisectPinList');
+    const estEl = document.getElementById('bisectEstLabel');
+    const updateEst = () => {
+      const unpinned = mods.filter(m => !_bisectPinned.has(m.baseName)).length;
+      const steps = unpinned >= 2 ? Math.ceil(Math.log2(unpinned)) : 0;
+      if (estEl) estEl.textContent = `${unpinned} mods to bisect (~${steps} steps) · ${_bisectPinned.size} pinned`;
+      const sb = document.getElementById('bisectStartBtn');
+      if (sb) sb.disabled = unpinned < 2;
+    };
+    if (listEl) {
+      listEl.innerHTML = mods.length
+        ? mods.map(m => `<label class="cu-row"><input type="checkbox" class="cu-chk" data-pin-mod="${esc(m.baseName)}"${_bisectPinned.has(m.baseName) ? ' checked' : ''}><div class="cu-info"><b class="mono">${esc(m.baseName)}</b>${m.suggestedPin ? '<small>Core library (recommended pin)</small>' : ''}</div></label>`).join('')
+        : '<div class="cu-empty">No enabled mods found in mods/.</div>';
+      listEl.querySelectorAll('[data-pin-mod]').forEach(cb => {
+        cb.onchange = () => {
+          if (cb.checked) _bisectPinned.add(cb.dataset.pinMod);
+          else _bisectPinned.delete(cb.dataset.pinMod);
+          updateEst();
+        };
+      });
+    }
+    updateEst();
+  }
+
+  document.getElementById('modBisectOpenBtn')?.addEventListener('click', async () => {
+    if (!bisectModal || typeof window.observer.bisectStatus !== 'function') return;
+    openModalEl(bisectModal);
+    const st = await window.observer.bisectStatus();
+    if (!st || !st.ok) return toast((st && st.error) || 'Could not inspect mods.', 'error');
+    renderBisectState(st);
+  });
+
+  document.getElementById('bisectStartBtn')?.addEventListener('click', async () => {
+    const r = await window.observer.bisectStart({ pinnedFiles: [..._bisectPinned] });
+    if (!r || !r.ok) return toast((r && r.error) || 'Could not start bisect.', 'error');
+    if (r.files) { state.files = r.files; refreshUI(); }
+    renderBisectState({ ok: true, active: true, session: r.session });
+    toast('Bisect started: half of mods disabled. Start server to test.', 'success');
+  });
+
+  const runBisectOutcome = async (outcome) => {
+    const r = await window.observer.bisectStep({ outcome });
+    if (!r || !r.ok) return toast((r && r.error) || 'Could not advance bisect.', 'error');
+    if (r.files) { state.files = r.files; refreshUI(); }
+    renderBisectState({ ok: true, active: true, session: r.session });
+  };
+  document.getElementById('bisectCrashedBtn')?.addEventListener('click', () => runBisectOutcome('crashed'));
+  document.getElementById('bisectOkBtn')?.addEventListener('click', () => runBisectOutcome('ok'));
+
+  const runBisectFinish = async (keepCulpritDisabled) => {
+    const r = await window.observer.bisectFinish({ keepCulpritDisabled });
+    if (!r || !r.ok) return toast((r && r.error) || 'Could not restore mods.', 'error');
+    if (r.files) { state.files = r.files; refreshUI(); }
+    closeBisect();
+    toast(keepCulpritDisabled && r.culprit ? `Restored mods (kept ${r.culprit} disabled).` : `Restored ${r.restored} mod(s).`, 'success');
+  };
+  document.getElementById('bisectAbortBtn')?.addEventListener('click', () => runBisectFinish(false));
+  document.getElementById('bisectRestoreAllBtn')?.addEventListener('click', () => runBisectFinish(false));
+  document.getElementById('bisectKeepDisabledBtn')?.addEventListener('click', () => runBisectFinish(true));
+
+  // =========================================================================
+  // v13.1.0 PILLAR 2: World Map 2.1 Chunk Pruner Heatmap & Drag-Select Bar
+  // =========================================================================
+  window._wmPruneOverlay = {
+    active: false,
+    mode: 'pan',
+    heatmap: [],
+    protectedSet: new Set(),
+    forcedSet: new Set(),
+    dragBox: null,
+    lastScan: null,
+  };
+
+  function refreshHmStats() {
+    const stEl = document.getElementById('wmHmStats');
+    const ov = window._wmPruneOverlay;
+    if (!stEl || !ov) return;
+    let pruneCnt = 0, protCnt = 0;
+    for (const c of ov.heatmap) {
+      const k = `${c.cx},${c.cz}`;
+      if (c.status === 'spawn' || ov.protectedSet.has(k)) protCnt++;
+      else if (ov.forcedSet.has(k) || c.prunable) pruneCnt++;
+    }
+    stEl.textContent = `${pruneCnt} prune · ${protCnt} protected (${ov.protectedSet.size} pinned)`;
+    const exBtn = document.getElementById('wmHmExecuteBtn');
+    if (exBtn) exBtn.disabled = pruneCnt <= 0;
+  }
+  window._v13RefreshHmStats = refreshHmStats;
+
+  function buildHmPrunePayload() {
+    const ov = window._wmPruneOverlay;
+    return {
+      dim: (typeof wm !== 'undefined' && wm.dim) ? wm.dim : 'overworld',
+      maxInhabitedMinutes: Number(document.getElementById('cpMinutes')?.value || 5),
+      protectSpawnRadius: Number(document.getElementById('cpSpawnRadius')?.value || 8),
+      protectedChunks: [...ov.protectedSet],
+      forcedPruneChunks: [...ov.forcedSet],
+    };
+  }
+
+  let _hmScanInflight = false;
+  async function loadHeatmapOverlay(force = false) {
+    const ov = window._wmPruneOverlay;
+    if (_hmScanInflight) return;
+    const payload = buildHmPrunePayload();
+    const sig = `${payload.dim}|${payload.maxInhabitedMinutes}|${payload.protectSpawnRadius}`;
+    if (!force && ov.lastSig === sig && ov.heatmap.length) {
+      refreshHmStats();
+      if (typeof wmDraw === 'function') wmDraw();
+      return;
+    }
+    _hmScanInflight = true;
+    const stEl = document.getElementById('wmHmStats');
+    if (stEl) stEl.textContent = 'Scanning chunks in background…';
+    try {
+      const r = await window.observer.worldmapPruneScan(payload);
+      if (!r || !r.ok) {
+        if (stEl) stEl.textContent = (r && r.error) || 'Scan failed';
+        return;
+      }
+      ov.heatmap = Array.isArray(r.heatmap) ? r.heatmap : [];
+      ov.lastScan = r;
+      ov.lastSig = sig;
+      refreshHmStats();
+      if (typeof wmDraw === 'function') wmDraw();
+    } finally {
+      _hmScanInflight = false;
+    }
+  }
+
+  document.getElementById('wmPruneHeatmapBtn')?.addEventListener('click', async (e) => {
+    const ov = window._wmPruneOverlay;
+    ov.active = !ov.active;
+    e.currentTarget.classList.toggle('active', ov.active);
+    const bar = document.getElementById('wmPruneBar');
+    if (bar) bar.hidden = !ov.active;
+    if (ov.active) {
+      await loadHeatmapOverlay();
+    } else {
+      ov.mode = 'pan';
+      ov.dragBox = null;
+      if (typeof wmDraw === 'function') wmDraw();
+    }
+  });
+
+  document.querySelectorAll('#wmPruneBar [data-hm-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const m = btn.dataset.hmMode || 'pan';
+      window._wmPruneOverlay.mode = m;
+      document.querySelectorAll('#wmPruneBar [data-hm-mode]').forEach(b => b.classList.toggle('active', b === btn));
+    });
+  });
+
+  document.getElementById('wmHmClearBtn')?.addEventListener('click', () => {
+    window._wmPruneOverlay.protectedSet.clear();
+    window._wmPruneOverlay.forcedSet.clear();
+    refreshHmStats();
+    if (typeof wmDraw === 'function') wmDraw();
+  });
+
+  document.getElementById('wmHmExecuteBtn')?.addEventListener('click', async () => {
+    const ov = window._wmPruneOverlay;
+    const payload = buildHmPrunePayload();
+    const ok = await confirmDialog({
+      title: 'Backup & Prune Selected Chunks',
+      body: esc(`Create a world backup first, then prune red chunks in ${payload.dim} (respecting ${ov.protectedSet.size} protected chunk pin(s))?`),
+      ok: 'Backup & Prune',
+      danger: true,
+    });
+    if (!ok) return;
+    const btn = document.getElementById('wmHmExecuteBtn');
+    if (btn) btn.disabled = true;
+    try {
+      const r = await window.observer.worldmapPruneExecute(payload);
+      if (!r || !r.ok) return toast((r && r.error) || 'Prune failed.', 'error');
+      toast(`Pruned ${r.deletedChunks} chunk(s), reclaimed ${fmtMB(r.bytesReclaimed)}. Backup saved.`, 'success');
+      ov.protectedSet.clear();
+      ov.forcedSet.clear();
+      ov.lastSig = '';
+      await loadHeatmapOverlay(true);
+      if (typeof window._wmReload === 'function') window._wmReload();
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
 })();

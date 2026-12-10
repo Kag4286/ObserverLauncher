@@ -65,10 +65,55 @@ body.beginner-mode .nav-item[data-tab="worlds"],
 body.beginner-mode .nav-item[data-tab="worldmap"]{display:none}
 body.beginner-mode .nav-group[data-grp="content"]{display:none}
 body.beginner-mode .ov-adv{display:none}
+body.beginner-mode .settings-nav .seg-switch-btn[data-set-view="integrations"],
 body.beginner-mode .settings-nav .seg-switch-btn[data-set-view="discord"],
 body.beginner-mode .settings-nav .seg-switch-btn[data-set-view="ai"],
 body.beginner-mode .settings-nav .seg-switch-btn[data-set-view="advanced"]{display:none}
-.rail-showall,.rail-showbeginner{display:none !important}
+body.beginner-mode #wmCheatRow,
+body.beginner-mode .pro-only,
+body.beginner-mode #propModeSeg,
+body.beginner-mode #propHistoryBtn,
+body.beginner-mode #saveAsTemplateBtn,
+body.beginner-mode #propAdvancedChip,
+body.beginner-mode #propEngineChip{display:none}
+.rail-showbeginner{display:none !important}
+.rail-showall{
+  margin:var(--space-2) var(--space-3) 0;
+  padding:8px 10px;
+  border-radius:var(--r-sm);
+  border:1px solid var(--border);
+  border-left:2px solid var(--brand);
+  background:var(--surface);
+  color:var(--text);
+  display:flex;align-items:center;gap:8px;
+  cursor:pointer;text-align:left;
+  transition:background var(--dur-micro) var(--ease-snap),border-color var(--dur-micro) var(--ease-snap);
+}
+.rail-showall[hidden]{display:none}
+.rail-showall:hover{background:var(--surface-2);border-color:var(--border-hi);border-left-color:var(--brand)}
+.rail-mode-dot{width:7px;height:7px;border-radius:50%;background:var(--brand);flex-shrink:0}
+.rail-mode-text{display:flex;flex-direction:column;min-width:0;flex:1}
+.rail-mode-text b{font:600 12px var(--font-ui);color:var(--text);line-height:1.2}
+.rail-mode-text small{font:500 11px var(--font-ui);color:var(--brand);line-height:1.2;margin-top:2px}
+.rail-mode-arrow{font:600 12px var(--font-ui);color:var(--text-3);flex-shrink:0}
+
+/* Beginner Essentials strip (1-click backup + simple RAM presets) */
+.beginner-essentials{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3);
+  margin-bottom:var(--space-4);
+}
+.beginner-essentials[hidden]{display:none}
+.b-ess-card{
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--r);
+  padding:var(--space-3) var(--space-4);
+  display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);flex-wrap:wrap;
+}
+.b-ess-card[hidden]{display:none}
+.b-ess-info{min-width:0;flex:1}
+.b-ess-info b{display:block;font:600 13px var(--font-ui);color:var(--text)}
+.b-ess-info span{display:block;font:400 12px var(--font-ui);color:var(--text-3);margin-top:2px}
+.b-ess-presets{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+@media (max-width:860px){.beginner-essentials{grid-template-columns:1fr}}
 
 /* Beginner Share surface (flat architectural strip) */
 .beginner-share{

@@ -4,6 +4,7 @@
 // region/, entities/, and poi/ .mca files atomically so disk space is actually reclaimed.
 const fs = require('fs');
 const path = require('path');
+const { Worker, isMainThread, parentPort, workerData } = require('worker_threads');
 const worldmap = require('./worldmap.js');
 const { writeFileAtomic } = require('./fs-utils.js');
 
@@ -89,6 +90,8 @@ function scanPrunableChunks(root, levelName, dim = 'overworld', opts = {}) {
   const spawnCx = Math.floor(Number(opts.spawnX || 0) / 16);
   const spawnCz = Math.floor(Number(opts.spawnZ || 0) / 16);
   const protectSpawn = dim === 'overworld' && protectRadius > 0;
+  const userProtected = new Set(Array.isArray(opts.protectedChunks) ? opts.protectedChunks.map(String) : []);
+  const userForced = new Set(Array.isArray(opts.forcedPruneChunks) ? opts.forcedPruneChunks.map(String) : []);
 
   const regionDir = findActiveRegionDir(root, levelName, dim);
   if (!regionDir) {
@@ -146,9 +149,11 @@ function scanPrunableChunks(root, levelName, dim = 'overworld', opts = {}) {
         const cx = rx * 32 + lx;
         const cz = rz * 32 + lz;
 
+        const key = `${cx},${cz}`;
         const inSpawn = protectSpawn && Math.max(Math.abs(cx - spawnCx), Math.abs(cz - spawnCz)) <= protectRadius;
         if (inSpawn) {
           protectedSpawnChunks += 1;
+          if (heatmap.length < 12000) heatmap.push({ cx, cz, ticks: -1, status: 'spawn', prunable: false });
           continue;
         }
 
@@ -156,14 +161,17 @@ function scanPrunableChunks(root, levelName, dim = 'overworld', opts = {}) {
         // SAFETY: never prune a chunk whose NBT could not be read (e.g. external .mcc oversized chunk).
         if (!chunkNbt) continue;
         const ticks = readChunkInhabitedTime(chunkNbt);
-        const isPrunable = ticks < maxTicks;
+        const isUserProtected = userProtected.has(key);
+        const isUserForced = !isUserProtected && userForced.has(key);
+        const isPrunable = !isUserProtected && (isUserForced || ticks < maxTicks);
+        const status = isUserProtected ? 'protected' : isUserForced ? 'forced' : (isPrunable ? 'prune' : 'keep');
         if (isPrunable) {
           prunableChunks += 1;
           toDelete.push(i);
           estimatedBytesSaved += (cnt * SECTOR_BYTES) + entSizes[i] + poiSizes[i];
         }
-        if (heatmap.length < 4000) {
-          heatmap.push({ cx, cz, ticks, prunable: isPrunable });
+        if (heatmap.length < 12000) {
+          heatmap.push({ cx, cz, ticks, status, prunable: isPrunable });
         }
       }
       if (toDelete.length > 0) {
@@ -289,6 +297,8 @@ async function pruneWorldChunks(ctx, opts = {}) {
   const scan = scanPrunableChunks(ctx.currentServerPath, levelName, dim, {
     maxInhabitedMinutes: opts.maxInhabitedMinutes ?? 5,
     protectSpawnRadius: opts.protectSpawnRadius ?? 8,
+    protectedChunks: opts.protectedChunks,
+    forcedPruneChunks: opts.forcedPruneChunks,
     spawnX,
     spawnZ,
   });
@@ -343,9 +353,50 @@ async function pruneWorldChunks(ctx, opts = {}) {
   };
 }
 
+/**
+ * Off-main-thread async wrapper around scanPrunableChunks using worker_threads.
+ * Keeps Electron UI 100% responsive (zero freeze) even on multi-GB SMP worlds.
+ */
+function scanPrunableChunksAsync(root, levelName, dim = 'overworld', opts = {}) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (res) => { if (!settled) { settled = true; resolve(res); } };
+    try {
+      const worker = new Worker(__filename, {
+        workerData: { __pruneScanWorker: true, root, levelName, dim, opts },
+      });
+      worker.once('message', (msg) => {
+        try { worker.terminate(); } catch {}
+        done(msg && typeof msg === 'object' ? msg : { ok: false, error: 'Empty worker response.' });
+      });
+      worker.once('error', (err) => {
+        try { worker.terminate(); } catch {}
+        done({ ok: false, error: err?.message || 'Chunk scan worker failed.' });
+      });
+      worker.once('exit', (code) => {
+        if (!settled && code !== 0) done({ ok: false, error: `Chunk scan worker exited (${code}).` });
+      });
+    } catch {
+      // Fallback to synchronous scan if worker_threads is unavailable
+      try { done(scanPrunableChunks(root, levelName, dim, opts)); }
+      catch (e) { done({ ok: false, error: e?.message || 'Chunk scan failed.' }); }
+    }
+  });
+}
+
+if (!isMainThread && workerData && workerData.__pruneScanWorker && parentPort) {
+  try {
+    const res = scanPrunableChunks(workerData.root, workerData.levelName, workerData.dim, workerData.opts || {});
+    parentPort.postMessage(res);
+  } catch (e) {
+    parentPort.postMessage({ ok: false, error: e?.message || 'Chunk scan failed.' });
+  }
+}
+
 module.exports = {
   readChunkInhabitedTime,
   scanPrunableChunks,
+  scanPrunableChunksAsync,
   compactMcaFile,
   pruneWorldChunks,
   TICKS_PER_MINUTE,

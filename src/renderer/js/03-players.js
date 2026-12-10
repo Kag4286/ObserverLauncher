@@ -247,7 +247,7 @@ function itemCellInner(iconUrl, label, id) {
   const src = cached || iconUrl;
   const isIso = cached ? ' data-iso="1"' : '';
   const idAttr = id ? ` data-id="${esc(id)}"` : '';
-  return `<img src="${esc(src)}" alt="" crossorigin="anonymous" data-fb="${esc(initials)}"${idAttr}${isIso}>`;
+  return `<img src="${esc(src)}" data-tex-src="${esc(iconUrl)}" alt="" crossorigin="anonymous" data-fb="${esc(initials)}"${idAttr}${isIso}>`;
 }
 // A load event that resolves to the 1x1 placeholder means the texture is not on the mirror (or not
 // in the mod jar). Mark the parent cell so CSS shows the initials badge, and clear the mark when a
@@ -2088,25 +2088,49 @@ $('#refreshPlayersBtn').onclick=async()=>{
   if(state.running)command('list');
   $('#refreshPlayersBtn').disabled=false;
 };
-// icons:update — a placeholder icon just got its real pixels; re-render the open player
-// inspector grid. Lives with the inspector that owns lastInspectData (was misplaced in 02-worldmap.js).
+// icons:update — a placeholder icon or 256px mc-asset just landed on disk.
+// Update ONLY matching/placeholder <img> elements in place (zero DOM teardown, zero flicker)
+// and NEVER rebuild the 3D WebGL stage unless an armor/trim texture itself updated.
 let _iconUpdateTimer = null;
-window.observer.onIconsUpdate(()=>{
+const _pendingIconRels = new Set();
+const ARMOR_REL_RE = /\/(armor|armorlegs|armormod|armormodlegs|trim|trimlegs)\//i;
+window.observer.onIconsUpdate((payload) => {
+  if (payload && payload.rel) _pendingIconRels.add(String(payload.rel));
+  else _pendingIconRels.add('*');
   if (_iconUpdateTimer) clearTimeout(_iconUpdateTimer);
   _iconUpdateTimer = setTimeout(() => {
     _iconUpdateTimer = null;
-  iconEpoch++;
-  if(!selectedPlayer||$('#playerDataForm')?.hidden||!lastInspectData)return;
-  renderEquipment(lastInspectData.armor,lastInspectData.offhand,lastInspectData.mainhand);
-  renderItemGrid('#inventoryList',lastInspectData.inventory);
-  renderItemGrid('#enderChestList',lastInspectData.enderChest);
-  renderItemGrid('#hotbarList',lastInspectData.inventory);
-  // Worn-armor textures are fetched through the same protocol, and the first request may well
-  // have been served the 1x1 placeholder. Rebuild the model so the armor actually appears.
-  if(selectedPlayer&&selectedPlayer.uuid&&lastInspectData.armor?.length){
-    renderPlayer3D($('#pd3dCanvas'),$('#pd3dStatus'),selectedPlayer.uuid,selectedPlayer.name,lastInspectData.armor);
-  }
-  }, 120);
+    const rels = [..._pendingIconRels];
+    _pendingIconRels.clear();
+    iconEpoch++;
+
+    const updatedFiles = new Set();
+    let needs3dRebuild = false;
+    for (const r of rels) {
+      if (r === '*' || ARMOR_REL_RE.test(r)) needs3dRebuild = true;
+      const base = r.split('/').pop();
+      if (base && base !== '*') updatedFiles.add(base.toLowerCase());
+    }
+
+    // Surgical in-place <img> refresh across Player Inspector + Item Picker suggestions
+    const imgs = $$('#playerDataForm img[src^="tex://"], #playerDataForm img[data-tex-src^="tex://"], #pseItemSuggestions img[src^="tex://"]');
+    for (const img of imgs) {
+      const rawSrc = img.dataset.texSrc || img.getAttribute('src') || '';
+      const baseSrc = rawSrc.split('?')[0];
+      const file = baseSrc.split('/').pop()?.toLowerCase() || '';
+      const isPlaceholder = img.complete && img.naturalWidth <= 1;
+      if (isPlaceholder || updatedFiles.has(file) || rels.includes('*')) {
+        delete img.dataset.iso;
+        delete img.dataset.frameCropped;
+        img.src = `${baseSrc}?e=${iconEpoch}`;
+      }
+    }
+
+    // Only rebuild the 3D WebGL model when an armor or armor-trim texture actually arrived
+    if (needs3dRebuild && selectedPlayer && !$('#playerDataForm')?.hidden && selectedPlayer.uuid && lastInspectData?.armor?.length) {
+      renderPlayer3D($('#pd3dCanvas'), $('#pd3dStatus'), selectedPlayer.uuid, selectedPlayer.name, lastInspectData.armor);
+    }
+  }, 240);
 });
 
 try{ window.deselectPlayer=deselectPlayer; window.closePlayerInspectModal=closePlayerInspectModal; window.openPlayerInspector=openPlayerInspector; window.buildPlayerRows=buildPlayerRows; window.promptBanReason=promptBanReason; window.resetPlayersSig=()=>{ lastPlayersSig=''; }; window.resetUserSelectedFilter=()=>{ userSelectedFilter=false; }; }catch{}

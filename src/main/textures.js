@@ -669,26 +669,33 @@ function handle(request) {
     // from Owen1212055/mc-assets (cached permanently under mc-assets-v1/).
     const mcAssetLocal = resolveLocal('mc-assets-v1', 'item', file);
     if (mcAssetLocal) return pngResponse(mcAssetLocal);
-    // Queue non-blocking background download of the authentic 256x256 in-game render so the
-    // inventory upgrades seamlessly via icons:update while serving instant offline fallback below.
-    queueMcAssetFetch(version, kind, file);
+    // Fallback to pre-composited 64x64 isometric block render if mc-assets 404'd for this block
+    const isoLocal = resolveLocal(version, 'iso3d-v2', file);
+    if (isoLocal) return pngResponse(isoLocal);
   }
 
   const local = resolveLocal(version, kind, file);
   if (local) {
+    if (kind === 'item' || kind === 'block') queueMcAssetFetch(version, kind, file);
     return pngResponse(local);
   }
   // An aliased item serves the base texture's cached copy immediately, so the second open of the
   // inspector does not flash the placeholder first.
   if (kind === 'item') {
     const alias = itemAliasOf(file);
-    if (alias) { const a = resolveLocal(version, kind, alias); if (a) return pngResponse(a); }
+    if (alias) {
+      const a = resolveLocal(version, kind, alias);
+      if (a) { queueMcAssetFetch(version, kind, file); return pngResponse(a); }
+    }
   }
 
   // Hybrid: Try reading from a local Minecraft client JAR if available on the system (0ms offline)
   if (kind === 'item' || kind === 'block') {
     const localBuf = readFromLocalClientJar(version, file);
-    if (localBuf && localBuf.length) return respondWithCachedPng(localBuf, version, kind, file);
+    if (localBuf && localBuf.length) {
+      queueMcAssetFetch(version, kind, file);
+      return respondWithCachedPng(localBuf, version, kind, file);
+    }
   } else if (kind === 'armor' || kind === 'armorlegs') {
     const localArmor = readFromLocalClientJarArmor(version, file, kind === 'armorlegs');
     if (localArmor && localArmor.length) return respondWithCachedPng(localArmor, version, kind, file);
@@ -941,9 +948,6 @@ function queueRemote(version, kind, file) {
     }
 
     const urls = [];
-    if (kind === 'item') {
-      urls.push(`https://cdn.jsdelivr.net/gh/Owen1212055/mc-assets@main/item-assets/${encodeURIComponent(mat.toUpperCase())}.png`);
-    }
     // Prioritize jsDelivr global CDN first, fallback to raw github second
     for (const baseCdn of CDN_BASES) {
       for (const v of targets) {

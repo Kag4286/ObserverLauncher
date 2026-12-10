@@ -5,6 +5,20 @@ Each version section is written as plain-English release notes and automatically
 
 Older history (v0.1.0 to v11.0.1) is archived in [docs/CHANGELOG-archive.md](docs/CHANGELOG-archive.md).
 
+## [13.1.0] - 2026-12-10
+
+### What's New
+- **Full 7-Locale i18n Parity:** Localized all v13.0.0 and v13.1.0 features (Client Modpack Sync, Instance Diff, Chunk Pruner Heatmap, Mod Bisect Wizard, Visual Slot Editor, Content Updates Modal, 3-Step Upgrade, Lag Spike Timeline, and Beginner Mode 2.0) across all 7 languages (`en`, `vi`, `es`, `pt-BR`, `de`, `ru`, `zh-CN`).
+- **World Map 2.1 (Chunk Pruner Heatmap & Drag-Select):** Visualize prunable (red), kept (green), and protected (blue) chunks directly on the World Map, and drag-select regions to pin protected zones or mark chunks for manual pruning.
+- **Mod Bisect Wizard:** Built-in binary-search crash isolator for modded servers. Automatically pins core library mods (such as Fabric API), splits active mods in half across test runs, isolates the exact crashing mod in ~6-7 steps, and restores your original enabled/disabled states.
+- **Player Inspector 3.2 (Ender Chest Editing & Item ID Picker):** Visually edit Ender Chest slots (`enderchest.0..26` live or `EnderItems` offline with automatic backup) and pick items using a searchable icon dropdown instead of typing `minecraft:` IDs by hand.
+- **Full Server Snapshots:** Create and atomically restore complete server snapshots (`world/` + `mods/`/`plugins/` + `config/` + `server.properties`), automatically excluding `logs/`, `cache/`, `libraries/`, `versions/`, and backup folders.
+- **Beginner Mode 2.0:** Added a one-click **World Backup** and simple **RAM Preset** strip directly on Overview, restored a clean sidebar exit pill (**Beginner mode · Show all tools**), fixed the hidden Share Card tunnel hint & empty Copy state, and decluttered Settings, Server Properties, and Console for first-time hosts.
+
+### Fixes & Performance
+- **Non-Blocking World Map Heatmap:** Moved chunk pruning scans off the Electron main thread into a dedicated `worker_threads` worker with per-threshold caching so large worlds no longer freeze the UI.
+- **Smooth Player Inspector 3D & Icons:** Stopped rebuilding the 3D WebGL stage and DOM grids on every background item download (now updates only matching icons in place and rebuilds 3D only when armor/trim textures arrive), fixed `iso3d-v2` block render cache hits, and fixed Item Picker icon URLs (`tex://`).
+
 ## [13.0.0] - 2026-12-10
 
 ### What's New

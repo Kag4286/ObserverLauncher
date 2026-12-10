@@ -186,12 +186,13 @@ async function executeUpgrade(ctx, opts = {}, deps = {}) {
     try { ctx.send && ctx.send('server:upgrade-progress', { stage, state, detail: detail || '' }); } catch {}
   };
 
-  // 1) Pre-upgrade safety world backup (if requested and at least one world exists).
+  // 1) Pre-upgrade safety world backup or Full Server Snapshot (if requested).
   let backupName = null;
-  if (opts.createBackup !== false && (info.worlds || []).length > 0) {
-    emitStage('backup', 'running', 'Backing up world…');
+  const backupScope = opts.backupScope === 'full' ? 'full' : 'world';
+  if (opts.createBackup !== false && (backupScope === 'full' || (info.worlds || []).length > 0)) {
+    emitStage('backup', 'running', backupScope === 'full' ? 'Creating full server snapshot…' : 'Backing up world…');
     const createBackupFn = deps.createBackup || require('./backups.js').createBackupInternal;
-    const br = await createBackupFn(ctx, { auto: false });
+    const br = await createBackupFn(ctx, { auto: false, scope: backupScope });
     if (!br || !br.ok) {
       emitStage('backup', 'error', (br && br.error) || 'Backup failed');
       return { ok: false, error: `Pre-upgrade backup failed: ${(br && br.error) || 'unknown error'}. Upgrade aborted safely.` };

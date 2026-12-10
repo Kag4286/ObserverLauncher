@@ -286,6 +286,7 @@ async function createZipFromDirs(rootDir, folderNames, destZip, opts = {}) {
   const root = path.resolve(rootDir);
   const dirs = Array.isArray(folderNames) ? folderNames : [];
   const skipLocks = opts.skipSessionLock !== false;
+  const excludeNames = new Set((opts.excludeNames || []).map(x => String(x).toLowerCase()));
   const { safeTarget } = require('./fs-utils.js');
 
   const zip = new yazl.ZipFile();
@@ -301,6 +302,7 @@ async function createZipFromDirs(rootDir, folderNames, destZip, opts = {}) {
     for (const item of items) {
       if (item.isSymbolicLink()) continue;
       if (skipLocks && item.name === 'session.lock') continue;
+      if (excludeNames.has(item.name.toLowerCase())) continue;
       const absChild = path.join(absDir, item.name);
       const relChild = `${relPrefix}/${item.name}`.replace(/\\/g, '/');
       if (item.isDirectory()) {

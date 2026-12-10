@@ -172,13 +172,44 @@ async function sendBackupCommand(ctx, cmd) {
   } catch {}
 }
 
+const FULL_SNAPSHOT_DIRS = ['mods', 'plugins', 'config', 'defaultconfigs'];
+const FULL_SNAPSHOT_EXCLUDES = [
+  'logs', 'cache', 'libraries', 'versions', '.git', 'crash-reports',
+  'observerlauncher-backups', 'observerlauncher-content-backups',
+];
+const FULL_SNAPSHOT_ROOT_FILES = [
+  'server.properties', 'bukkit.yml', 'spigot.yml', 'purpur.yml',
+  'paper-global.yml', 'paper-world-defaults.yml', 'velocity.toml', 'pumpkin.toml',
+  'ops.json', 'whitelist.json', 'banned-players.json', 'banned-ips.json',
+  'observerlauncher-manifest.json', 'eula.txt',
+];
+
+function collectFullSnapshotEntries(root, info) {
+  const entries = new Set(Array.isArray(info?.worlds) ? info.worlds : []);
+  for (const d of FULL_SNAPSHOT_DIRS) {
+    const abs = safeTarget(root, d);
+    if (abs && fs.existsSync(abs)) {
+      try { if (!fs.lstatSync(abs).isSymbolicLink() && fs.statSync(abs).isDirectory()) entries.add(d); } catch {}
+    }
+  }
+  for (const f of FULL_SNAPSHOT_ROOT_FILES) {
+    const abs = safeTarget(root, f);
+    if (abs && fs.existsSync(abs)) {
+      try { if (!fs.lstatSync(abs).isSymbolicLink() && fs.statSync(abs).isFile()) entries.add(f); } catch {}
+    }
+  }
+  return [...entries];
+}
+
 async function createBackupInternal(ctx, opts = {}) {
   if (!ctx.currentServerPath) return { ok: false, error: 'Choose a server folder first.' };
   // Snapshot the root once — the renderer can change ctx.currentServerPath (settings:save)
   // while this async runs, which would otherwise mix two folders in one backup.
   const root = ctx.currentServerPath;
   const info = serverFiles(root);
-  if (!info.worlds.length) return { ok: false, error: 'No world folders found.' };
+  const isFull = opts.scope === 'full';
+  const targets = isFull ? collectFullSnapshotEntries(root, info) : info.worlds;
+  if (!targets.length) return { ok: false, error: isFull ? 'No worlds, mods, or configs found to snapshot.' : 'No world folders found.' };
   if (ctx.backupInProgress) return { ok: false, error: 'A backup is already in progress — wait for it to finish.' };
   ctx.backupInProgress = true;
   try {
@@ -189,16 +220,16 @@ async function createBackupInternal(ctx, opts = {}) {
     const dir = safeTarget(root, 'observerlauncher-backups');
     fs.mkdirSync(dir, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    // Auto backups get their own prefix so retention can prune ONLY them — a manual backup is a
-    // deliberate user action and must never be deleted by the rotation.
-    const prefix = opts.auto ? 'world-backup-auto-' : 'world-backup-';
+    // Auto backups get their own prefix so retention can prune ONLY them — a manual backup or
+    // full server snapshot is a deliberate user action and must never be deleted by rotation.
+    const prefix = isFull ? 'full-snapshot-' : (opts.auto ? 'world-backup-auto-' : 'world-backup-');
     const out = path.join(dir, `${prefix}${stamp}.zip`);
-    const r = await createZipFromDirs(root, info.worlds, out);
+    const r = await createZipFromDirs(root, targets, out, isFull ? { excludeNames: FULL_SNAPSHOT_EXCLUDES } : {});
     if (r.ok) {
       let sizeBytes = 0;
       try { sizeBytes = fs.statSync(out).size; } catch {}
       try { require('./webhook.js').fireForContext(ctx, { type: 'backup', detail: path.basename(out), auto: !!opts.auto, sizeBytes }); } catch {}
-      return { ok: true, files: serverFiles(root), name: path.basename(out) };
+      return { ok: true, files: serverFiles(root), name: path.basename(out), scope: isFull ? 'full' : 'world' };
     }
     try { if (fs.existsSync(out)) fs.rmSync(out, { force: true }); } catch {}
     return { ok: false, error: r.error };
@@ -251,9 +282,10 @@ function startAutoBackupWatcher(ctx) {
 }
 
 function registerBackups(ipcMain, ctx) {
-  ipcMain.handle('backup:create', async () => {
-    const r = await createBackupInternal(ctx);
-    if (r.ok) ctx.lastAutoBackupAt = Date.now();
+  ipcMain.handle('backup:create', async (_, opts) => {
+    const scope = (opts && opts.scope === 'full') ? 'full' : 'world';
+    const r = await createBackupInternal(ctx, { scope });
+    if (r.ok && scope === 'world') ctx.lastAutoBackupAt = Date.now();
     return r;
   });
   ipcMain.handle('backup:restore', async (_, name) => {
@@ -272,4 +304,4 @@ function registerBackups(ipcMain, ctx) {
   });
 }
 
-module.exports = { createBackupInternal, startAutoBackupWatcher, registerBackups, resolveBackupFile, pruneBackups, verifyBackupZipSafety, verifyBackupZipSafetyAsync, restoreBackupSafe };
+module.exports = { createBackupInternal, collectFullSnapshotEntries, FULL_SNAPSHOT_EXCLUDES, startAutoBackupWatcher, registerBackups, resolveBackupFile, pruneBackups, verifyBackupZipSafety, verifyBackupZipSafetyAsync, restoreBackupSafe };

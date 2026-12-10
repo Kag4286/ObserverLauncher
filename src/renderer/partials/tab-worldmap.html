@@ -43,8 +43,9 @@
               <button class="filter-chip" id="wmStructures" data-i18n="wm.structures" hidden>Structures</button>
               <button class="filter-chip" id="wmGrid" data-i18n="wm.grid">Grid</button>
               <button class="filter-chip" id="wmNetherLink" data-i18n="wm.netherLink">Portal link</button>
-              <button class="filter-chip" id="wmLastDeaths">Last deaths</button>
-              <button class="btn sm secondary" id="wmPruneBtn" title="Trim unused chunks by InhabitedTime">Prune chunks</button>
+              <button class="filter-chip" id="wmLastDeaths" data-i18n="v13.wm.lastDeaths">Last deaths</button>
+              <button class="filter-chip" id="wmPruneHeatmapBtn" data-i18n="v13.wm.heatmap" title="Show Chunk Pruner Heatmap and drag-select protected regions">Prune heatmap</button>
+              <button class="btn sm secondary" id="wmPruneBtn" data-i18n="v13.wm.prune" title="Trim unused chunks by InhabitedTime">Prune chunks</button>
               <span class="wm-slice-ctrl" id="wmSliceCtrl" hidden>
                 <label id="wmSliceLabel" for="wmSliceSlider" class="wm-slice-badge">Y: Surface</label>
                 <input type="range" id="wmSliceSlider" min="-64" max="320" value="320" class="wm-slice-slider" title="Vertical elevation slice" aria-label="Vertical elevation slice">
@@ -56,6 +57,18 @@
               <button class="btn sm secondary" id="wmFullscreen" data-i18n="wm.fullscreen">Fullscreen</button>
               <button class="btn sm secondary" id="wmExport" data-i18n="wm.export">Export PNG</button>
               <button class="btn sm primary" id="wmAdd" data-i18n="wm.add">+ Waypoint</button>
+            </div>
+            <div class="wm-prune-bar" id="wmPruneBar" hidden>
+              <div class="wm-prune-modes" role="group" aria-label="Heatmap selection tool">
+                <button type="button" class="filter-chip active" data-hm-mode="pan" data-i18n="v13.wm.modePan">Pan</button>
+                <button type="button" class="filter-chip" data-hm-mode="protect" data-i18n="v13.wm.modeProtect">Drag: Protect</button>
+                <button type="button" class="filter-chip" data-hm-mode="prune" data-i18n="v13.wm.modePrune">Drag: Prune</button>
+              </div>
+              <span class="wm-hm-legend"><i class="hm-swatch prune"></i><span data-i18n="v13.wm.legPrune">Prune</span> <i class="hm-swatch keep"></i><span data-i18n="v13.wm.legKeep">Keep</span> <i class="hm-swatch spawn"></i><span data-i18n="v13.wm.legProtect">Protected</span></span>
+              <span id="wmHmStats" class="mono text-muted" style="font-size:11.5px">—</span>
+              <span class="spacer"></span>
+              <button type="button" class="btn xs secondary" id="wmHmClearBtn" data-i18n="v13.wm.clearPins">Clear selection</button>
+              <button type="button" class="btn xs danger" id="wmHmExecuteBtn" data-i18n="v13.cp.execute">Backup &amp; Prune</button>
             </div>
             <div class="wm-main">
               <canvas id="wmCanvas" width="800" height="520" tabindex="0" role="application" aria-label="World map - arrow keys pan, +/- zoom, 0 fits spawn"></canvas>

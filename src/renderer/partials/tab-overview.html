@@ -45,10 +45,32 @@
         </div>
         <div class="beginner-share-row">
           <input id="beginnerShareAddr" readonly value="—" aria-label="Server address">
-          <button class="btn secondary" data-copy="#beginnerShareAddr" data-i18n="conn.copy">Copy</button>
+          <button class="btn secondary" id="bShareCopyBtn" data-copy="#beginnerShareAddr" data-i18n="conn.copy">Copy</button>
         </div>
         <div class="beginner-share-hint" id="beginnerShareHint" hidden>
           <button type="button" class="bshare-hint-btn" id="bShareHintBtn" data-i18n="ov.shareTunnelHint">Playing with friends over the internet? Set up tunnel ↗</button>
+        </div>
+      </div>
+      <!-- v13.1.0 Beginner Essentials: 1-click backup + simple RAM presets (hidden outside Beginner mode) -->
+      <div class="beginner-essentials" id="beginnerEssentials" hidden>
+        <div class="b-ess-card" id="bEssBackupCard">
+          <div class="b-ess-info">
+            <b data-i18n="ov.bBackupTitle">World backup</b>
+            <span id="bQuickBackupMeta" data-i18n="ov.bBackupNone">No backups yet. Save a copy before inviting friends.</span>
+          </div>
+          <button type="button" class="btn secondary sm" id="bQuickBackupBtn" data-i18n="ov.bBackupBtn">Back up now</button>
+        </div>
+        <div class="b-ess-card" id="bEssRamCard">
+          <div class="b-ess-info">
+            <b data-i18n="ov.bRamTitle">Server memory</b>
+            <span id="bQuickRamMeta" data-i18n="ov.bRamSub">Pick how much RAM your server can use.</span>
+          </div>
+          <div class="b-ess-presets" id="bRamPresets">
+            <button type="button" class="filter-chip b-ram-preset" data-ram="2">2 GB</button>
+            <button type="button" class="filter-chip b-ram-preset" data-ram="4">4 GB</button>
+            <button type="button" class="filter-chip b-ram-preset" data-ram="6">6 GB</button>
+            <button type="button" class="filter-chip b-ram-preset" data-ram="8">8 GB</button>
+          </div>
         </div>
       </div>
       <div class="proxy-notice ed-conflict" id="javaWarnBanner" hidden style="margin-bottom:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">

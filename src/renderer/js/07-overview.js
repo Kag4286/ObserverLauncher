@@ -986,6 +986,7 @@ async function runUpgradeExecution(){
       software:pf.software,
       targetVersion:pf.targetVersion,
       createBackup:$('#upgOptBackup')?$('#upgOptBackup').checked:true,
+      backupScope:($('#upgOptFullSnapshot')&&$('#upgOptFullSnapshot').checked)?'full':'world',
       updateContent:$('#upgOptUpdateContent')?$('#upgOptUpdateContent').checked:true,
       disableIncompatible:$('#upgOptDisableIncompat')?$('#upgOptDisableIncompat').checked:false,
       incompatibleFiles:pf.incompatible||[],

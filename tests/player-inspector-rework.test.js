@@ -38,7 +38,7 @@ ck('js: closePlayerInspectModal calls deselectPlayer', js.includes('function clo
 ck('js: openPlayerInspector highlights .is-selected', js.includes("r.classList.toggle('is-selected', isThis);") || js.includes("r.classList.toggle('is-selected', hit);"));
 ck('js: renderPlayers includes is-selected class', js.includes("isSelected?'is-selected':''"));
 ck('js: playersList click delegates to openPlayerInspector for row', js.includes("const row=e.target.closest('.player-row')") && js.includes('openPlayerInspector(uuid,name)'));
-ck('js: onIconsUpdate checks selectedPlayer and playerDataForm', js.includes("if(!selectedPlayer||$('#playerDataForm')?.hidden||!lastInspectData)return;"));
+ck('js: onIconsUpdate checks selectedPlayer and playerDataForm', js.includes("selectedPlayer && !$('#playerDataForm')?.hidden") && js.includes('#playerDataForm img[src^="tex://"]'));
 
 console.log(`\nPlayer Inspector rework verification: ${pass} passed, ${fail} failed.`);
 if (fail > 0) process.exit(1);

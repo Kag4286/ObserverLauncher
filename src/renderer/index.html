@@ -50,10 +50,15 @@
         <button class="nav-item" data-tab="settings" aria-current="false"><img class="nav-icon" src="./assets/icons/ui/sliders.svg" alt=""> <span data-i18n="nav.settings">Launcher Settings</span></button>
       </div>
     </nav>
-    <!-- 5.2.0 Beginner mode: shown ONLY while beginner-mode is on, at the bottom of the rail. Turns
-         the full tool set back on in one click. -->
+    <!-- Beginner mode footer pill: shown ONLY while beginner-mode is on, at the bottom of the rail.
+         Clearly signals Beginner mode and unlocks all tools in one click. -->
     <button type="button" class="rail-showall" id="railShowAll" hidden>
-      <span aria-hidden="true">＋</span> <span data-i18n="nav.showAll">Show all tools</span>
+      <span class="rail-mode-dot" aria-hidden="true"></span>
+      <span class="rail-mode-text">
+        <b data-i18n="nav.beginnerBadge">Beginner mode</b>
+        <small data-i18n="nav.showAll">Show all tools</small>
+      </span>
+      <span class="rail-mode-arrow" aria-hidden="true">→</span>
     </button>
     <button type="button" class="rail-showbeginner" id="railShowBeginner" hidden>
       <span aria-hidden="true">🌿</span> <span data-i18n="nav.showBeginner">Beginner mode</span>
@@ -126,10 +131,32 @@
         </div>
         <div class="beginner-share-row">
           <input id="beginnerShareAddr" readonly value="—" aria-label="Server address">
-          <button class="btn secondary" data-copy="#beginnerShareAddr" data-i18n="conn.copy">Copy</button>
+          <button class="btn secondary" id="bShareCopyBtn" data-copy="#beginnerShareAddr" data-i18n="conn.copy">Copy</button>
         </div>
         <div class="beginner-share-hint" id="beginnerShareHint" hidden>
           <button type="button" class="bshare-hint-btn" id="bShareHintBtn" data-i18n="ov.shareTunnelHint">Playing with friends over the internet? Set up tunnel ↗</button>
+        </div>
+      </div>
+      <!-- v13.1.0 Beginner Essentials: 1-click backup + simple RAM presets (hidden outside Beginner mode) -->
+      <div class="beginner-essentials" id="beginnerEssentials" hidden>
+        <div class="b-ess-card" id="bEssBackupCard">
+          <div class="b-ess-info">
+            <b data-i18n="ov.bBackupTitle">World backup</b>
+            <span id="bQuickBackupMeta" data-i18n="ov.bBackupNone">No backups yet. Save a copy before inviting friends.</span>
+          </div>
+          <button type="button" class="btn secondary sm" id="bQuickBackupBtn" data-i18n="ov.bBackupBtn">Back up now</button>
+        </div>
+        <div class="b-ess-card" id="bEssRamCard">
+          <div class="b-ess-info">
+            <b data-i18n="ov.bRamTitle">Server memory</b>
+            <span id="bQuickRamMeta" data-i18n="ov.bRamSub">Pick how much RAM your server can use.</span>
+          </div>
+          <div class="b-ess-presets" id="bRamPresets">
+            <button type="button" class="filter-chip b-ram-preset" data-ram="2">2 GB</button>
+            <button type="button" class="filter-chip b-ram-preset" data-ram="4">4 GB</button>
+            <button type="button" class="filter-chip b-ram-preset" data-ram="6">6 GB</button>
+            <button type="button" class="filter-chip b-ram-preset" data-ram="8">8 GB</button>
+          </div>
         </div>
       </div>
       <div class="proxy-notice ed-conflict" id="javaWarnBanner" hidden style="margin-bottom:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap">
@@ -243,7 +270,7 @@
         <div class="crash-actions" id="crashActions" hidden><button type="button" class="btn secondary sm" id="crashFixJavaBtn" data-i18n="crash.openSettingsJava">Open Settings &gt; Java</button></div>
         <details class="crash-detail"><summary data-i18n="crash.detail">Stack trace</summary><pre id="crashStack" class="crash-stack"></pre></details>
       </div>
-      <div class="console-layout"><article class="panel glass terminal"><div class="terminal-head"><div class="terminal-title"><span class="live-dot" id="consoleLiveDot"></span><div><h2 data-i18n="con.title">Server console</h2><p data-i18n="con.sub">Live output — auto-scrolls when you're at the bottom</p></div></div><div class="terminal-actions"><span class="live-label" id="consoleLiveLabel">Offline</span><button type="button" class="text-btn active" id="toggleWrapConsole" aria-pressed="true" data-i18n="con.wrap">Wrap</button><button type="button" class="text-btn" id="copyConsole" data-i18n="con.copy">Copy</button><button type="button" class="text-btn" id="exportConsole" data-i18n="con.export">Export</button><button type="button" class="text-btn" id="clearConsole" data-i18n="con.clear">Clear</button></div></div><div class="log-toolbar"><div class="log-search"><input id="logSearch" type="search" autocomplete="off" data-i18n-placeholder="con.searchPh" placeholder="Search logs…" aria-label="Search logs"><button type="button" class="text-btn log-search-clear" id="logSearchClear" hidden aria-label="Clear search">×</button></div><div class="log-filters" role="group" aria-label="Log filters"><button type="button" class="filter-chip active" data-log-filter="all" aria-pressed="true" data-i18n="con.filterAll">All</button><button type="button" class="filter-chip" data-log-filter="warn" aria-pressed="false" data-i18n="con.filterWarn">Warnings</button><button type="button" class="filter-chip" data-log-filter="error" aria-pressed="false" data-i18n="con.filterError">Errors</button><button type="button" class="filter-chip" data-log-filter="command" aria-pressed="false" data-i18n="con.filterCmd">Commands</button></div><button type="button" class="log-autoscroll active" id="toggleAutoScroll" aria-pressed="true" data-i18n="con.autoScroll">Auto-scroll</button><span class="log-hint" data-i18n="con.tip">Tip: press ↑ / ↓ for history • Ctrl+L clear</span></div><div class="log-wrap"><div id="logOutput" class="log-output" role="log" aria-live="polite" aria-atomic="false" tabindex="0" aria-label="Server console output"></div><div class="log-empty" id="logEmpty"><b data-i18n="con.empty">No output yet</b><span data-i18n="con.emptySub">Start the server to see logs. You can also try the shortcuts on the right →</span></div><div class="log-empty log-nomatch" id="logNoMatch" hidden><b data-i18n="con.noMatches">No matching log lines</b><span data-i18n="con.noMatchesSub">Try clearing your search or switching back to All.</span></div><button type="button" class="log-jump" id="logJump" hidden aria-label="Jump to latest output">↓ New output</button></div><div class="command-input-wrap"><div id="cmdSuggest" class="cmd-suggest" role="listbox" aria-label="Command suggestions" hidden></div><form id="commandForm" class="command-row" aria-label="Send console command"><span class="prompt" aria-hidden="true">›</span><input id="commandInput" autocomplete="off" spellcheck="false" placeholder="Type a command and hit Enter — e.g. list, say Hello" data-i18n-placeholder="con.placeholder" aria-label="Console command input"><button type="submit" class="btn primary" data-i18n="con.send" aria-label="Send command">Send</button></form></div></article><aside class="panel glass command-help"><div class="help-head"><h3 data-i18n="con.shortcuts">Quick commands</h3><p data-i18n="con.asideSub">Click to send — no typing needed</p></div><div class="command-group"><p class="command-group-label" data-i18n="con.diagnostics">Diagnostics</p><div id="quickCommands" class="help-cards"><button type="button" data-command="list"><b>list</b><span data-i18n="con.listDesc">Who's online</span></button><button type="button" data-command="tps"><b>tps</b><span data-i18n="con.tpsDesc">Tick health</span></button><button type="button" data-command="spark healthreport"><b>spark</b><span data-i18n="con.sparkDesc">Health report</span></button></div></div><div class="command-group" id="recentCommandsGroup" hidden><p class="command-group-label" data-i18n="con.recent">Recent</p><div id="recentCommands" class="recent-commands"></div></div><p class="help-note" data-i18n="con.note">Commands go to your local server only. Nothing leaves this PC.</p></aside></div></section>
+      <div class="console-layout"><article class="panel glass terminal"><div class="terminal-head"><div class="terminal-title"><span class="live-dot" id="consoleLiveDot"></span><div><h2 data-i18n="con.title">Server console</h2><p data-i18n="con.sub">Live output — auto-scrolls when you're at the bottom</p></div></div><div class="terminal-actions"><span class="live-label" id="consoleLiveLabel">Offline</span><button type="button" class="text-btn active" id="toggleWrapConsole" aria-pressed="true" data-i18n="con.wrap">Wrap</button><button type="button" class="text-btn" id="copyConsole" data-i18n="con.copy">Copy</button><button type="button" class="text-btn" id="exportConsole" data-i18n="con.export">Export</button><button type="button" class="text-btn" id="clearConsole" data-i18n="con.clear">Clear</button></div></div><div class="log-toolbar"><div class="log-search"><input id="logSearch" type="search" autocomplete="off" data-i18n-placeholder="con.searchPh" placeholder="Search logs…" aria-label="Search logs"><button type="button" class="text-btn log-search-clear" id="logSearchClear" hidden aria-label="Clear search">×</button></div><div class="log-filters" role="group" aria-label="Log filters"><button type="button" class="filter-chip active" data-log-filter="all" aria-pressed="true" data-i18n="con.filterAll">All</button><button type="button" class="filter-chip" data-log-filter="warn" aria-pressed="false" data-i18n="con.filterWarn">Warnings</button><button type="button" class="filter-chip" data-log-filter="error" aria-pressed="false" data-i18n="con.filterError">Errors</button><button type="button" class="filter-chip" data-log-filter="command" aria-pressed="false" data-i18n="con.filterCmd">Commands</button></div><button type="button" class="log-autoscroll active" id="toggleAutoScroll" aria-pressed="true" data-i18n="con.autoScroll">Auto-scroll</button><span class="log-hint" data-i18n="con.tip">Tip: press ↑ / ↓ for history • Ctrl+L clear</span></div><div class="log-wrap"><div id="logOutput" class="log-output" role="log" aria-live="polite" aria-atomic="false" tabindex="0" aria-label="Server console output"></div><div class="log-empty" id="logEmpty"><b data-i18n="con.empty">No output yet</b><span data-i18n="con.emptySub">Start the server to see logs. You can also try the shortcuts on the right →</span></div><div class="log-empty log-nomatch" id="logNoMatch" hidden><b data-i18n="con.noMatches">No matching log lines</b><span data-i18n="con.noMatchesSub">Try clearing your search or switching back to All.</span></div><button type="button" class="log-jump" id="logJump" hidden aria-label="Jump to latest output">↓ New output</button></div><div class="command-input-wrap"><div id="cmdSuggest" class="cmd-suggest" role="listbox" aria-label="Command suggestions" hidden></div><form id="commandForm" class="command-row" aria-label="Send console command"><span class="prompt" aria-hidden="true">›</span><input id="commandInput" autocomplete="off" spellcheck="false" placeholder="Type a command and hit Enter — e.g. list, say Hello" data-i18n-placeholder="con.placeholder" aria-label="Console command input"><button type="submit" class="btn primary" data-i18n="con.send" aria-label="Send command">Send</button></form></div></article><aside class="panel glass command-help"><div class="help-head"><h3 data-i18n="con.shortcuts">Quick commands</h3><p data-i18n="con.asideSub">Click to send — no typing needed</p></div><div class="command-group"><p class="command-group-label" data-i18n="con.diagnostics">Diagnostics</p><div id="quickCommands" class="help-cards"><button type="button" data-command="list"><b>list</b><span data-i18n="con.listDesc">Who's online</span></button><button type="button" data-command="save-all"><b>save-all</b><span data-i18n="con.saveAllDesc">Save world now</span></button><button type="button" data-command="time set day"><b>day</b><span data-i18n="con.dayDesc">Set time to day</span></button><button type="button" data-command="tps" class="pro-only"><b>tps</b><span data-i18n="con.tpsDesc">Tick health</span></button><button type="button" data-command="spark healthreport" class="pro-only"><b>spark</b><span data-i18n="con.sparkDesc">Health report</span></button></div></div><div class="command-group" id="recentCommandsGroup" hidden><p class="command-group-label" data-i18n="con.recent">Recent</p><div id="recentCommands" class="recent-commands"></div></div><p class="help-note" data-i18n="con.note">Commands go to your local server only. Nothing leaves this PC.</p></aside></div></section>
     <section id="players" class="tab">
       <div id="playersProxyNotice" class="proxy-notice" hidden data-i18n-html="ply.proxyNotice">This server is a <b>proxy (Velocity)</b> — players connect to the backend servers behind it, not to this proxy directly. Player/whitelist/ban management isn't available here.</div>
       <header class="tab-head">
@@ -611,21 +638,21 @@
         <section class="perf-v13-card" id="perfSparkCard">
           <div class="perf-v13-head">
             <h3>Spark Profiler &amp; Hotspots</h3>
-            <span class="text-muted" style="font-size:11.5px">Runs live Spark diagnostics without typing commands</span>
+            <span class="text-muted" style="font-size:11.5px" data-i18n="v13.perf.sparkSub">Runs live Spark diagnostics without typing commands</span>
           </div>
           <div class="perf-spark-actions" id="perfSparkBar">
-            <button type="button" class="btn secondary sm" data-spark-action="cpu30">CPU Profile (30s)</button>
-            <button type="button" class="btn secondary sm" data-spark-action="alloc30">RAM / GC Alloc (30s)</button>
-            <button type="button" class="btn secondary sm" data-spark-action="health">Health Report</button>
-            <button type="button" class="btn secondary sm" data-spark-action="tickmonitor">Tick Monitor (&gt;60ms)</button>
-            <button type="button" class="btn danger-ghost sm" data-spark-action="stop">Stop Profiler</button>
+            <button type="button" class="btn secondary sm" data-spark-action="cpu30" data-i18n="v13.perf.cpu30">CPU Profile (30s)</button>
+            <button type="button" class="btn secondary sm" data-spark-action="alloc30" data-i18n="v13.perf.alloc30">RAM / GC Alloc (30s)</button>
+            <button type="button" class="btn secondary sm" data-spark-action="health" data-i18n="v13.perf.health">Health Report</button>
+            <button type="button" class="btn secondary sm" data-spark-action="tickmonitor" data-i18n="v13.perf.tickmon">Tick Monitor (&gt;60ms)</button>
+            <button type="button" class="btn danger-ghost sm" data-spark-action="stop" data-i18n="v13.perf.stopSpark">Stop Profiler</button>
           </div>
           <div id="perfSparkLinks" class="perf-spark-links"></div>
         </section>
         <section class="perf-v13-card" id="perfSpikesCard">
           <div class="perf-v13-head">
-            <h3>Lag Spike Timeline <span class="stat-pill" id="perfSpikesCount">0</span></h3>
-            <button type="button" class="btn secondary xs" id="perfSpikesClearBtn">Clear</button>
+            <h3><span data-i18n="v13.perf.spikesTitle">Lag Spike Timeline</span> <span class="stat-pill" id="perfSpikesCount">0</span></h3>
+            <button type="button" class="btn secondary xs" id="perfSpikesClearBtn" data-i18n="v13.perf.clearSpikes">Clear</button>
           </div>
           <div id="perfSpikesList" class="perf-spikes-list"></div>
           <div id="perfSpikeDetail" class="perf-spike-detail" hidden></div>
@@ -639,7 +666,8 @@
         <div class="tab-head-actions">
           <span class="stat-pill" id="contentSummaryPill">0 items</span>
           <span class="stat-pill" id="contentUpdatesPill" hidden></span>
-          <button type="button" class="btn sm secondary" id="contentUpdatesOpenBtn" title="Review and apply content updates">Updates <span class="cu-badge" id="contentUpdatesBadge" hidden>0</span></button>
+          <button type="button" class="btn sm secondary" id="contentUpdatesOpenBtn" title="Review and apply content updates"><span data-i18n="v13.cu.btn">Updates</span> <span class="cu-badge" id="contentUpdatesBadge" hidden>0</span></button>
+          <button type="button" class="btn sm secondary" id="modBisectOpenBtn" data-i18n="v13.bisect.btn" title="Binary-search crashing mods automatically">Bisect Mods</button>
           <button class="btn sm edit-files-btn" id="edBrowse" data-i18n-title="ed.entryT" title="Edit config &amp; text files"><span class="ef-icon">{&nbsp;}</span> <span data-i18n="cnt.editFiles">Edit files</span></button>
           <div class="menu" id="addMenu">
             <button type="button" class="btn sm primary menu-summary" aria-expanded="false" data-i18n="cnt.add">+ Add</button>
@@ -857,7 +885,7 @@
         <p class="sec-note" data-i18n-html="wld.note">Folders live on disk — change <code>level-name</code> in Server properties to switch worlds.</p>
       </section>
       <section class="section wld-backups">
-        <div class="section-head"><div><h3><span data-i18n="wld.backupsT">Backups</span> <span class="badge" id="backupsCountPill">0</span></h3><p class="sub" data-i18n-html="wld.backupsHint"><code>save-off</code> safe · <span id="autoBackupStatus" class="auto-backup-status"></span></p></div><button class="btn sm primary" id="createBackup" data-i18n="wld.create">+ Create backup</button></div>
+        <div class="section-head"><div><h3><span data-i18n="wld.backupsT">Backups</span> <span class="badge" id="backupsCountPill">0</span></h3><p class="sub" data-i18n-html="wld.backupsHint"><code>save-off</code> safe · <span id="autoBackupStatus" class="auto-backup-status"></span></p></div><div class="bk-head-actions"><button class="btn sm secondary" id="createFullSnapshot" data-i18n="v13.snap.create" title="Archive world + mods + plugins + configs (excludes logs/cache/libraries)">+ Full Snapshot</button><button class="btn sm primary" id="createBackup" data-i18n="wld.create">+ Create backup</button></div></div>
         <div class="backups-total" id="backupsTotal" hidden></div>
         <div id="backupsList" class="bk-timeline"></div>
         <div class="empty" id="backupEmpty" hidden><span class="empty-icon">◈</span><b data-i18n="wld.noBackups">No backups yet</b><span data-i18n-html="wld.noBackupsSub">Create your first snapshot — the server is saved (<code>save-all</code>) before the zip starts.</span><button class="btn sm primary" data-create-backup data-i18n="wld.create">+ Create backup</button></div>
@@ -908,8 +936,9 @@
               <button class="filter-chip" id="wmStructures" data-i18n="wm.structures" hidden>Structures</button>
               <button class="filter-chip" id="wmGrid" data-i18n="wm.grid">Grid</button>
               <button class="filter-chip" id="wmNetherLink" data-i18n="wm.netherLink">Portal link</button>
-              <button class="filter-chip" id="wmLastDeaths">Last deaths</button>
-              <button class="btn sm secondary" id="wmPruneBtn" title="Trim unused chunks by InhabitedTime">Prune chunks</button>
+              <button class="filter-chip" id="wmLastDeaths" data-i18n="v13.wm.lastDeaths">Last deaths</button>
+              <button class="filter-chip" id="wmPruneHeatmapBtn" data-i18n="v13.wm.heatmap" title="Show Chunk Pruner Heatmap and drag-select protected regions">Prune heatmap</button>
+              <button class="btn sm secondary" id="wmPruneBtn" data-i18n="v13.wm.prune" title="Trim unused chunks by InhabitedTime">Prune chunks</button>
               <span class="wm-slice-ctrl" id="wmSliceCtrl" hidden>
                 <label id="wmSliceLabel" for="wmSliceSlider" class="wm-slice-badge">Y: Surface</label>
                 <input type="range" id="wmSliceSlider" min="-64" max="320" value="320" class="wm-slice-slider" title="Vertical elevation slice" aria-label="Vertical elevation slice">
@@ -921,6 +950,18 @@
               <button class="btn sm secondary" id="wmFullscreen" data-i18n="wm.fullscreen">Fullscreen</button>
               <button class="btn sm secondary" id="wmExport" data-i18n="wm.export">Export PNG</button>
               <button class="btn sm primary" id="wmAdd" data-i18n="wm.add">+ Waypoint</button>
+            </div>
+            <div class="wm-prune-bar" id="wmPruneBar" hidden>
+              <div class="wm-prune-modes" role="group" aria-label="Heatmap selection tool">
+                <button type="button" class="filter-chip active" data-hm-mode="pan" data-i18n="v13.wm.modePan">Pan</button>
+                <button type="button" class="filter-chip" data-hm-mode="protect" data-i18n="v13.wm.modeProtect">Drag: Protect</button>
+                <button type="button" class="filter-chip" data-hm-mode="prune" data-i18n="v13.wm.modePrune">Drag: Prune</button>
+              </div>
+              <span class="wm-hm-legend"><i class="hm-swatch prune"></i><span data-i18n="v13.wm.legPrune">Prune</span> <i class="hm-swatch keep"></i><span data-i18n="v13.wm.legKeep">Keep</span> <i class="hm-swatch spawn"></i><span data-i18n="v13.wm.legProtect">Protected</span></span>
+              <span id="wmHmStats" class="mono text-muted" style="font-size:11.5px">—</span>
+              <span class="spacer"></span>
+              <button type="button" class="btn xs secondary" id="wmHmClearBtn" data-i18n="v13.wm.clearPins">Clear selection</button>
+              <button type="button" class="btn xs danger" id="wmHmExecuteBtn" data-i18n="v13.cp.execute">Backup &amp; Prune</button>
             </div>
             <div class="wm-main">
               <canvas id="wmCanvas" width="800" height="520" tabindex="0" role="application" aria-label="World map - arrow keys pan, +/- zoom, 0 fits spawn"></canvas>
@@ -2131,9 +2172,9 @@
       </div>
     </div>
     <ol class="upg-stepper" id="upgStepper" aria-label="Upgrade steps">
-      <li class="upg-step active" data-upg-step="1"><i>1</i><span>Target &amp; Java</span></li>
-      <li class="upg-step" data-upg-step="2"><i>2</i><span>Compatibility</span></li>
-      <li class="upg-step" data-upg-step="3"><i>3</i><span>Upgrade</span></li>
+      <li class="upg-step active" data-upg-step="1"><i>1</i><span data-i18n="v13.upg.step1">Target &amp; Java</span></li>
+      <li class="upg-step" data-upg-step="2"><i>2</i><span data-i18n="v13.upg.step2">Compatibility</span></li>
+      <li class="upg-step" data-upg-step="3"><i>3</i><span data-i18n="v13.upg.step3">Upgrade</span></li>
     </ol>
     <div class="upg-grid">
       <div class="set-field"><span data-i18n="upg.current">Current setup</span><div id="upgCurrentLabel" class="upg-current mono">—</div></div>
@@ -2162,6 +2203,7 @@
       </div>
       <div class="upg-options">
         <label class="set-check"><input type="checkbox" id="upgOptBackup" checked><span data-i18n="upg.optBackup">Create world backup before upgrading</span></label>
+        <label class="set-check"><input type="checkbox" id="upgOptFullSnapshot"><span data-i18n="v13.upg.optFullSnap">Include mods, plugins &amp; configs (Full Server Snapshot)</span></label>
         <label class="set-check"><input type="checkbox" id="upgOptUpdateContent" checked><span data-i18n="upg.optUpdateContent">Auto-update compatible plugins/mods to target version</span></label>
         <label class="set-check"><input type="checkbox" id="upgOptDisableIncompat"><span data-i18n="upg.optDisableIncompat">Disable incompatible plugins/mods before first boot</span></label>
       </div>
@@ -2169,10 +2211,10 @@
     <div id="upgProgressWrap" class="upg-progress-wrap" hidden>
       <div class="set-progress-track"><div class="set-progress-fill" id="upgProgressFill"></div></div>
       <ol class="upg-stages" id="upgStages">
-        <li class="upg-stage" data-stage="backup" id="upgStageBackup"><span class="upg-st-ico">○</span><b>Backup World</b><small></small></li>
-        <li class="upg-stage" data-stage="download" id="upgStageDownload"><span class="upg-st-ico">○</span><b>Download Server JAR</b><small></small></li>
-        <li class="upg-stage" data-stage="content" id="upgStageContent"><span class="upg-st-ico">○</span><b>Update Compatible Content</b><small></small></li>
-        <li class="upg-stage" data-stage="disable" id="upgStageDisable"><span class="upg-st-ico">○</span><b>Disable Incompatible JARs</b><small></small></li>
+        <li class="upg-stage" data-stage="backup" id="upgStageBackup"><span class="upg-st-ico">○</span><b data-i18n="v13.upg.stBackup">Backup World</b><small></small></li>
+        <li class="upg-stage" data-stage="download" id="upgStageDownload"><span class="upg-st-ico">○</span><b data-i18n="v13.upg.stDownload">Download Server JAR</b><small></small></li>
+        <li class="upg-stage" data-stage="content" id="upgStageContent"><span class="upg-st-ico">○</span><b data-i18n="v13.upg.stContent">Update Compatible Content</b><small></small></li>
+        <li class="upg-stage" data-stage="disable" id="upgStageDisable"><span class="upg-st-ico">○</span><b data-i18n="v13.upg.stDisable">Disable Incompatible JARs</b><small></small></li>
       </ol>
     </div>
     <div class="confirm-actions">
@@ -2240,19 +2282,19 @@
 <div id="clientSyncModal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="clientSyncTitle">
   <div class="modal glass wide">
     <button type="button" class="modal-close" id="clientSyncClose" aria-label="Close">×</button>
-    <div class="doc-head"><div><h2 id="clientSyncTitle">Export Client Modpack (.mrpack)</h2><p class="text-muted">Friends drop this file into Prism Launcher or Modrinth App to join directly.</p></div></div>
+    <div class="doc-head"><div><h2 id="clientSyncTitle" data-i18n="v13.cs.title">Export Client Modpack (.mrpack)</h2><p class="text-muted" data-i18n="v13.cs.sub">Friends drop this file into Prism Launcher or Modrinth App to join directly.</p></div></div>
     <div class="v13-form-grid">
-      <label class="set-field"><span>Pack name</span><input type="text" id="csPackName" placeholder="My SMP Pack"></label>
-      <label class="set-field"><span>Server name (servers.dat)</span><input type="text" id="csServerName" placeholder="My SMP"></label>
-      <label class="set-field" style="grid-column:1 / -1"><span>Server IP / Playit address (servers.dat)</span><input type="text" id="csServerIp" placeholder="play.example.com:25565"></label>
+      <label class="set-field"><span data-i18n="v13.cs.packName">Pack name</span><input type="text" id="csPackName" placeholder="My SMP Pack"></label>
+      <label class="set-field"><span data-i18n="v13.cs.serverName">Server name (servers.dat)</span><input type="text" id="csServerName" placeholder="My SMP"></label>
+      <label class="set-field" style="grid-column:1 / -1"><span data-i18n="v13.cs.serverIp">Server IP / Playit address (servers.dat)</span><input type="text" id="csServerIp" placeholder="play.example.com:25565"></label>
     </div>
     <div class="v13-checks">
-      <label class="set-check"><input type="checkbox" id="csIncludeServersDat" checked> <span>Embed <code>client-overrides/servers.dat</code> (auto-adds server to Multiplayer list)</span></label>
-      <label class="set-check"><input type="checkbox" id="csIncludeLocal" checked> <span>Bundle unmatched local/CurseForge client JARs into <code>client-overrides/mods/</code></span></label>
-      <label class="set-check" id="csIncludeRpWrap"><input type="checkbox" id="csIncludeRp" checked> <span id="csIncludeRpLabel">Attach server resource pack</span></label>
+      <label class="set-check"><input type="checkbox" id="csIncludeServersDat" checked> <span data-i18n="v13.cs.incServers">Embed client-overrides/servers.dat (auto-adds server to Multiplayer list)</span></label>
+      <label class="set-check"><input type="checkbox" id="csIncludeLocal" checked> <span data-i18n="v13.cs.incLocal">Bundle unmatched local/CurseForge client JARs into client-overrides/mods/</span></label>
+      <label class="set-check" id="csIncludeRpWrap"><input type="checkbox" id="csIncludeRp" checked> <span id="csIncludeRpLabel" data-i18n="v13.cs.incRp">Attach server resource pack</span></label>
     </div>
     <div id="csPreviewBox" class="v13-preview-box">Scanning server mods…</div>
-    <div class="nsw-actions"><span id="csWarnText" class="text-muted" style="font-size:12px"></span><span class="nsw-actions-spacer"></span><button type="button" class="btn secondary" id="csCancel">Cancel</button><button type="button" class="btn primary" id="csExportBtn">Export .mrpack</button></div>
+    <div class="nsw-actions"><span id="csWarnText" class="text-muted" style="font-size:12px"></span><span class="nsw-actions-spacer"></span><button type="button" class="btn secondary" id="csCancel" data-i18n="cf.cancel">Cancel</button><button type="button" class="btn primary" id="csExportBtn" data-i18n="v13.cs.export">Export .mrpack</button></div>
   </div>
 </div>
 
@@ -2260,12 +2302,12 @@
 <div id="instanceDiffModal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="instDiffTitle">
   <div class="modal glass wide">
     <button type="button" class="modal-close" id="instDiffClose" aria-label="Close">×</button>
-    <div class="doc-head"><div><h2 id="instDiffTitle">Compare Instances (Test vs Live)</h2><p class="text-muted">Inspect mods, plugins, datapacks, and config diffs before promoting updates.</p></div></div>
+    <div class="doc-head"><div><h2 id="instDiffTitle" data-i18n="v13.diff.title">Compare Instances (Test vs Live)</h2><p class="text-muted" data-i18n="v13.diff.sub">Inspect mods, plugins, datapacks, and config diffs before promoting updates.</p></div></div>
     <div class="v13-diff-pickers">
       <select id="idiffSelectA" class="ol-select" aria-label="Instance A"></select>
       <span class="text-muted">vs</span>
       <select id="idiffSelectB" class="ol-select" aria-label="Instance B"></select>
-      <button type="button" class="btn primary sm" id="idiffRunBtn">Compare</button>
+      <button type="button" class="btn primary sm" id="idiffRunBtn" data-i18n="v13.diff.run">Compare</button>
     </div>
     <div id="idiffSummary" class="v13-diff-summary" hidden></div>
     <div id="idiffResult" class="v13-diff-result">Select two instances and click Compare.</div>
@@ -2276,14 +2318,14 @@
 <div id="chunkPrunerModal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="chunkPrunerTitle">
   <div class="modal glass wide">
     <button type="button" class="modal-close" id="cpClose" aria-label="Close">×</button>
-    <div class="doc-head"><div><h2 id="chunkPrunerTitle">Chunk Pruner (World Trimmer)</h2><p class="text-muted">Trim rarely-visited chunks across region/, entities/, and poi/ with an automatic pre-prune backup.</p></div></div>
+    <div class="doc-head"><div><h2 id="chunkPrunerTitle" data-i18n="v13.cp.title">Chunk Pruner (World Trimmer)</h2><p class="text-muted" data-i18n="v13.cp.sub">Trim rarely-visited chunks across region/, entities/, and poi/ with an automatic pre-prune backup.</p></div></div>
     <div class="v13-form-grid">
-      <label class="set-field"><span>Dimension</span><select id="cpDim" class="ol-select"><option value="overworld">Overworld</option><option value="nether">Nether</option><option value="end">The End</option></select></label>
-      <label class="set-field"><span>Prune if InhabitedTime &lt; (minutes)</span><input type="number" id="cpMinutes" min="0" max="10000" value="5"></label>
-      <label class="set-field"><span>Protect Spawn radius (chunks)</span><input type="number" id="cpSpawnRadius" min="0" max="64" value="8"></label>
+      <label class="set-field"><span data-i18n="v13.cp.dim">Dimension</span><select id="cpDim" class="ol-select"><option value="overworld">Overworld</option><option value="nether">Nether</option><option value="end">The End</option></select></label>
+      <label class="set-field"><span data-i18n="v13.cp.minutes">Prune if InhabitedTime &lt; (minutes)</span><input type="number" id="cpMinutes" min="0" max="10000" value="5"></label>
+      <label class="set-field"><span data-i18n="v13.cp.spawnRad">Protect Spawn radius (chunks)</span><input type="number" id="cpSpawnRadius" min="0" max="64" value="8"></label>
     </div>
     <div id="cpPreviewBox" class="v13-preview-box">Click Scan (Dry-Run) to calculate prunable chunks and space reclaimed.</div>
-    <div class="nsw-actions"><span class="text-muted" style="font-size:11.5px">Requires server stopped. Auto-backup runs before deleting.</span><span class="nsw-actions-spacer"></span><button type="button" class="btn secondary" id="cpScanBtn">Scan (Dry-Run)</button><button type="button" class="btn danger" id="cpExecuteBtn" disabled>Backup &amp; Prune</button></div>
+    <div class="nsw-actions"><span class="text-muted" style="font-size:11.5px" data-i18n="v13.cp.note">Requires server stopped. Auto-backup runs before deleting.</span><span class="nsw-actions-spacer"></span><button type="button" class="btn secondary" id="cpScanBtn" data-i18n="v13.cp.scan">Scan (Dry-Run)</button><button type="button" class="btn danger" id="cpExecuteBtn" disabled data-i18n="v13.cp.execute">Backup &amp; Prune</button></div>
   </div>
 </div>
 
@@ -2293,20 +2335,20 @@
     <button type="button" class="modal-close" id="pseClose" aria-label="Close">×</button>
     <div class="doc-head"><div><h2 id="pseTitle">Edit Slot</h2><p class="text-muted" id="pseSub">Slot —</p></div></div>
     <div class="v13-form-grid">
-      <label class="set-field" style="grid-column:1 / -1"><span>Item ID</span><input type="text" id="pseItemId" placeholder="minecraft:diamond_sword" autocomplete="off"></label>
-      <label class="set-field"><span>Count (1–64)</span><input type="number" id="pseCount" min="1" max="64" value="1"></label>
-      <label class="set-field"><span>Damage used (0 = full durability)</span><input type="number" id="pseDamage" min="0" max="10000" value="0"></label>
-      <label class="set-field" style="grid-column:1 / -1"><span>Custom name (optional)</span><input type="text" id="pseCustomName" placeholder="Excalibur"></label>
+      <label class="set-field v13-item-field" style="grid-column:1 / -1"><span data-i18n="v13.pse.itemId">Item ID</span><input type="text" id="pseItemId" placeholder="minecraft:diamond_sword" autocomplete="off"><div id="pseItemSuggestions" class="v13-item-suggest" hidden role="listbox" aria-label="Item suggestions"></div></label>
+      <label class="set-field"><span data-i18n="v13.pse.count">Count (1-64)</span><input type="number" id="pseCount" min="1" max="64" value="1"></label>
+      <label class="set-field"><span data-i18n="v13.pse.damage">Damage used (0 = full durability)</span><input type="number" id="pseDamage" min="0" max="10000" value="0"></label>
+      <label class="set-field" style="grid-column:1 / -1"><span data-i18n="v13.pse.customName">Custom name (optional)</span><input type="text" id="pseCustomName" placeholder="Excalibur"></label>
     </div>
     <div class="v13-subsec">
-      <div class="v13-subsec-head"><b>Enchantments</b><button type="button" class="btn secondary xs" id="pseAddEnchBtn">+ Add</button></div>
+      <div class="v13-subsec-head"><b data-i18n="v13.pse.enchants">Enchantments</b><button type="button" class="btn secondary xs" id="pseAddEnchBtn" data-i18n="v13.pse.addEnch">+ Add</button></div>
       <div id="pseEnchList" class="v13-ench-list"></div>
     </div>
     <div class="v13-subsec">
-      <div class="v13-subsec-head"><b>Armor Trim (optional)</b></div>
+      <div class="v13-subsec-head"><b data-i18n="v13.pse.trim">Armor Trim (optional)</b></div>
       <div class="v13-form-grid">
-        <label class="set-field"><span>Pattern</span><select id="pseTrimPattern" class="ol-select"><option value="">None</option><option value="bolt">Bolt</option><option value="coast">Coast</option><option value="dune">Dune</option><option value="eye">Eye</option><option value="flow">Flow</option><option value="host">Host</option><option value="raiser">Raiser</option><option value="rib">Rib</option><option value="sentry">Sentry</option><option value="shaper">Shaper</option><option value="silence">Silence</option><option value="snout">Snout</option><option value="spire">Spire</option><option value="tide">Tide</option><option value="vex">Vex</option><option value="ward">Ward</option><option value="wayfinder">Wayfinder</option><option value="wild">Wild</option></select></label>
-        <label class="set-field"><span>Material</span><select id="pseTrimMaterial" class="ol-select"><option value="">None</option><option value="quartz">Quartz</option><option value="iron">Iron</option><option value="netherite">Netherite</option><option value="redstone">Redstone</option><option value="copper">Copper</option><option value="gold">Gold</option><option value="emerald">Emerald</option><option value="diamond">Diamond</option><option value="lapis">Lapis</option><option value="amethyst">Amethyst</option><option value="resin">Resin</option></select></label>
+        <label class="set-field"><span data-i18n="v13.pse.pattern">Pattern</span><select id="pseTrimPattern" class="ol-select"><option value="">None</option><option value="bolt">Bolt</option><option value="coast">Coast</option><option value="dune">Dune</option><option value="eye">Eye</option><option value="flow">Flow</option><option value="host">Host</option><option value="raiser">Raiser</option><option value="rib">Rib</option><option value="sentry">Sentry</option><option value="shaper">Shaper</option><option value="silence">Silence</option><option value="snout">Snout</option><option value="spire">Spire</option><option value="tide">Tide</option><option value="vex">Vex</option><option value="ward">Ward</option><option value="wayfinder">Wayfinder</option><option value="wild">Wild</option></select></label>
+        <label class="set-field"><span data-i18n="v13.pse.material">Material</span><select id="pseTrimMaterial" class="ol-select"><option value="">None</option><option value="quartz">Quartz</option><option value="iron">Iron</option><option value="netherite">Netherite</option><option value="redstone">Redstone</option><option value="copper">Copper</option><option value="gold">Gold</option><option value="emerald">Emerald</option><option value="diamond">Diamond</option><option value="lapis">Lapis</option><option value="amethyst">Amethyst</option><option value="resin">Resin</option></select></label>
       </div>
     </div>
     <div class="set-chips" id="pseQuickItems" style="margin:6px 0 10px">
@@ -2317,7 +2359,7 @@
       <button type="button" class="filter-chip" data-pse-pick="minecraft:totem_of_undying">Totem</button>
       <button type="button" class="filter-chip" data-pse-pick="minecraft:enchanted_golden_apple">Enchanted Apple</button>
     </div>
-    <div class="nsw-actions"><button type="button" class="btn danger-ghost sm" id="pseClearBtn">Clear slot</button><span class="nsw-actions-spacer"></span><button type="button" class="btn secondary" id="pseCancel">Cancel</button><button type="button" class="btn primary" id="pseSaveBtn">Apply to slot</button></div>
+    <div class="nsw-actions"><button type="button" class="btn danger-ghost sm" id="pseClearBtn" data-i18n="v13.pse.clear">Clear slot</button><span class="nsw-actions-spacer"></span><button type="button" class="btn secondary" id="pseCancel" data-i18n="cf.cancel">Cancel</button><button type="button" class="btn primary" id="pseSaveBtn" data-i18n="v13.pse.apply">Apply to slot</button></div>
   </div>
 </div>
 
@@ -2327,16 +2369,16 @@
     <button type="button" class="modal-close" id="cuClose" aria-label="Close">&times;</button>
     <div class="doc-head">
       <div>
-        <h2 id="cuTitle">Content Updates</h2>
-        <p class="text-muted">Review available updates for installed plugins, mods, and datapacks before applying.</p>
+        <h2 id="cuTitle" data-i18n="v13.cu.title">Content Updates</h2>
+        <p class="text-muted" data-i18n="v13.cu.sub">Review available updates for installed plugins, mods, and datapacks before applying.</p>
       </div>
-      <button type="button" class="btn secondary sm" id="cuCheckBtn">Check again</button>
+      <button type="button" class="btn secondary sm" id="cuCheckBtn" data-i18n="v13.cu.checkAgain">Check again</button>
     </div>
     <div class="cu-toolbar">
       <span id="cuSummary" class="text-muted">Checking updates…</span>
       <div class="cu-sel-btns">
-        <button type="button" class="text-btn" id="cuSelectAllBtn">Select all</button>
-        <button type="button" class="text-btn" id="cuSelectNoneBtn">Select none</button>
+        <button type="button" class="text-btn" id="cuSelectAllBtn" data-i18n="v13.cu.selAll">Select all</button>
+        <button type="button" class="text-btn" id="cuSelectNoneBtn" data-i18n="v13.cu.selNone">Select none</button>
       </div>
     </div>
     <div id="cuList" class="cu-list"></div>
@@ -2345,10 +2387,50 @@
       <small id="cuProgressLabel" class="text-muted">Updating…</small>
     </div>
     <div class="nsw-actions">
-      <button type="button" class="btn danger-ghost sm" id="cuRollbackBtn" hidden>Undo / Rollback Last Update</button>
+      <button type="button" class="btn danger-ghost sm" id="cuRollbackBtn" hidden data-i18n="v13.cu.rollback">Undo / Rollback Last Update</button>
       <span class="nsw-actions-spacer"></span>
-      <button type="button" class="btn secondary" id="cuCancelBtn">Close</button>
+      <button type="button" class="btn secondary" id="cuCancelBtn" data-i18n="im.close">Close</button>
       <button type="button" class="btn primary" id="cuApplyBtn" disabled>Update Selected (0)</button>
+    </div>
+  </div>
+</div>
+
+<!-- v13.1.0 Pillar 3: Mod Bisect Wizard Modal -->
+<div id="modBisectModal" class="modal-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="bisectTitle">
+  <div class="modal glass wide">
+    <button type="button" class="modal-close" id="bisectClose" aria-label="Close">&times;</button>
+    <div class="doc-head">
+      <div>
+        <h2 id="bisectTitle" data-i18n="v13.bisect.title">Mod Bisect Wizard</h2>
+        <p class="text-muted" data-i18n="v13.bisect.sub">Find the crashing mod in ~log2(N) restarts by automatically disabling half your mods each step.</p>
+      </div>
+    </div>
+    <div id="bisectSetupPane">
+      <p class="text-muted" id="bisectSetupHint" data-i18n="v13.bisect.pinHint">Core library/API mods are pre-pinned so they stay enabled during bisect. Check or uncheck any mod below before starting:</p>
+      <div id="bisectPinList" class="cu-list" style="max-height:240px"></div>
+      <div class="nsw-actions">
+        <span id="bisectEstLabel" class="text-muted" style="font-size:12px"></span>
+        <span class="nsw-actions-spacer"></span>
+        <button type="button" class="btn secondary" id="bisectCancelBtn" data-i18n="cf.cancel">Cancel</button>
+        <button type="button" class="btn primary" id="bisectStartBtn" data-i18n="v13.bisect.start">Start Bisect</button>
+      </div>
+    </div>
+    <div id="bisectActivePane" hidden>
+      <div id="bisectProgressBox" class="v13-preview-box"></div>
+      <div class="nsw-actions" style="flex-wrap:wrap;gap:8px">
+        <button type="button" class="btn danger-ghost sm" id="bisectAbortBtn" data-i18n="v13.bisect.abort">Abort &amp; Restore All</button>
+        <span class="nsw-actions-spacer"></span>
+        <button type="button" class="btn danger" id="bisectCrashedBtn" data-i18n="v13.bisect.crashed">Still Crashed</button>
+        <button type="button" class="btn primary" id="bisectOkBtn" data-i18n="v13.bisect.ok">Ran Fine</button>
+      </div>
+    </div>
+    <div id="bisectFoundPane" hidden>
+      <div id="bisectFoundBox" class="v13-preview-box"></div>
+      <div class="nsw-actions">
+        <button type="button" class="btn secondary" id="bisectRestoreAllBtn" data-i18n="v13.bisect.restoreAll">Restore All Mods</button>
+        <span class="nsw-actions-spacer"></span>
+        <button type="button" class="btn primary" id="bisectKeepDisabledBtn" data-i18n="v13.bisect.keepDisabled">Keep Culprit Disabled &amp; Restore Others</button>
+      </div>
     </div>
   </div>
 </div>

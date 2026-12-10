@@ -490,6 +490,12 @@ function registerContent(ipcMain, ctx) {
     }
   });
 
+  // v13.1.0 Pillar 3: Mod Bisect Wizard (binary-search crash isolator)
+  ipcMain.handle('bisect:status', async () => require('./mod-bisect.js').getBisectStatus(ctx));
+  ipcMain.handle('bisect:start', async (_, opts = {}) => require('./mod-bisect.js').startBisect(ctx, opts));
+  ipcMain.handle('bisect:step', async (_, { outcome } = {}) => require('./mod-bisect.js').stepBisect(ctx, outcome));
+  ipcMain.handle('bisect:finish', async (_, opts = {}) => require('./mod-bisect.js').finishBisect(ctx, opts));
+
   // v13.0.0 Pillar 2: Safe Anvil (.mca) Chunk Pruner dry-run scan & execution
   ipcMain.handle('worldmap:prune-scan', async (_, opts = {}) => {
     try {
@@ -501,13 +507,8 @@ function registerContent(ipcMain, ctx) {
         const lvl = await worldmap.readLevel(ctx.currentServerPath, lvlName);
         if (lvl && lvl.ok && lvl.spawn) { spawnX = lvl.spawn.x || 0; spawnZ = lvl.spawn.z || 0; }
       } catch {}
-      const { scanPrunableChunks } = require('./chunk-pruner.js');
-      const scan = scanPrunableChunks(ctx.currentServerPath, lvlName, dim, {
-        maxInhabitedMinutes: opts.maxInhabitedMinutes ?? 5,
-        protectSpawnRadius: opts.protectSpawnRadius ?? 8,
-        spawnX,
-        spawnZ,
-      });
+      const { scanPrunableChunksAsync } = require('./chunk-pruner.js');
+      const scan = await scanPrunableChunksAsync(ctx.currentServerPath, lvlName, dim, { ...opts, spawnX, spawnZ });
       if (!scan.ok) return scan;
       const { planByFile, ...safe } = scan;
       return safe;

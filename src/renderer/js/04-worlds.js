@@ -83,9 +83,12 @@ function renderBackups(items){
   if(totalEl){ if(items.length){ totalEl.hidden=false; totalEl.textContent=t('wld.backupsTotal',{n:items.length,s:fmtBytes(items.reduce((s,x)=>s+(x.size||0),0))}); } else { totalEl.hidden=true; totalEl.textContent=''; } }
   // Timeline rows, newest first (server-files sorts desc). First entry gets the LATEST treatment.
   n.innerHTML=items.length?items.map((x,i)=>{
+    const isFull=/^full-snapshot-/i.test(String(x.name||''));
     const isAuto=/^world-backup-auto-/i.test(String(x.name||''));
     const age=fmtBackupAge(x.mtime);
-    const typeTag=`<span class="badge bk-type ${isAuto?'auto':'manual'}">${esc(isAuto?t('wld.typeAuto'):t('wld.typeManual'))}</span>`;
+    const typeTag=isFull
+      ? `<span class="badge bk-type full">Full Snapshot</span>`
+      : `<span class="badge bk-type ${isAuto?'auto':'manual'}">${esc(isAuto?t('wld.typeAuto'):t('wld.typeManual'))}</span>`;
     return `<div class="bk-row${i===0?' latest':''}"><span class="bk-dot"></span><div class="bk-main"><b>${esc(fmtBackupDate(x.mtime))}${age?` <small class="bk-age">· ${esc(age)}</small>`:''}</b><small title="${esc(x.name)}">${esc(x.name)}</small></div>${typeTag}${i===0?`<em class="bk-flag">${t('wld.latest')}</em>`:''}<span class="bk-size">${esc(fmtBytes(x.size))}</span><div class="bk-actions"><button class="btn sm secondary" data-reveal-backup="${esc(x.name)}" title="${esc(t('wld.openFolder'))}" aria-label="${esc(t('wld.openFolder'))}">↗</button><button class="btn sm secondary" data-restore="${esc(x.name)}">${t('wld.restore')}</button><button class="btn sm danger-ghost" data-delete="${esc(x.name)}">${t('wld.delete')}</button></div></div>`;
   }).join(''):'';
   $$('[data-reveal-backup]').forEach(b=>b.onclick=()=>window.observer.revealFile?window.observer.revealFile(`observerlauncher-backups/${b.dataset.revealBackup}`):window.observer.openFiles('observerlauncher-backups'));
@@ -94,6 +97,17 @@ function renderBackups(items){
 }
 // The empty state's own Create button routes to the same handler as the header one.
 $$('[data-create-backup]').forEach(b=>b.onclick=()=>$('#createBackup')?.click());
+$('#createFullSnapshot')?.addEventListener('click',async(e)=>{
+  const btn=e.currentTarget;
+  btn.disabled=true;
+  try{
+    const r=await window.observer.createBackup({scope:'full'});
+    if(!r||!r.ok)return toast((r&&r.error)||'Snapshot failed','error');
+    if(r.files)state.files=r.files;
+    refreshUI();
+    toast(`Full snapshot saved: ${r.name}`,'success');
+  }finally{btn.disabled=false;}
+});
 
 // v9.1.0 C1: Cross-instance World Clone modal controller.
 let _wcResolve=null;

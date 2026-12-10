@@ -872,6 +872,7 @@ let bShareMode='auto'; // 'lan' | 'tunnel' | 'auto'
 function updateBeginnerShareCard(){
   const bs=$('#beginnerShareAddr');if(!bs)return;
   const sub=$('#beginnerShareSub');
+  const copyBtn=$('#bShareCopyBtn');
   const tunVal=(($('#tunnelManual')?.value)||'').trim();
   const pinggyVal=(($('#pinggyAddr')?.value)||'').trim();
   const actTun=tunVal||pinggyVal||lastTunAddr;
@@ -879,6 +880,7 @@ function updateBeginnerShareCard(){
   const hasTunAddr=!!(actTun&&actTun!=='—');
 
   const tabs=$('#beginnerShareTabs');
+  const hintWrap=$('#beginnerShareHint');
   const hintBtn=$('#bShareHintBtn');
   const tabLan=$('#bShareTabLan');
   const tabTun=$('#bShareTabTun');
@@ -890,16 +892,19 @@ function updateBeginnerShareCard(){
     effMode=(hasTunAddr || isTunnelLive)?'tunnel':'lan';
   }
 
+  let canCopy=false;
   if(effMode==='tunnel'){
     if(tabTun)tabTun.classList.add('active');
     if(tabLan)tabLan.classList.remove('active');
     if(hasTunAddr){
       bs.value=actTun;
+      canCopy=true;
       if(sub)sub.textContent=t('ov.shareTunnelActiveSub');
       if(hintBtn){
         hintBtn.textContent=t('ov.shareTunnelOk');
         hintBtn.className='bshare-hint-ok';
       }
+      if(hintWrap)hintWrap.hidden=false;
     } else if(isTunnelLive){
       bs.value=t('ov.shareTunnelPendingAddr');
       if(sub)sub.textContent=t('ov.shareTunnelPendingSub');
@@ -907,6 +912,7 @@ function updateBeginnerShareCard(){
         hintBtn.textContent=t('ov.shareTunnelSetupAction');
         hintBtn.className='bshare-hint-btn';
       }
+      if(hintWrap)hintWrap.hidden=false;
     } else {
       bs.value='—';
       if(sub)sub.textContent=t('ov.shareTunnelOffSub');
@@ -914,17 +920,22 @@ function updateBeginnerShareCard(){
         hintBtn.textContent=t('ov.shareTunnelStartAction');
         hintBtn.className='bshare-hint-btn';
       }
+      if(hintWrap)hintWrap.hidden=false;
     }
   } else {
     if(tabLan)tabLan.classList.add('active');
     if(tabTun)tabTun.classList.remove('active');
-    bs.value=lastLanAddr||t('conn.noLan');
+    const hasLan=!!(lastLanAddr&&lastLanAddr!=='—'&&lastLanAddr!==t('conn.noLan'));
+    bs.value=hasLan?lastLanAddr:t('conn.noLan');
+    canCopy=hasLan;
     if(sub)sub.textContent=t('ov.shareLanSub');
     if(hintBtn){
       hintBtn.textContent=t('ov.shareLanWarning');
       hintBtn.className='bshare-hint-btn warn';
     }
+    if(hintWrap)hintWrap.hidden=false;
   }
+  if(copyBtn)copyBtn.disabled=!canCopy;
 }
 
 $('#bShareTabLan')&&($('#bShareTabLan').onclick=()=>{bShareMode='lan';updateBeginnerShareCard()});
@@ -935,7 +946,7 @@ $('#bShareHintBtn')&&($('#bShareHintBtn').onclick=()=>{
     updateBeginnerShareCard();
     return;
   }
-  const cp=$('#connectPanel');if(cp)cp.open=true;
+  const cp=$('#connectPanel');if(cp){cp.dataset.userToggled='1';cp.open=true;}
   const tb=$('#tunnelBox');if(tb){tb.open=true;try{tb.scrollIntoView({behavior:'smooth'})}catch{}}
 });
 
@@ -1130,24 +1141,70 @@ showOnboarding=function(){setObMode('beginner');fillObLanguages();_origShowOnboa
 // RAM/JVM panel + advanced tabs are hidden via the body.beginner-mode CSS. Nothing is REMOVED
 // (DESIGN.md 2.4 layering): "Show all tools" turns the full set back on instantly.
 const BEGINNER_TABS=new Set(['overview','console','players','properties','settings']);
+function updateBeginnerEssentials(){
+  const wrap=$('#beginnerEssentials');if(!wrap)return;
+  const on_=document.body.classList.contains('beginner-mode');
+  const s=state.settings||{},f=state.files||{};
+  const hasServer=!!(s.serverPath&&(f.jar||f.launchScript||f.nativeBinary));
+  wrap.hidden=!(on_&&hasServer);
+  if(wrap.hidden)return;
+  const proxy=typeof isProxyServer==='function'&&isProxyServer();
+  const isNat=f.engineType==='native'||!!f.nativeBinary||(f.target&&f.target.software==='pumpkin');
+  const bCard=$('#bEssBackupCard');
+  if(bCard){
+    bCard.hidden=proxy;
+    const bMeta=$('#bQuickBackupMeta');
+    const bks=Array.isArray(f.backups)?f.backups:[];
+    if(bMeta){
+      if(bks.length){
+        const newest=bks[0];
+        const when=newest.mtime?new Date(newest.mtime).toLocaleString():'';
+        bMeta.textContent=t('ov.bBackupLast',{n:bks.length,when:when||newest.name||''});
+      } else {
+        bMeta.textContent=t('ov.bBackupNone');
+      }
+    }
+  }
+  const rCard=$('#bEssRamCard');
+  if(rCard){
+    rCard.hidden=isNat;
+    const sys=state.systemMemoryGB||0;
+    const curMax=Number(s.memoryMax??6);
+    const curMin=Number(s.memoryMin??2);
+    $$('#bRamPresets .b-ram-preset').forEach(b=>{
+      const gb=Number(b.dataset.ram)||0;
+      b.disabled=sys>0&&gb>sys;
+      b.classList.toggle('active',curMax===gb&&curMin===gb);
+    });
+  }
+}
 function applyBeginnerMode(on){
   const on_=!!on;
   document.body.classList.toggle('beginner-mode',on_);
-  // Never leave the user stranded on a tab that just got hidden.
+  // Never leave the user stranded on a tab or pane that just got hidden.
   if(on_){
     const cur=document.querySelector('.tab.active');if(cur&&!BEGINNER_TABS.has(cur.id))switchTab('overview');
     const curPane=document.querySelector('.set-pane:not([hidden])');
-    if(curPane&&(curPane.dataset.setPane==='discord'||curPane.dataset.setPane==='ai'||curPane.dataset.setPane==='advanced')){
+    if(curPane&&(curPane.dataset.setPane==='integrations'||curPane.dataset.setPane==='discord'||curPane.dataset.setPane==='ai'||curPane.dataset.setPane==='advanced')){
       const setupBtn=document.querySelector('.settings-nav .seg-switch-btn[data-set-view="setup"]');
       if(setupBtn)setupBtn.click();
     }
+    if(typeof isRawPropMode==='function'&&isRawPropMode()){
+      const visBtn=document.querySelector('#propModeSeg .prop-mode-btn[data-prop-mode="visual"]');
+      if(visBtn)visBtn.click();
+    }
   }
-  const sa=$('#railShowAll');if(sa)sa.hidden=true;
+  const sa=$('#railShowAll');if(sa)sa.hidden=!on_;
   const sb=$('#railShowBeginner');if(sb)sb.hidden=true;
   const share=$('#beginnerShare');if(share){
-    share.hidden=!(on_&&state.running);
-    if(on_&&state.running)updateBeginnerShareCard();
+    const showShare=!!(on_&&state.running);
+    share.hidden=!showShare;
+    if(showShare){
+      updateBeginnerShareCard();
+      const cp=$('#connectPanel');if(cp&&!cp.dataset.userToggled)cp.open=false;
+    }
   }
+  updateBeginnerEssentials();
 }
 async function saveBeginnerMode(on){
   let r;try{r=await window.observer.saveSettings({...getSettings(),beginnerMode:!!on});}catch{return false}
@@ -1157,8 +1214,27 @@ async function saveBeginnerMode(on){
   return true;
 }
 // "Show all tools" is a QUICK ESCAPE (not a settings form field): apply + persist immediately.
-$('#railShowAll')&&($('#railShowAll').onclick=()=>saveBeginnerMode(false));
+$('#railShowAll')&&($('#railShowAll').onclick=async()=>{if(await saveBeginnerMode(false))toast(t('toast.fullModeOn'),'success')});
 $('#railShowBeginner')&&($('#railShowBeginner').onclick=()=>saveBeginnerMode(true));
+$('#bQuickBackupBtn')&&($('#bQuickBackupBtn').onclick=()=>withBusy($('#bQuickBackupBtn'),async()=>{
+  const r=await window.observer.createBackup({});
+  if(!r||!r.ok)return toast((r&&r.error)||t('toast.backupFail'),'error');
+  toast(t('toast.backupDone',{n:r.name||''}),'success');
+  try{const fl=await window.observer.getFiles();if(fl&&fl.ok){state.files=fl.files;updateBeginnerEssentials()}}catch{}
+}));
+$$('#bRamPresets .b-ram-preset').forEach(btn=>{
+  btn.onclick=async()=>{
+    const gb=Number(btn.dataset.ram)||4;
+    if($('#memoryMinInput'))$('#memoryMinInput').value=gb;
+    if($('#memoryMaxInput'))$('#memoryMaxInput').value=gb;
+    const r=await window.observer.saveSettings({...getSettings(),memoryMin:gb,memoryMax:gb});
+    if(!r||!r.ok)return toast((r&&r.error)||t('toast.saveFailed'),'error');
+    state={...state,settings:{...state.settings,memoryMin:gb,memoryMax:gb}};
+    try{markSettingsSaved()}catch{}
+    refreshUI();
+    toast(t('ov.bRamSaved',{n:gb}),'success');
+  };
+});
 // The Settings toggle follows the normal edit -> Apply flow: changing it only marks the form dirty
 // (the section-level input/change listener in 07-overview.js does that). It is actually applied when
 // the user clicks "Apply settings", which calls refreshUI() -> applyBeginnerMode(state.settings...).

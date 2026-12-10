@@ -102,12 +102,19 @@ function makeTrimNbt(trim) {
  * Pure builder for Minecraft `/item replace entity <player> <slot> with ...` command.
  * Tested across <1.20.5, 1.20.5-1.21.4, and 1.21.5+ / 26.x.
  */
-function buildItemReplaceCommand({ playerName, slot, item, mcVersion = '1.21.4' } = {}) {
+function buildItemReplaceCommand({ playerName, slot, item, mcVersion = '1.21.4', container = 'inventory' } = {}) {
   const cleanName = String(playerName || '').trim();
   if (!isSafePlayerName(cleanName)) return { ok: false, error: 'Invalid player name.' };
-  const selector = typeof slot === 'string' && /^(?:hotbar\.[0-8]|inventory\.(?:[0-9]|1[0-9]|2[0-6])|armor\.(?:head|chest|legs|feet)|weapon\.(?:mainhand|offhand))$/.test(slot)
-    ? slot
-    : mcSlotSelector(slot);
+  let selector = null;
+  if (container === 'ender') {
+    const n = Number(slot);
+    if (Number.isInteger(n) && n >= 0 && n <= 26) selector = `enderchest.${n}`;
+    else if (typeof slot === 'string' && /^enderchest\.(?:[0-9]|1[0-9]|2[0-6])$/.test(slot)) selector = slot;
+  } else {
+    selector = typeof slot === 'string' && /^(?:hotbar\.[0-8]|inventory\.(?:[0-9]|1[0-9]|2[0-6])|enderchest\.(?:[0-9]|1[0-9]|2[0-6])|armor\.(?:head|chest|legs|feet)|weapon\.(?:mainhand|offhand))$/.test(slot)
+      ? slot
+      : mcSlotSelector(slot);
+  }
   if (!selector) return { ok: false, error: 'Invalid or unsupported inventory slot.' };
 
   if (!item || !item.id || String(item.id).toLowerCase() === 'minecraft:air' || String(item.id).toLowerCase() === 'air') {
@@ -225,11 +232,16 @@ function buildNbtItemCompound(slotNum, item, useModernComponents, useFlattenedEn
  * Edit or clear a single slot directly inside a player's offline `<uuid>.dat` file
  * (always backs up `.dat` first into `observerlauncher-backups/`).
  */
-async function editPlayerSlotOffline(serverRoot, uuid, { name, slot, item } = {}) {
+async function editPlayerSlotOffline(serverRoot, uuid, { name, slot, item, container = 'inventory' } = {}) {
   const cleanUuid = String(uuid || '').trim().toLowerCase();
   if (!isSafeUuid(cleanUuid)) return { ok: false, error: 'Invalid player UUID.' };
   const slotNum = Number(slot);
-  if (!Number.isInteger(slotNum) || mcSlotSelector(slotNum) === null) {
+  const isEnder = container === 'ender';
+  if (isEnder) {
+    if (!Number.isInteger(slotNum) || slotNum < 0 || slotNum > 26) {
+      return { ok: false, error: 'Invalid Ender Chest slot number (0-26).' };
+    }
+  } else if (!Number.isInteger(slotNum) || mcSlotSelector(slotNum) === null) {
     return { ok: false, error: 'Invalid inventory slot number.' };
   }
 
@@ -249,9 +261,16 @@ async function editPlayerSlotOffline(serverRoot, uuid, { name, slot, item } = {}
     return { ok: false, error: 'Invalid item ID.' };
   }
 
-  // Handle 1.21.5+ top-level `equipment` compound when editing armor/offhand
-  const eqKey = EQUIPMENT_KEY_BY_SLOT[slotNum];
-  if (eqKey && rootVal.equipment && rootVal.equipment.type === 'compound') {
+  // Handle Ender Chest (`EnderItems`), 1.21.5+ top-level `equipment`, or standard `Inventory`
+  const eqKey = isEnder ? null : EQUIPMENT_KEY_BY_SLOT[slotNum];
+  if (isEnder) {
+    const existingEnder = (rootVal.EnderItems && rootVal.EnderItems.type === 'list' && Array.isArray(rootVal.EnderItems.value?.value))
+      ? rootVal.EnderItems.value.value
+      : [];
+    const filtered = existingEnder.filter(entry => Number(entry?.Slot?.value) !== slotNum);
+    if (!isClear) filtered.push(buildNbtItemCompound(slotNum, item, useModern, useFlatEnch));
+    rootVal.EnderItems = { type: 'list', value: { type: 'compound', value: filtered } };
+  } else if (eqKey && rootVal.equipment && rootVal.equipment.type === 'compound') {
     if (isClear) {
       delete rootVal.equipment.value[eqKey];
     } else {
@@ -285,19 +304,19 @@ async function editPlayerSlotOffline(serverRoot, uuid, { name, slot, item } = {}
  * Unified slot editor: routes to Live `/item replace` when server is running and player is online,
  * or Offline `.dat` NBT edit when server is stopped.
  */
-async function editPlayerSlot(ctx, { uuid, name, slot, item } = {}) {
+async function editPlayerSlot(ctx, { uuid, name, slot, item, container = 'inventory' } = {}) {
   if (!ctx || !ctx.currentServerPath) return { ok: false, error: 'Choose a server folder first.' };
   const files = serverFiles(ctx.currentServerPath);
   const mcVer = files.target?.mc || '1.21.4';
 
   if (ctx.serverProcess) {
-    const built = buildItemReplaceCommand({ playerName: name, slot, item, mcVersion: mcVer });
+    const built = buildItemReplaceCommand({ playerName: name, slot, item, mcVersion: mcVer, container });
     if (!built.ok) return built;
     const r = await sendConsoleCommand(ctx, built.command);
     if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'Failed to run /item replace.' };
     return { ok: true, mode: 'online', selector: built.selector, command: built.command };
   }
-  return editPlayerSlotOffline(ctx.currentServerPath, uuid, { name, slot, item });
+  return editPlayerSlotOffline(ctx.currentServerPath, uuid, { name, slot, item, container });
 }
 
 module.exports = {

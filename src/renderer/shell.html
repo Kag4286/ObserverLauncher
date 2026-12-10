@@ -50,10 +50,15 @@
         <button class="nav-item" data-tab="settings" aria-current="false"><img class="nav-icon" src="./assets/icons/ui/sliders.svg" alt=""> <span data-i18n="nav.settings">Launcher Settings</span></button>
       </div>
     </nav>
-    <!-- 5.2.0 Beginner mode: shown ONLY while beginner-mode is on, at the bottom of the rail. Turns
-         the full tool set back on in one click. -->
+    <!-- Beginner mode footer pill: shown ONLY while beginner-mode is on, at the bottom of the rail.
+         Clearly signals Beginner mode and unlocks all tools in one click. -->
     <button type="button" class="rail-showall" id="railShowAll" hidden>
-      <span aria-hidden="true">＋</span> <span data-i18n="nav.showAll">Show all tools</span>
+      <span class="rail-mode-dot" aria-hidden="true"></span>
+      <span class="rail-mode-text">
+        <b data-i18n="nav.beginnerBadge">Beginner mode</b>
+        <small data-i18n="nav.showAll">Show all tools</small>
+      </span>
+      <span class="rail-mode-arrow" aria-hidden="true">→</span>
     </button>
     <button type="button" class="rail-showbeginner" id="railShowBeginner" hidden>
       <span aria-hidden="true">🌿</span> <span data-i18n="nav.showBeginner">Beginner mode</span>

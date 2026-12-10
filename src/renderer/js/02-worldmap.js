@@ -783,6 +783,41 @@ function wmDraw() {
     }
   }
 
+  // 2b. v13.1.0 CHUNK PRUNER HEATMAP OVERLAY (Red = Prune, Green = Keep, Blue = Spawn/Protected)
+  const hm = window._wmPruneOverlay;
+  if (hm && hm.active && Array.isArray(hm.heatmap) && hm.heatmap.length) {
+    const chunkPx = Math.max(1, 16 * wm.zoom);
+    for (const c of hm.heatmap) {
+      const [sx, sy] = toS(c.cx * 16, c.cz * 16);
+      if (sx + chunkPx < 0 || sy + chunkPx < 0 || sx > W || sy > H) continue;
+      const key = `${c.cx},${c.cz}`;
+      let st = c.status || (c.prunable ? 'prune' : 'keep');
+      if (st !== 'spawn') {
+        if (hm.protectedSet && hm.protectedSet.has(key)) st = 'protected';
+        else if (hm.forcedSet && hm.forcedSet.has(key)) st = 'forced';
+      }
+      ctx.fillStyle = (st === 'spawn' || st === 'protected')
+        ? 'rgba(110, 168, 254, 0.38)'
+        : (st === 'prune' || st === 'forced')
+          ? 'rgba(255, 102, 125, 0.42)'
+          : 'rgba(114, 230, 166, 0.22)';
+      ctx.fillRect(sx, sy, chunkPx, chunkPx);
+    }
+    if (hm.dragBox) {
+      const bx = Math.min(hm.dragBox.x0, hm.dragBox.x1);
+      const by = Math.min(hm.dragBox.y0, hm.dragBox.y1);
+      const bw = Math.abs(hm.dragBox.x1 - hm.dragBox.x0);
+      const bh = Math.abs(hm.dragBox.y1 - hm.dragBox.y0);
+      ctx.fillStyle = hm.mode === 'protect' ? 'rgba(110, 168, 254, 0.22)' : 'rgba(255, 102, 125, 0.22)';
+      ctx.strokeStyle = hm.mode === 'protect' ? '#6ea8fe' : '#ff667d';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.fillRect(bx, by, bw, bh);
+      ctx.strokeRect(bx, by, bw, bh);
+      ctx.setLineDash([]);
+    }
+  }
+
   // 3. GRID OVERLAY
   if (wm.layers.grid) {
     const chunkPx = 16 * wm.zoom;
@@ -1702,6 +1737,16 @@ $('#wmExport').onclick = () => {
       }
     }
 
+    const hm = window._wmPruneOverlay;
+    if (hm && hm.active && hm.mode && hm.mode !== 'pan' && wm.level) {
+      const r = cv.getBoundingClientRect();
+      const px = e.clientX - r.left, py = e.clientY - r.top;
+      hm.dragBox = { x0: px, y0: py, x1: px, y1: py };
+      try { cv.setPointerCapture(e.pointerId); } catch {}
+      wmDraw();
+      return;
+    }
+
     dragging = true; wm.isDragging = true; lx = e.clientX; ly = e.clientY; downPos = { x: e.clientX, y: e.clientY };
     try { cv.setPointerCapture(e.pointerId); } catch {}
     wmHidePopup();
@@ -1715,6 +1760,29 @@ $('#wmExport').onclick = () => {
       wmRenderList();
       return;
     }
+    const hm = window._wmPruneOverlay;
+    if (hm && hm.active && hm.dragBox) {
+      const box = hm.dragBox;
+      hm.dragBox = null;
+      try { cv.releasePointerCapture(e.pointerId); } catch {}
+      const wx0 = (Math.min(box.x0, box.x1) - WM_CX()) / wm.zoom + wm.cam.x;
+      const wx1 = (Math.max(box.x0, box.x1) - WM_CX()) / wm.zoom + wm.cam.x;
+      const wz0 = (Math.min(box.y0, box.y1) - WM_CY()) / wm.zoom + wm.cam.z;
+      const wz1 = (Math.max(box.y0, box.y1) - WM_CY()) / wm.zoom + wm.cam.z;
+      const cx0 = Math.floor(wx0 / 16), cx1 = Math.floor(wx1 / 16);
+      const cz0 = Math.floor(wz0 / 16), cz1 = Math.floor(wz1 / 16);
+      for (let cz = cz0; cz <= cz1; cz++) {
+        for (let cx = cx0; cx <= cx1; cx++) {
+          const k = `${cx},${cz}`;
+          if (hm.mode === 'protect') { hm.protectedSet.add(k); hm.forcedSet.delete(k); }
+          else if (hm.mode === 'prune') { hm.forcedSet.add(k); hm.protectedSet.delete(k); }
+        }
+      }
+      if (typeof window._v13RefreshHmStats === 'function') window._v13RefreshHmStats();
+      wmDraw();
+      return;
+    }
+
     const wasDragging = dragging;
     if (!dragging) return;
     dragging = false;
@@ -1742,6 +1810,13 @@ $('#wmExport').onclick = () => {
 
   cv.addEventListener('pointermove', e => {
     const r = cv.getBoundingClientRect();
+    const hm = window._wmPruneOverlay;
+    if (hm && hm.active && hm.dragBox) {
+      hm.dragBox.x1 = e.clientX - r.left;
+      hm.dragBox.y1 = e.clientY - r.top;
+      wmDrawSoon();
+      return;
+    }
     const wx = Math.round((e.clientX - r.left - WM_CX()) / wm.zoom + wm.cam.x);
     const wz = Math.round((e.clientY - r.top - WM_CY()) / wm.zoom + wm.cam.z);
     $('#wmCoord').textContent = wx + ' ' + wz;
