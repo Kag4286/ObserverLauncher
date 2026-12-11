@@ -385,6 +385,8 @@ function registerContent(ipcMain, ctx) {
     return r;
   });
   ipcMain.handle('editor:list', async () => editor.listFiles(ctx.currentServerPath));
+  ipcMain.handle('editor:create', async (_, { rel, content } = {}) => editor.createFile(ctx.currentServerPath, rel, content));
+  ipcMain.handle('editor:delete', async (_, { rel } = {}) => editor.deleteFile(ctx.currentServerPath, rel));
   ipcMain.handle('editor:validate', async (_, { rel, content } = {}) => editor.validateConfigContent(rel, content));
   ipcMain.handle('editor:history-list', async (_, { rel } = {}) => {
     try { return { ok: true, snapshots: require('./config-history.js').listConfigSnapshots(ctx.inst(), rel) }; }

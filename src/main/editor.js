@@ -7,12 +7,15 @@ const path = require('path');
 
 // .mcfunction = datapack function files; .snbt = structure/NBT text files. Both are plain text and
 // are what most folder-based datapacks are made of, so the editor + MCP write/edit can touch them.
-const ALLOWED = ['.json', '.txt', '.yml', '.yaml', '.toml', '.properties', '.mcmeta', '.cfg', '.conf', '.js', '.lang', '.csv', '.md', '.mcfunction', '.snbt'];
+const ALLOWED = ['.json', '.json5', '.txt', '.yml', '.yaml', '.toml', '.properties', '.mcmeta', '.cfg', '.conf', '.ini', '.js', '.lang', '.csv', '.md', '.mcfunction', '.snbt'];
 const MAX_VIEW = 8 * 1024 * 1024;   // 8 MB — beyond this we refuse to load at all
 const MAX_EDIT = 2 * 1024 * 1024;   // 2 MB — beyond this the file opens READ-ONLY
-const SKIP_DIRS = new Set(['libraries', 'cache', 'logs', 'versions', '.git', 'observerlauncher-backups']);
-const LIST_CAP = 800;
-const WALK_DEPTH = 5;
+const SKIP_DIRS = new Set([
+  'libraries', 'cache', 'logs', 'versions', '.git', 'observerlauncher-backups',
+  'region', 'entities', 'poi', 'DIM-1', 'DIM1', 'playerdata', 'stats', 'advancements', 'node_modules',
+]);
+const LIST_CAP = 4000;
+const WALK_DEPTH = 14;
 
 function resolveSafe(root, rel) {
   // safeTarget lives in fs-utils; require lazily to keep this module standalone-testable.
@@ -38,13 +41,29 @@ function validateEditorTarget(root, rel) {
   if (isSkippedPath(root, target)) return { error: 'notAllowed' };
   return { target };
 }
-function openFile(root, rel) {
+function writeTargetAtomic(target, body) {
+  try {
+    const { writeFileAtomic } = require('./fs-utils.js');
+    writeFileAtomic(target, body);
+  } catch (e) { return { ok: false, error: e.code || 'writeError' }; }
+  let after;
+  try { after = fs.statSync(target); } catch {}
+  return { ok: true, mtime: after ? after.mtimeMs : Date.now(), size: Buffer.byteLength(body, 'utf8') };
+}
+
+function resolveExistingFile(root, rel) {
   const chk = validateEditorTarget(root, rel);
   if (chk.error) return { ok: false, error: chk.error };
-  const target = chk.target;
   let stat;
-  try { stat = fs.statSync(target); } catch { return { ok: false, error: 'notFound' }; }
+  try { stat = fs.statSync(chk.target); } catch { return { ok: false, error: 'notFound' }; }
   if (!stat.isFile()) return { ok: false, error: 'notFound' };
+  return { ok: true, target: chk.target, stat };
+}
+
+function openFile(root, rel) {
+  const ex = resolveExistingFile(root, rel);
+  if (!ex.ok) return ex;
+  const { target, stat } = ex;
   if (stat.size > MAX_VIEW) return { ok: false, error: 'tooBig', size: stat.size, maxView: MAX_VIEW };
   let buf;
   try { buf = fs.readFileSync(target); } catch (e) { return { ok: false, error: e.code || 'readError' }; }
@@ -81,13 +100,7 @@ function saveFile(root, rel, content, baseMtime, force, allowInvalid = false) {
   if (!force && Number(baseMtime) !== stat.mtimeMs) {
     return { ok: false, conflict: true, mtime: stat.mtimeMs };
   }
-  try {
-    const { writeFileAtomic } = require('./fs-utils.js');
-    writeFileAtomic(target, body);
-  } catch (e) { return { ok: false, error: e.code || 'writeError' }; }
-  let after;
-  try { after = fs.statSync(target); } catch {}
-  return { ok: true, mtime: after ? after.mtimeMs : Date.now(), size: Buffer.byteLength(body, 'utf8') };
+  return writeTargetAtomic(target, body);
 }
 
 function listFiles(root) {
@@ -119,12 +132,104 @@ function listFiles(root) {
   return { ok: true, files: out, capped: out.length >= LIST_CAP };
 }
 
-// Validate structured config files (.yml/.yaml/.toml/.json) using yaml / smol-toml / JSON.
+function createFile(root, rel, initialContent = '') {
+  const chk = validateEditorTarget(root, rel);
+  if (chk.error) return { ok: false, error: chk.error };
+  const target = chk.target;
+  if (fs.existsSync(target)) return { ok: false, error: 'exists' };
+  const body = String(initialContent ?? '');
+  if (Buffer.byteLength(body, 'utf8') > MAX_EDIT) return { ok: false, error: 'tooBigSave', maxEdit: MAX_EDIT };
+  try { fs.mkdirSync(path.dirname(target), { recursive: true }); }
+  catch (e) { return { ok: false, error: e.code || 'writeError' }; }
+  const written = writeTargetAtomic(target, body);
+  if (!written.ok) return written;
+  return { ...written, rel: String(rel).replace(/\\/g, '/').replace(/^\/+/, '') };
+}
+
+function deleteFile(root, rel) {
+  const ex = resolveExistingFile(root, rel);
+  if (!ex.ok) return ex;
+  try { fs.unlinkSync(ex.target); } catch (e) { return { ok: false, error: e.code || 'deleteError' }; }
+  return { ok: true, rel: String(rel).replace(/\\/g, '/') };
+}
+
+function validateMcfunction(body) {
+  const errors = [];
+  const warnings = [];
+  const lines = String(body || '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const lineNo = i + 1;
+    // Leading slash is invalid in .mcfunction files
+    if (trimmed.startsWith('/')) {
+      errors.push({ line: lineNo, col: raw.indexOf('/') + 1, message: `Line ${lineNo}: Remove leading "/" (commands in .mcfunction must not start with "/").` });
+      continue;
+    }
+    // Macro line check ($command $(var))
+    if (trimmed.startsWith('$')) {
+      if (!/\$\([a-zA-Z0-9_]+\)/.test(trimmed)) {
+        warnings.push({ line: lineNo, col: 1, message: `Line ${lineNo}: Macro line starts with "$" but has no $(variable) substitution.` });
+      }
+      continue;
+    }
+    // Check balanced quotes, {}, []
+    let inStr = null;
+    let esc = false;
+    let braces = 0;
+    let brackets = 0;
+    for (let c = 0; c < trimmed.length; c++) {
+      const ch = trimmed[c];
+      if (esc) { esc = false; continue; }
+      if (ch === '\\' && inStr) { esc = true; continue; }
+      if (inStr) {
+        if (ch === inStr) inStr = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'") { inStr = ch; continue; }
+      if (ch === '{') braces++;
+      else if (ch === '}') {
+        braces--;
+        if (braces < 0) {
+          errors.push({ line: lineNo, col: c + 1, message: `Line ${lineNo}: Unexpected closing "}".` });
+          break;
+        }
+      } else if (ch === '[') brackets++;
+      else if (ch === ']') {
+        brackets--;
+        if (brackets < 0) {
+          errors.push({ line: lineNo, col: c + 1, message: `Line ${lineNo}: Unexpected closing "]".` });
+          break;
+        }
+      } else if (ch === '@' && (c === 0 || /\s/.test(trimmed[c - 1]))) {
+        const next = trimmed[c + 1] || '';
+        if (next && /[a-zA-Z]/.test(next) && !/[paersn]/.test(next)) {
+          warnings.push({ line: lineNo, col: c + 1, message: `Line ${lineNo}: Unknown selector "@${next}" (expected @p, @a, @e, @r, @s, or @n).` });
+        }
+      }
+    }
+    if (inStr) {
+      errors.push({ line: lineNo, col: trimmed.length, message: `Line ${lineNo}: Unclosed string literal (${inStr}).` });
+    } else if (braces > 0) {
+      errors.push({ line: lineNo, col: trimmed.length, message: `Line ${lineNo}: Unclosed "{" (${braces} remaining).` });
+    } else if (brackets > 0) {
+      errors.push({ line: lineNo, col: trimmed.length, message: `Line ${lineNo}: Unclosed "[" (${brackets} remaining).` });
+    }
+    if (errors.length >= 25) break;
+  }
+  return { ok: errors.length === 0, errors, warnings };
+}
+
+// Validate structured config & datapack files (.yml/.yaml/.toml/.json/.mcmeta/.mcfunction).
 function validateConfigContent(rel, content) {
   const ext = String(path.extname(String(rel || ''))).toLowerCase();
   const body = String(content ?? '');
   if (Buffer.byteLength(body, 'utf8') > MAX_EDIT) {
     return { ok: false, errors: [{ message: 'File exceeds the 2 MB syntax validation limit.', line: null, col: null }], warnings: [] };
+  }
+  if (ext === '.mcfunction') {
+    return validateMcfunction(body);
   }
   if (ext === '.yml' || ext === '.yaml') {
     return require('./yaml-config.js').validateYaml(body);
@@ -142,10 +247,15 @@ function validateConfigContent(rel, content) {
       JSON.parse(body);
       return { ok: true, errors: [], warnings: [] };
     } catch (e) {
-      return { ok: false, errors: [{ message: e?.message || 'Invalid JSON syntax', line: null, col: null }], warnings: [] };
+      let line = null;
+      const pm = /position (\d+)/.exec(String(e?.message || ''));
+      const lm = /line (\d+)/.exec(String(e?.message || ''));
+      if (lm) line = Number(lm[1]);
+      else if (pm) line = body.slice(0, Number(pm[1])).split('\n').length;
+      return { ok: false, errors: [{ message: e?.message || 'Invalid JSON syntax', line, col: null }], warnings: [] };
     }
   }
   return { ok: true, errors: [], warnings: [] };
 }
 
-module.exports = { openFile, saveFile, listFiles, validateConfigContent, ALLOWED, MAX_VIEW, MAX_EDIT, extAllowed, isSkippedPath };
+module.exports = { openFile, saveFile, createFile, deleteFile, listFiles, validateConfigContent, validateMcfunction, ALLOWED, MAX_VIEW, MAX_EDIT, extAllowed, isSkippedPath };

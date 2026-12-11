@@ -5,6 +5,16 @@ Each version section is written as plain-English release notes and automatically
 
 Older history (v0.1.0 to v11.0.1) is archived in [docs/CHANGELOG-archive.md](docs/CHANGELOG-archive.md).
 
+## [13.1.1] - 2026-12-11
+
+### What's New
+- **Datapack & `.mcfunction` File Editor Overhaul:**
+  - **Deep Datapack Tree Discovery:** Raised file scanner depth (`5 -> 14`) and file cap (`800 -> 4000`) while pruning binary world directories (`region/`, `entities/`, `poi/`, `playerdata/`), so deeply nested datapack functions (`world/datapacks/<pack>/data/<ns>/function/.../*.mcfunction`) are now fully discoverable and editable.
+  - **`.mcfunction`, `.snbt` & `.mcmeta` Support:** Added dedicated syntax highlighting for `.mcfunction` (commands, `execute` subcommands, `@p/@a/@e/@r/@s/@n` selectors, `$` macros & `$(var)` interpolations, resource locations, coordinates, and comments), `.snbt`, and `.mcmeta` (plus Format JSON support for `.mcmeta`).
+  - **Real-Time `.mcfunction` Linter:** Flags leading `/` mistakes, unbalanced `{}`/`[]`/quotes, unknown selectors, and empty macro lines with click-to-jump line navigation.
+  - **Create & Delete Files + Quick Category Filters:** Create new `.mcfunction`, `pack.mcmeta`, or config files directly from the File Browser (with starter templates), delete files safely, and filter by `All`, `Datapacks`, `Functions (.mcfunction)`, or `Configs`.
+  - **1-Click Datapack Editing & `/reload`:** Added an **Edit** button on every datapack in Content -> Datapacks (auto-expanding folder packs or offering 1-click ZIP extraction to edit), an in-editor **Find & Replace** bar (`Ctrl+F` / `Ctrl+H`), **Go to Line** (`Ctrl+G`), comment toggle (`Ctrl+/`), and a `/reload` button in the editor toolbar when editing datapacks on a running server.
+
 ## [13.1.0] - 2026-12-10
 
 ### What's New

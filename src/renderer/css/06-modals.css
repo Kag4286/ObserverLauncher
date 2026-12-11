@@ -962,3 +962,16 @@ details.prop-group .properties-grid{padding:var(--space-2) 0 var(--space-4)}
 .hm-swatch.spawn{background:rgba(110,168,254,.75)}
 .bk-head-actions{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
 .bk-type.full{border-color:rgba(110,168,254,.4);background:rgba(110,168,254,.12);color:var(--info)}
+
+/* ============ v13.1.1 (File & Datapack Editor Overhaul) ============ */
+.fb-quick-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 16px;border-bottom:1px solid var(--border);background:var(--surface)}
+.fb-del-btn{margin-left:8px;padding:2px 6px;border:0;border-radius:var(--r-xs);background:transparent;color:var(--text-4);cursor:pointer;opacity:0;font:600 11px var(--font-ui);transition:opacity var(--dur-micro) var(--ease-snap),color var(--dur-micro) var(--ease-snap)}
+.fb-row:hover .fb-del-btn,.fb-del-btn:focus-visible{opacity:1}
+.fb-del-btn:hover{color:var(--danger);background:var(--danger-soft)}
+.ed-find-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 14px;border-bottom:1px solid var(--border);background:var(--surface)}
+.ed-find-bar[hidden]{display:none}
+.ed-find-bar input{background:var(--field);border:1px solid var(--border);border-radius:var(--r-xs);padding:5px 8px;color:var(--text);font:500 12px var(--font-mono);width:170px;outline:0}
+.ed-find-bar input:focus{border-color:var(--brand)}
+.ed-find-count{font:600 11px var(--font-mono);color:var(--text-3);min-width:24px;text-align:center}
+.ed-json{cursor:pointer}
+.ed-json.warn{color:var(--warning);border-color:rgba(245,193,108,.4);background:rgba(245,193,108,.1)}

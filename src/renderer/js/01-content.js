@@ -637,6 +637,7 @@ function renderFiles(id, files, kind) {
 
     let dpBtns = '';
     if (kind === 'datapack' && !off) {
+      dpBtns += '<button class="text-btn sm" data-edit-dp="' + esc(x) + '">' + esc(t('ed.editBtn')) + '</button>';
       dpBtns += '<button class="text-btn sm" data-validate-dp="' + esc(x) + '">' + esc(t('cnt.validate')) + '</button>';
       if (/\.zip$/i.test(x)) dpBtns += '<button class="text-btn sm" data-extract-dp="' + esc(x) + '">' + esc(t('cnt.extract')) + '</button>';
     }
@@ -1144,22 +1145,38 @@ $$(CONTENT_LIST_SEL).forEach(list => {
       return;
     }
 
-    const extBtn = e.target.closest('[data-extract-dp]');
-    if (extBtn) {
-      const file = extBtn.dataset.extractDp;
-      if (!await confirmDialog({
-        title: t('cnt.extract'),
-        body: esc(t('cnt.extractConfirm', { n: file })),
-        ok: t('cnt.extract')
-      })) return;
+    async function runExtractDatapack(file, title, body) {
+      if (!await confirmDialog({ title, body, ok: t('cnt.extract') })) return null;
       let r;
       try { r = await window.observer.contentExtractDatapack(file); } catch (err) {
-        return toast(err?.message || 'Extract failed.', 'error');
+        toast(err?.message || 'Extract failed.', 'error'); return null;
       }
-      if (!r || !r.ok) return toast((r && r.error) || 'Extract failed.', 'error');
+      if (!r || !r.ok) { toast((r && r.error) || 'Extract failed.', 'error'); return null; }
       state.files = r.files || state.files;
       refreshUI();
       toast(t('toast.extracted', { n: r.folder }), 'success');
+      return r.folder || file.replace(/\.zip$/i, '');
+    }
+
+    const editDpBtn = e.target.closest('[data-edit-dp]');
+    if (editDpBtn) {
+      const file = editDpBtn.dataset.editDp;
+      const worldName = (state.files?.properties && state.files.properties['level-name']) || 'world';
+      let folderName = file;
+      if (/\.zip$/i.test(file)) {
+        folderName = await runExtractDatapack(file, t('ed.editZipTitle'), esc(t('ed.editZipConfirm', { n: file })));
+        if (!folderName) return;
+      }
+      if (typeof window.openFileBrowser === 'function') {
+        window.openFileBrowser({ cat: 'datapacks', expandPrefix: `${worldName}/datapacks/${folderName}`, search: '' });
+      }
+      return;
+    }
+
+    const extBtn = e.target.closest('[data-extract-dp]');
+    if (extBtn) {
+      const file = extBtn.dataset.extractDp;
+      await runExtractDatapack(file, t('cnt.extract'), esc(t('cnt.extractConfirm', { n: file })));
       return;
     }
   });

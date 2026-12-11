@@ -781,8 +781,15 @@
           <button class="btn sm secondary" id="fbBack">←</button>
           <div class="flat-head-id"><div><b data-i18n="ed.title">Edit file</b></div></div>
           <input id="fbSearch" class="properties-search" style="flex:1;max-width:360px;margin:0" data-i18n-placeholder="ed.filterPh" placeholder="Filter files…" aria-label="Filter file browser">
+          <button type="button" class="btn sm primary" id="fbNewFile" data-i18n="ed.newFile">+ New file</button>
           <span class="stat-pill" id="fbCount">—</span>
         </header>
+        <div class="fb-quick-bar" id="fbQuickChips">
+          <button type="button" class="filter-chip active" data-fb-cat="all" data-i18n="ed.catAll">All</button>
+          <button type="button" class="filter-chip" data-fb-cat="datapacks" data-i18n="ed.catDatapacks">Datapacks</button>
+          <button type="button" class="filter-chip" data-fb-cat="mcfunction" data-i18n="ed.catFunctions">Functions (.mcfunction)</button>
+          <button type="button" class="filter-chip" data-fb-cat="configs" data-i18n="ed.catConfigs">Configs</button>
+        </div>
         <div id="fbList" class="file-list" style="padding:10px 16px;max-height:min(56vh,560px)"></div>
       </div>
       <div id="fileEditor" class="flat-wrap" hidden>
@@ -794,6 +801,8 @@
               <button type="button" class="btn sm secondary" id="edModeVisual">Visual</button>
               <button type="button" class="btn sm secondary active" id="edModeRaw">Raw</button>
             </div>
+            <button type="button" class="btn sm secondary" id="edFindBtn" title="Find & Replace (Ctrl+F)" data-i18n="ed.findBtn">Find</button>
+            <button type="button" class="btn sm secondary" id="edReloadDp" hidden title="Send /reload to server" data-i18n="ed.reloadDp">/reload</button>
             <button type="button" class="btn sm secondary" id="edHistoryBtn">History</button>
             <button class="btn sm secondary" id="edFormat" hidden data-i18n="ed.format">Format JSON</button>
             <button class="btn sm secondary" id="edWrap" data-i18n="ed.wrap">Wrap</button>
@@ -806,6 +815,16 @@
           <div class="proxy-notice" id="edRunning" hidden data-i18n="ed.running">Server is running — config changes apply after restart.</div>
           <div class="proxy-notice ed-conflict" id="edConflict" hidden><span data-i18n="ed.conflict">This file changed on disk since you opened it.</span> <button class="btn sm secondary" id="edReload2" data-i18n="ed.reload">Reload</button> <button class="btn sm danger-ghost" id="edOverwrite" data-i18n="ed.overwrite">Overwrite anyway</button></div>
           <div class="proxy-notice ed-lint-banner" id="edLintBanner" hidden></div>
+        </div>
+        <div id="edFindBar" class="ed-find-bar" hidden>
+          <input id="edFindInput" type="search" spellcheck="false" data-i18n-placeholder="ed.findPh" placeholder="Find…" aria-label="Find in file">
+          <span class="ed-find-count" id="edFindCount">0</span>
+          <button type="button" class="btn xs secondary" id="edFindPrev" title="Previous match">↑</button>
+          <button type="button" class="btn xs secondary" id="edFindNext" title="Next match">↓</button>
+          <input id="edReplaceInput" type="text" spellcheck="false" data-i18n-placeholder="ed.replacePh" placeholder="Replace…" aria-label="Replace with">
+          <button type="button" class="btn xs secondary" id="edReplaceOne" data-i18n="ed.replace">Replace</button>
+          <button type="button" class="btn xs secondary" id="edReplaceAll" data-i18n="ed.replaceAll">All</button>
+          <button type="button" class="text-btn" id="edFindClose" aria-label="Close find bar">✕</button>
         </div>
         <div id="edHistoryPanel" class="ed-history-panel" hidden></div>
         <div id="edVisualForm" class="ed-visual-form" hidden></div>

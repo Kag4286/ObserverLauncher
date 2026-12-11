@@ -70,6 +70,27 @@ ck('skips huge.log (>8MB)', !paths.includes('huge.log'));
 ck('skips jars/dats (allowlist)', !paths.some(p => p.endsWith('.jar') || p.endsWith('.dat')));
 ck('sorted by path', JSON.stringify(paths) === JSON.stringify([...paths].sort((a, b) => a.localeCompare(b))));
 
+// v13.1.1: deep datapack nesting (depth 8+), createFile, deleteFile, .mcfunction validator
+const deepRel = 'world/datapacks/true_ending/data/true_ending/function/boss/singularity/phase.mcfunction';
+const c1 = ed.createFile(root, deepRel, '# Phase 1\nexecute as @a at @s run particle minecraft:soul ~ ~1 ~\n');
+ck('createFile deep nested .mcfunction ok', c1.ok && c1.rel === deepRel);
+const cDup = ed.createFile(root, deepRel, 'dup');
+ck('createFile rejects existing file', !cDup.ok && cDup.error === 'exists');
+const cBadExt = ed.createFile(root, 'plugins/evil.jar', 'x');
+ck('createFile rejects disallowed ext', !cBadExt.ok && cBadExt.error === 'notAllowed');
+const l2 = ed.listFiles(root);
+ck('listFiles discovers depth-8 datapack .mcfunction', l2.files.some(f => f.path === deepRel));
+const vOk = ed.validateConfigContent(deepRel, '# comment\nexecute as @a[distance=..10] run say "hi"\n$say $(msg)\n');
+ck('validateMcfunction passes valid commands & macros', vOk.ok && vOk.errors.length === 0);
+const vSlash = ed.validateConfigContent(deepRel, '/say hello\n');
+ck('validateMcfunction flags leading slash', !vSlash.ok && vSlash.errors[0].line === 1);
+const vBrace = ed.validateConfigContent(deepRel, 'data merge entity @s {CustomName:"test"\n');
+ck('validateMcfunction flags unclosed brace', !vBrace.ok && vBrace.errors[0].line === 1);
+const vWarn = ed.validateConfigContent(deepRel, 'execute as @x run say hi\n$say no_var\n');
+ck('validateMcfunction warns unknown selector & empty macro', vWarn.ok && vWarn.warnings.length === 2);
+const d1 = ed.deleteFile(root, deepRel);
+ck('deleteFile removes created .mcfunction', d1.ok && !fs.existsSync(path.join(root, deepRel)));
+
 fs.rmSync(root, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
