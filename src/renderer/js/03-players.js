@@ -2093,7 +2093,7 @@ $('#refreshPlayersBtn').onclick=async()=>{
 // and NEVER rebuild the 3D WebGL stage unless an armor/trim texture itself updated.
 let _iconUpdateTimer = null;
 const _pendingIconRels = new Set();
-const ARMOR_REL_RE = /\/(armor|armorlegs|armormod|armormodlegs|trim|trimlegs)\//i;
+const ARMOR_REL_RE = /\/(armor|armorlegs|armormod|armormodlegs|trim|trimlegs|rawitem|rawblock)\//i;
 window.observer.onIconsUpdate((payload) => {
   if (payload && payload.rel) _pendingIconRels.add(String(payload.rel));
   else _pendingIconRels.add('*');

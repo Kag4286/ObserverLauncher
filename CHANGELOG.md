@@ -5,6 +5,15 @@ Each version section is written as plain-English release notes and automatically
 
 Older history (v0.1.0 to v11.0.1) is archived in [docs/CHANGELOG-archive.md](docs/CHANGELOG-archive.md).
 
+## [13.1.2] - 2026-12-12
+
+### What's New: Player Inspector 3.3
+- **Authentic Cutout Armor Rendering (Zero Holes / Zero See-Through):** Switched 3D armor materials to match Minecraft's `RenderType.armorCutoutNoCull` (`transparent: false`, `alphaTest: 0.5`, `DoubleSide`, `depthWrite: true`), eliminating alpha-sorting bleed-through and hollow backface gaps inside helmet visors, sleeves, leggings, and boot cuffs. Aligned armor geometry, pivots, and UV normalization (64x32 and HD sheets) to exact vanilla `HumanoidArmorModel` dimensions.
+- **In-Game Accurate 3D Held Items, Tools & Blocks:**
+  - Added dedicated `rawitem` and `rawblock` protocol channels in `textures.js` so 3D held items use crisp 16x16 vanilla sprites/block textures instead of extruding 256x256 isometric inventory renders.
+  - Held blocks now render as true 3D cubes (`6x6x6` px) using vanilla `block/block` `thirdperson_righthand` transforms (`[75, 45, 0]`, scale `0.375`).
+  - Rebuilt Mainhand and Offhand transforms using exact vanilla MC 1.21+ `ItemInHandLayer` + `ItemTransform` specs for swords/tools (`item/handheld`), rods, maces, flat items (`item/generated`), bows, crossbows, 3D tridents, and shields, and fixed modded held item URLs (`itemmod/<ns>~<name>.png`).
+
 ## [13.1.1] - 2026-12-11
 
 ### What's New

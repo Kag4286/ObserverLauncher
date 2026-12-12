@@ -28,8 +28,12 @@ const DIM_LIGHTING = {
   end:       { global: 0xede0ff, globalInt: 3.0, cam: 0xc4b5fd, camInt: 0.75 },
 };
 
-const HANDHELD_RE = /_(sword|pickaxe|axe|shovel|hoe|rod|spear|dagger|scythe|hammer|halberd|glaive|katana|rapier|cleaver)$|^(trident|mace|stick|blaze_rod|breeze_rod|fishing_rod|carrot_on_a_stick|warped_fungus_on_a_stick|brush|debug_stick|spyglass)$/;
-const BOW_RE = /(^|:)(bow|crossbow)$|_(bow|crossbow)$/;
+const HANDHELD_RE = /_(sword|pickaxe|axe|shovel|hoe|spear|dagger|scythe|hammer|halberd|glaive|katana|rapier|cleaver)$|^(mace|stick|blaze_rod|breeze_rod|brush|debug_stick|spyglass)$/;
+const ROD_RE = /(^|_)(fishing_rod|carrot_on_a_stick|warped_fungus_on_a_stick)$/;
+const BOW_RE = /(^|:)bow$|_bow$/;
+const CROSSBOW_RE = /(^|:)crossbow$|_crossbow$/;
+const TRIDENT_RE = /(^|:)trident$|_trident$/;
+const HELD_BLOCK_RE = /(?:_block|_ore|_log|_wood|_stem|_hyphae|_planks|_bricks|_leaves|_wool|_terracotta|_concrete(?:_powder)?|_pillar|_crate|_casing|_cobblestone|_stone|_glass|_ice|_sandstone|_deepslate|_blackstone|_prismarine|_copper|_quartz|_nether_bricks|_purpur|_basalt|_tuff|_sculk)$|^(?:stone|cobblestone|mossy_cobblestone|smooth_stone|deepslate|cobbled_deepslate|polished_deepslate|blackstone|polished_blackstone|granite|diorite|andesite|dirt|coarse_dirt|rooted_dirt|podzol|mycelium|mud|packed_mud|sand|red_sand|gravel|clay|bedrock|obsidian|crying_obsidian|tnt|crafting_table|furnace|smoker|blast_furnace|dispenser|dropper|observer|sponge|wet_sponge|glowstone|sea_lantern|shroomlight|netherrack|soul_sand|soul_soil|end_stone|ice|packed_ice|blue_ice|bookshelf|chiseled_bookshelf|beehive|bee_nest|calcite|tuff|lodestone|target|respawn_anchor|grass_block|hay_block|melon|pumpkin|carved_pumpkin|jack_o_lantern|loom|smithing_table|cartography_table|fletching_table|stonecutter|jukebox|note_block|composter|barrel|ancient_debris|glass|chest|ender_chest|trapped_chest|shulker_box|magma_block)$/;
 const INNATE_GLINT_RE = /(^|:)(enchanted_golden_apple|nether_star|end_crystal|experience_bottle|written_book|enchanted_book)$/;
 
 // Vanilla 8-step armor trim color palettes (lightest -> darkest, matching trim_palette.png).
@@ -74,12 +78,13 @@ function trimTextureUrl(pattern, isLegs) {
   return `tex://auto/${kind}/${encodeURIComponent(clean)}.png`;
 }
 
-function itemTextureUrl(item) {
+function itemTextureUrl(item, isBlock = false) {
   if (!item || !item.id) return null;
   const raw = String(item.id).toLowerCase();
   const [ns, name] = raw.includes(':') ? raw.split(':', 2) : ['minecraft', raw];
-  if (ns === 'minecraft') return `tex://auto/item/${encodeURIComponent(name)}.png`;
-  return `tex://auto/itemmod/${encodeURIComponent(`${ns}_${name}`)}.png`;
+  // Use raw 16x16 vanilla sprites/block textures for 3D hand meshes (never 256x256 isometric inventory renders)
+  if (ns === 'minecraft') return `tex://auto/${isBlock ? 'rawblock' : 'rawitem'}/${encodeURIComponent(name)}.png`;
+  return `tex://auto/itemmod/${encodeURIComponent(ns)}~${encodeURIComponent(name)}.png`;
 }
 
 function getArmorMatFromItem(item) {
@@ -144,6 +149,12 @@ function makeCanvas2d(w, h) {
   return g ? { c, g } : null;
 }
 
+function makeCutoutMat(map, alphaTest = 0.5, extra = {}) {
+  return new THREE.MeshStandardMaterial({
+    map, transparent: false, alphaTest, side: THREE.DoubleSide, depthWrite: true, roughness: 1.0, metalness: 0.0, ...extra,
+  });
+}
+
 function makeGlintOverlayMat(glintTex, alphaMaskTex, opacity = 0.42) {
   return new THREE.MeshBasicMaterial({
     map: glintTex,
@@ -151,7 +162,7 @@ function makeGlintOverlayMat(glintTex, alphaMaskTex, opacity = 0.42) {
     transparent: true,
     opacity,
     blending: THREE.AdditiveBlending,
-    side: THREE.FrontSide,
+    side: THREE.DoubleSide,
     depthFunc: THREE.LessEqualDepth,
     depthWrite: false,
     polygonOffset: true,
@@ -218,7 +229,7 @@ function buildCompositedArmorTexture(baseImg, trimImg, trimMaterial, armorMat, l
 }
 
 // Pixel-exact Minecraft UV mapper matching skinview3d's BoxGeometry face order:
-//   [+x (right), -x (left), +y (top), -y (bottom), +z (front), -z (back)]
+//   [+x (char's left), -x (char's right), +y (top), -y (bottom), +z (front), -z (back)]
 function makeArmorGeometry(bw, bh, bd, u, v, uw, uh, ud, texW, texH, mirrorX = false) {
   const geo = new THREE.BoxGeometry(bw, bh, bd);
   const rect = (x1, y1, x2, y2) => [
@@ -227,24 +238,24 @@ function makeArmorGeometry(bw, bh, bd, u, v, uw, uh, ud, texW, texH, mirrorX = f
     [x2 / texW, 1 - y1 / texH],
     [x1 / texW, 1 - y1 / texH],
   ];
-  const top    = rect(u + ud,           v,      u + uw + ud,          v + ud);
-  const bottom = rect(u + uw + ud,      v,      u + uw * 2 + ud,      v + ud);
-  const left   = rect(u,                v + ud, u + ud,               v + ud + uh);
-  const front  = rect(u + ud,           v + ud, u + uw + ud,          v + ud + uh);
-  const right  = rect(u + uw + ud,      v + ud, u + uw + ud * 2,      v + ud + uh);
-  const back   = rect(u + uw + ud * 2,  v + ud, u + uw * 2 + ud * 2,  v + ud + uh);
+  const top       = rect(u + ud,           v,      u + uw + ud,          v + ud);
+  const bottom    = rect(u + uw + ud,      v,      u + uw * 2 + ud,      v + ud);
+  const charRight = rect(u,                v + ud, u + ud,               v + ud + uh); // -X face
+  const front     = rect(u + ud,           v + ud, u + uw + ud,          v + ud + uh); // +Z face
+  const charLeft  = rect(u + uw + ud,      v + ud, u + uw + ud * 2,      v + ud + uh); // +X face
+  const back      = rect(u + uw + ud * 2,  v + ud, u + uw * 2 + ud * 2,  v + ud + uh); // -Z face
 
   const flipH = (f) => [f[1], f[0], f[3], f[2]];
-  const fRight  = mirrorX ? flipH(left)   : right;
-  const fLeft   = mirrorX ? flipH(right)  : left;
-  const fTop    = mirrorX ? flipH(top)    : top;
-  const fBottom = mirrorX ? flipH(bottom) : bottom;
-  const fFront  = mirrorX ? flipH(front)  : front;
-  const fBack   = mirrorX ? flipH(back)   : back;
+  const fPosX   = mirrorX ? flipH(charRight) : charLeft;
+  const fNegX   = mirrorX ? flipH(charLeft)  : charRight;
+  const fTop    = mirrorX ? flipH(top)       : top;
+  const fBottom = mirrorX ? flipH(bottom)    : bottom;
+  const fFront  = mirrorX ? flipH(front)     : front;
+  const fBack   = mirrorX ? flipH(back)      : back;
 
   const faces = [
-    [fRight[3],  fRight[2],  fRight[0],  fRight[1]],
-    [fLeft[3],   fLeft[2],   fLeft[0],   fLeft[1]],
+    [fPosX[3],   fPosX[2],   fPosX[0],   fPosX[1]],
+    [fNegX[3],   fNegX[2],   fNegX[0],   fNegX[1]],
     [fTop[3],    fTop[2],    fTop[0],    fTop[1]],
     [fBottom[0], fBottom[1], fBottom[3], fBottom[2]],
     [fFront[3],  fFront[2],  fFront[0],  fFront[1]],
@@ -453,6 +464,33 @@ function createVanillaShieldTexture() {
     g.fillRect(rx, ry, 1, 1);
   }
   return makeNearestTex(new THREE.CanvasTexture(c));
+}
+
+function buildTridentGroup(enchanted, glintTex) {
+  const group = new THREE.Group();
+  const shaftMat = new THREE.MeshStandardMaterial({ color: 0x3b8e84, roughness: 0.7, metalness: 0.1 });
+  const prongMat = new THREE.MeshStandardMaterial({ color: 0x7fd8cf, roughness: 0.6, metalness: 0.15 });
+  const pole = new THREE.Mesh(new THREE.BoxGeometry(1, 20, 1), shaftMat);
+  pole.position.set(0, 2, 0);
+  const cross = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.4, 1.2), prongMat);
+  cross.position.set(0, 12.2, 0);
+  const midProng = new THREE.Mesh(new THREE.BoxGeometry(0.9, 4.2, 0.9), prongMat);
+  midProng.position.set(0, 14.8, 0);
+  const leftProng = new THREE.Mesh(new THREE.BoxGeometry(0.85, 3.4, 0.85), prongMat);
+  leftProng.position.set(-1.3, 14.3, 0);
+  const rightProng = new THREE.Mesh(new THREE.BoxGeometry(0.85, 3.4, 0.85), prongMat);
+  rightProng.position.set(1.3, 14.3, 0);
+  group.add(pole, cross, midProng, leftProng, rightProng);
+  if (enchanted && glintTex) {
+    const gm = makeGlintOverlayMat(glintTex, null, 0.38);
+    for (const part of [pole, cross, midProng, leftProng, rightProng]) {
+      const overlay = new THREE.Mesh(part.geometry, gm);
+      overlay.position.copy(part.position);
+      overlay.renderOrder = 10;
+      group.add(overlay);
+    }
+  }
+  return { group };
 }
 
 function buildShieldGroup(enchanted, glintTex, createdTextures) {
@@ -688,19 +726,15 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
         glintMat = makeGlintMaterial(mask);
       }
 
-      const makePieceMat = (offsetDelta = 0) => new THREE.MeshStandardMaterial({
-        map: finalTex,
-        transparent: true,
-        alphaTest: 0.5,
-        side: THREE.FrontSide,
-        roughness: 1.0,
-        metalness: 0.0,
+      // Vanilla RenderType.armorCutoutNoCull: opaque cutout pass + DoubleSide + depthWrite = ZERO holes & ZERO z-sorting bleed!
+      const makePieceMat = (offsetDelta = 0) => makeCutoutMat(finalTex, 0.5, {
         polygonOffset: true,
         polygonOffsetFactor: baseOffsetFactor - offsetDelta,
         polygonOffsetUnits: baseOffsetFactor - offsetDelta,
       });
 
-      return { h: finalH, glintMat, makePieceMat, renderOrder };
+      const normH = (res.w && finalH === res.w) ? 64 : 32;
+      return { h: normH, glintMat, makePieceMat, renderOrder };
     }
 
     function attachArmorBox(parent, bw, bh, bd, u, v, uw, uh, ud, loaded, pos, slotKey, mirrorX = false, offsetDelta = 0) {
@@ -711,7 +745,6 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
       mesh.visible = showArmor;
       attach(parent, mesh, slotKey);
       if (loaded.glintMat) {
-        // Shared geometry + LessEqualDepth + polygonOffsetFactor -5 = ZERO Z-fighting
         const gm = new THREE.Mesh(geo, loaded.glintMat);
         gm.position.set(pos[0], pos[1], pos[2]);
         gm.renderOrder = 10;
@@ -720,17 +753,17 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
       }
     }
 
-    // 1. Helmet (renderOrder 3) — raised +0.15 so chin clears chestplate collar cleanly
+    // 1. Helmet (outer armor deformation +1.0 -> 10x10x10, neatly outside skin outer layer 9.0)
     const helmItem = currentEquip.helmet || currentEquip.Helmet;
     if (helmItem) {
       const loaded = await loadArmorMat(helmItem, false, 'helmet', -3.0, 3);
       if (loaded) {
-        attachArmorBox(skin.head, 9.4, 9.4, 9.4, 0, 0, 8, 8, 8, loaded, [0, 4.15, 0], 'Helmet', false, 0);
-        attachArmorBox(skin.head, 9.95, 9.95, 9.95, 32, 0, 8, 8, 8, loaded, [0, 4.15, 0], 'Helmet', false, 0.5);
+        attachArmorBox(skin.head, 9.6, 9.6, 9.6, 0, 0, 8, 8, 8, loaded, [0, 4.05, 0], 'Helmet', false, 0);
+        attachArmorBox(skin.head, 10.2, 10.2, 10.2, 32, 0, 8, 8, 8, loaded, [0, 4.05, 0], 'Helmet', false, 0.5);
       }
     }
 
-    // 2. Chestplate / Elytra (renderOrder 2) — sleeves nudged outward +0.16 with distinct offset
+    // 2. Chestplate / Elytra (outer armor deformation: body 9.6x13.4x5.6, sleeves snug to shoulder)
     let hasElytra = false;
     const chestItem = currentEquip.chest || currentEquip.chestplate || currentEquip.Chestplate;
     if (chestItem) {
@@ -745,9 +778,10 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
       } else {
         const loaded = await loadArmorMat(chestItem, false, 'chest', -2.0, 2);
         if (loaded) {
-          attachArmorBox(skin.body, 9.2, 12.9, 5.2, 16, 16, 8, 12, 4, loaded, [0, 0, 0], 'Chestplate', false, 0);
-          attachArmorBox(skin.rightArm, armW, 12.9, 5.05, 40, 16, 4, 12, 4, loaded, [-(armOffsetX + 0.16), -4, 0], 'Chestplate', false, 0.4);
-          attachArmorBox(skin.leftArm, armW, 12.9, 5.05, 40, 16, 4, 12, 4, loaded, [armOffsetX + 0.16, -4, 0], 'Chestplate', true, 0.5);
+          const sleeveW = isSlim ? 4.4 : 5.4;
+          attachArmorBox(skin.body, 9.5, 13.4, 5.5, 16, 16, 8, 12, 4, loaded, [0, 0, 0], 'Chestplate', false, 0);
+          attachArmorBox(skin.rightArm, sleeveW, 13.4, 5.4, 40, 16, 4, 12, 4, loaded, [-armOffsetX, -4, 0], 'Chestplate', false, 0.4);
+          attachArmorBox(skin.leftArm, sleeveW, 13.4, 5.4, 40, 16, 4, 12, 4, loaded, [armOffsetX, -4, 0], 'Chestplate', true, 0.5);
         }
       }
     }
@@ -757,87 +791,126 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
       try { await viewer.loadCape(opts.capeUrl, { backEquipment: 'cape' }); } catch {}
     }
 
-    // 3. Leggings (renderOrder 1) — distinct left/right offset eliminates inner-thigh Z-fighting
+    // 3. Leggings (inner armor deformation +0.5: sits inside chestplate/boots, outside skin outer layer 4.5)
     const legsItem = currentEquip.legs || currentEquip.leggings || currentEquip.Leggings;
     if (legsItem) {
       const loaded = await loadArmorMat(legsItem, true, 'legs', -1.0, 1);
       if (loaded) {
-        attachArmorBox(skin.body, 8.85, 12.6, 4.85, 16, 16, 8, 12, 4, loaded, [0, 0, 0], 'Leggings', false, 0);
-        attachArmorBox(skin.rightLeg, 4.6, 12.6, 4.7, 0, 16, 4, 12, 4, loaded, [-0.12, -6, 0], 'Leggings', false, 0);
-        attachArmorBox(skin.leftLeg, 4.6, 12.6, 4.7, 0, 16, 4, 12, 4, loaded, [0.12, -6, 0], 'Leggings', true, 0.3);
+        attachArmorBox(skin.body, 9.0, 13.0, 5.0, 16, 16, 8, 12, 4, loaded, [0, 0, 0], 'Leggings', false, 0);
+        attachArmorBox(skin.rightLeg, 4.85, 13.0, 4.85, 0, 16, 4, 12, 4, loaded, [0, -6, 0], 'Leggings', false, 0);
+        attachArmorBox(skin.leftLeg, 4.85, 13.0, 4.85, 0, 16, 4, 12, 4, loaded, [0, -6, 0], 'Leggings', true, 0.3);
       }
     }
 
-    // 4. Boots (renderOrder 2) — clears leggings cleanly with distinct left/right offset
+    // 4. Boots (outer armor deformation +1.0: cleanly clears leggings)
     const bootsItem = currentEquip.boots || currentEquip.Boots;
     if (bootsItem) {
       const loaded = await loadArmorMat(bootsItem, false, 'boots', -2.0, 2);
       if (loaded) {
-        attachArmorBox(skin.rightLeg, 4.9, 12.9, 5.0, 0, 16, 4, 12, 4, loaded, [-0.14, -6, 0], 'Boots', false, 0);
-        attachArmorBox(skin.leftLeg, 4.9, 12.9, 5.0, 0, 16, 4, 12, 4, loaded, [0.14, -6, 0], 'Boots', true, 0.3);
+        attachArmorBox(skin.rightLeg, 5.4, 13.5, 5.4, 0, 16, 4, 12, 4, loaded, [0, -6, 0], 'Boots', false, 0);
+        attachArmorBox(skin.leftLeg, 5.4, 13.5, 5.4, 0, 16, 4, 12, 4, loaded, [0, -6, 0], 'Boots', true, 0.3);
       }
     }
 
-    // 5. Held Mainhand & Offhand items (3D pixel-extruded items & vanilla pixel-art 3D Shield)
+    // 5. Held Mainhand & Offhand items — exact vanilla MC 1.21+ thirdperson_righthand / lefthand transforms!
+    const deg = (d) => (d * Math.PI) / 180;
     const attachHandItem = async (item, handGroup, slotKey, isLeft) => {
       if (!item || !item.id || disposed) return;
       const idLow = String(item.id).toLowerCase();
       const shortName = stripNs(idLow);
       const enchanted = isItemEnchanted(item);
+      const s = isLeft ? -1 : 1;
 
       if (shortName === 'shield' || shortName.endsWith('_shield')) {
         const gt = enchanted ? ensureGlintTex() : null;
         const { group } = buildShieldGroup(enchanted, gt, createdTextures);
-        group.position.set(isLeft ? (armOffsetX + 2.5) : -(armOffsetX + 2.5), -8.0, 1.0);
-        group.rotation.set(0.06, isLeft ? (Math.PI / 2 - 0.35) : -(Math.PI / 2 - 0.35), 0);
+        group.position.set(isLeft ? (armOffsetX + 2.3) : -(armOffsetX + 2.3), -8.2, 1.2);
+        group.rotation.set(0.08, isLeft ? (Math.PI / 2 - 0.25) : -(Math.PI / 2 - 0.25), 0);
         attach(handGroup, group, slotKey);
         return;
       }
 
-      const res = await loadPixelTexture(itemTextureUrl(item));
+      // Vanilla ItemInHandLayer hand pivot: child of arm at (±armOffsetX, -10, 2), rotated Rx(+90°) * Ry(180°)
+      const handAnchor = new THREE.Group();
+      handAnchor.position.set(isLeft ? armOffsetX : -armOffsetX, -10, 2);
+      handAnchor.rotation.order = 'XYZ';
+      handAnchor.rotation.set(Math.PI / 2, Math.PI, 0);
+
+      const itemGroup = new THREE.Group();
+      itemGroup.rotation.order = 'XYZ';
+      handAnchor.add(itemGroup);
+
+      if (TRIDENT_RE.test(idLow)) {
+        const gt = enchanted ? ensureGlintTex() : null;
+        const { group } = buildTridentGroup(enchanted, gt);
+        group.scale.set(0.75, 0.75, 0.75);
+        itemGroup.add(group);
+        itemGroup.position.set(0, 2.5, 0);
+        itemGroup.rotation.set(deg(-15), deg(0), deg(0));
+        attach(handGroup, handAnchor, slotKey);
+        return;
+      }
+
+      const isBlock = HELD_BLOCK_RE.test(shortName);
+      let res = await loadPixelTexture(itemTextureUrl(item, isBlock));
+      if (!res && isBlock) res = await loadPixelTexture(itemTextureUrl(item, false));
       if (!res || disposed) return;
       createdTextures.push(res.tex);
 
-      const mat = new THREE.MeshStandardMaterial({
-        map: res.tex,
-        transparent: true,
-        alphaTest: 0.4,
-        side: THREE.FrontSide,
-        roughness: 1.0,
-        metalness: 0.0,
-      });
+      const mat = makeCutoutMat(res.tex, 0.4);
 
-      const isHandheld = HANDHELD_RE.test(shortName);
-      const isBow = BOW_RE.test(idLow);
-      const itemSize = isHandheld ? 9.2 : isBow ? 8.6 : 5.6;
-      const geo = buildExtrudedItemGeometry(res.img, itemSize);
-      const mesh = new THREE.Mesh(geo, mat);
+      let geo;
+      let rot = [0, 0, 0];
+      let trans = [0, 3, 1];
+      let scl = [0.55, 0.55, 0.55];
 
-      const handX = isLeft ? armOffsetX : -armOffsetX;
-      if (isHandheld) {
-        mesh.position.set(handX, -8.8, 4.4);
-        mesh.rotation.set(-0.18, -Math.PI / 2, 0);
-      } else if (isBow) {
-        mesh.position.set(handX, -9.2, 3.6);
-        mesh.rotation.set(-0.1, -Math.PI / 2, 0);
+      if (isBlock) {
+        // True 16x16x16 3D cube in hand matching vanilla block/block thirdperson_righthand!
+        geo = new THREE.BoxGeometry(16, 16, 16);
+        rot = [75, 45, 0];
+        trans = [0, 2.5, 0];
+        scl = [0.375, 0.375, 0.375];
       } else {
-        mesh.position.set(handX, -9.8, 3.0);
-        mesh.rotation.set(-0.22, isLeft ? 0.32 : -0.32, 0);
+        geo = buildExtrudedItemGeometry(res.img, 16);
+        if (BOW_RE.test(idLow)) {
+          rot = isLeft ? [-80, -280, 40] : [-80, 260, -40];
+          trans = [-1, -2, 2.5];
+          scl = [0.9, 0.9, 0.9];
+        } else if (CROSSBOW_RE.test(idLow)) {
+          rot = isLeft ? [-90, 0, 30] : [-90, 0, -60];
+          trans = [2, 0.1, -3];
+          scl = [0.9, 0.9, 0.9];
+        } else if (ROD_RE.test(shortName)) {
+          rot = isLeft ? [0, -90, -55] : [0, 90, 55];
+          trans = [0, 4, 2.5];
+          scl = [0.85, 0.85, 0.85];
+        } else if (HANDHELD_RE.test(shortName)) {
+          const isMace = shortName === 'mace';
+          rot = isLeft ? [0, 90, -55] : [0, -90, 55];
+          trans = [0, 4, isMace ? 1 : 0.5];
+          scl = isMace ? [1.0, 1.0, 1.0] : [0.85, 0.85, 0.85];
+        }
       }
-      attach(handGroup, mesh, slotKey);
+
+      const mesh = new THREE.Mesh(geo, mat);
+      itemGroup.add(mesh);
 
       if (enchanted) {
-        const mask = makeAlphaMaskTexture(res.img);
+        const mask = isBlock ? null : makeAlphaMaskTexture(res.img);
         if (mask) createdTextures.push(mask);
         const glintMat = makeGlintMaterial(mask);
         if (glintMat) {
           const glintMesh = new THREE.Mesh(geo, glintMat);
-          glintMesh.position.copy(mesh.position);
-          glintMesh.rotation.copy(mesh.rotation);
           glintMesh.renderOrder = 10;
-          attach(handGroup, glintMesh, slotKey);
+          itemGroup.add(glintMesh);
         }
       }
+
+      // Vanilla ItemTransform.apply: left-hand always mirrors trans.x, rot.y, rot.z
+      itemGroup.position.set(trans[0] * s, trans[1], trans[2]);
+      itemGroup.rotation.set(deg(rot[0]), deg(rot[1]) * s, deg(rot[2]) * s);
+      itemGroup.scale.set(scl[0], scl[1], scl[2]);
+      attach(handGroup, handAnchor, slotKey);
     };
 
     await attachHandItem(currentEquip.mainhand || currentEquip.Mainhand, skin.rightArm, 'Mainhand', false);

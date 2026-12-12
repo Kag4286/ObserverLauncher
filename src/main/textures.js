@@ -228,7 +228,7 @@ function itemAliasOf(file) {
 // item/block icons; armor layer 1 (helmet/chest/boots) and layer 2 (leggings); itemmod reads a
 // texture from the server's own mods/*.jar (the mirror is vanilla-only, so a modded server's
 // inventory was all text labels before this).
-const KINDS = ['item', 'block', 'armor', 'armorlegs', 'trim', 'trimlegs', 'itemmod', 'armormod', 'armormodlegs', 'pack'];
+const KINDS = ['item', 'block', 'rawitem', 'rawblock', 'armor', 'armorlegs', 'trim', 'trimlegs', 'itemmod', 'armormod', 'armormodlegs', 'pack'];
 
 // Modern list kept strictly 26.x/1.21.x/1.20.x for test assertion contract.
 const MIRROR_VERSIONS = ['26.1', '1.21.11', '1.21.10', '1.21.9', '1.21.8', '1.21.7', '1.21.6', '1.21.5', '1.21.4', '1.21.1', '1.20.2'];
@@ -696,6 +696,20 @@ function handle(request) {
       queueMcAssetFetch(version, kind, file);
       return respondWithCachedPng(localBuf, version, kind, file);
     }
+  } else if (kind === 'rawitem' || kind === 'rawblock') {
+    const jar = getClientJarHandle(version);
+    if (jar) {
+      const name = file.replace(/\.png$/, '');
+      const tries = kind === 'rawblock'
+        ? [`assets/minecraft/textures/block/${name}.png`, ...itemCandidateUrls(file).map(r => `assets/minecraft/textures/${r.replace(/^blocks\//, 'block/').replace(/^items\//, 'item/')}`)]
+        : [`assets/minecraft/textures/item/${name}.png`, ...itemCandidateUrls(file).map(r => `assets/minecraft/textures/${r.replace(/^blocks\//, 'block/').replace(/^items\//, 'item/')}`)];
+      for (const ep of tries) {
+        try {
+          const d = jar.read(ep);
+          if (d && d.length) return respondWithCachedPng(d, version, kind, file);
+        } catch {}
+      }
+    }
   } else if (kind === 'armor' || kind === 'armorlegs') {
     const localArmor = readFromLocalClientJarArmor(version, file, kind === 'armorlegs');
     if (localArmor && localArmor.length) return respondWithCachedPng(localArmor, version, kind, file);
@@ -939,9 +953,14 @@ function queueRemote(version, kind, file) {
       for (const [dir, sfx] of trimCandidates(targets[0], kind === 'trimlegs')) {
         candidateRels.push(`${dir}/${mat}${sfx}.png`);
       }
-    } else if (kind === 'item') {
+    } else if (kind === 'item' || kind === 'rawitem') {
       for (const rel of itemCandidateUrls(file)) {
         candidateRels.push(rel);
+      }
+    } else if (kind === 'rawblock') {
+      candidateRels.push(`blocks/${file}`);
+      for (const rel of itemCandidateUrls(file)) {
+        if (rel.startsWith('blocks/') && !candidateRels.includes(rel)) candidateRels.push(rel);
       }
     } else {
       candidateRels.push(`blocks/${file}`);
