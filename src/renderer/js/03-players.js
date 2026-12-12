@@ -737,7 +737,7 @@ function renderPlayers(){
       x.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
   }
-  if(selectedPlayer){
+  if(selectedPlayer && all.length > 0 && !_playerInspectLoading){
     const still=all.find(p=>(selectedPlayer.uuid&&p.uuid===selectedPlayer.uuid)||(selectedPlayer.name&&String(p.name).toLowerCase()===String(selectedPlayer.name).toLowerCase()));
     if(!still || (!still.online && !still.hasData)){
       deselectPlayer();
@@ -1629,15 +1629,42 @@ $('#pdStatsSearch')?.addEventListener('input', e => {
 // icons:update handler can call it again: tex:// serves a 1x1 placeholder on a cache miss, and
 // that <img> has already fired onload by the time the real armor texture is fetched, so without
 // a rebuild the armor would stay invisible for the rest of the session.
+function build3dEquipmentObj(armor, curData){
+  let equipment={};
+  if(armor&&armor.length>0){
+    equipment.helmet=armor.find(x=>x.slot==='Helmet');
+    equipment.chest=armor.find(x=>x.slot==='Chestplate');
+    equipment.legs=armor.find(x=>x.slot==='Leggings');
+    equipment.boots=armor.find(x=>x.slot==='Boots');
+  }
+  if(curData&&curData.offhand) equipment.offhand=curData.offhand;
+  if(curData&&curData.mainhand){
+    equipment.mainhand=curData.mainhand;
+  }else if(curData&&Array.isArray(curData.inventory)){
+    const selSlot=Number(curData.selectedItemSlot||0);
+    const mh=curData.inventory.find(x=>Number(x.slot)===selSlot);
+    if(mh) equipment.mainhand=mh;
+  }
+  const hasArmor=!!(equipment.helmet||equipment.chest||equipment.legs||equipment.boots);
+  const hasAnyEquip=hasArmor||!!equipment.mainhand||!!equipment.offhand;
+  return { equipment: hasAnyEquip ? equipment : null, hasArmor };
+}
+let _render3dSeq=0;
 async function renderPlayer3D(canvas,status,uuid,name,armor){
+  const req3d=++_render3dSeq;
   const noticeEl=$('#pd3dNotice');
   if(noticeEl){noticeEl.hidden=true;noticeEl.textContent='';noticeEl.removeAttribute('title');}
   if(!canvas||!status)return;
-  status.hidden=false;
-  status.textContent=t('pd.loadingSkin');
-  canvas.style.opacity='0';
+  const playerKey=String(uuid||name||'');
+  const alreadyMounted=canvas._playerRenderer&&canvas._playerKey===playerKey;
+  if(!alreadyMounted){
+    status.hidden=false;
+    status.textContent=t('pd.loadingSkin');
+    canvas.style.opacity='0';
+  }
   let skinRes;
   try{ skinRes=await window.observer.playerSkin(uuid||name, name); }catch{ skinRes=null; }
+  if(req3d!==_render3dSeq)return null;
   const srcBadge=$('#pd3dSkinSource');
   if(srcBadge){
     const srcLabels={fabrictailor:'FabricTailor',skinsrestorer:'SkinsRestorer',skinrestorer:'SkinRestorer',mojang:'Mojang'};
@@ -1648,29 +1675,16 @@ async function renderPlayer3D(canvas,status,uuid,name,armor){
   if(skinRes&&skinRes.ok&&skinRes.dataUri){
     status.hidden=true;
     canvas.style.opacity='1';
-    // Only pass equipment if there is actually armor to render. Passing an empty
-    // object causes the renderer to try loading texture files for 'undefined' materials.
-    let equipment={};
-    if(armor&&armor.length>0){
-      equipment.helmet=armor.find(x=>x.slot==='Helmet');
-      equipment.chest=armor.find(x=>x.slot==='Chestplate');
-      equipment.legs=armor.find(x=>x.slot==='Leggings');
-      equipment.boots=armor.find(x=>x.slot==='Boots');
-    }
     const curData=typeof lastInspectData!=='undefined'?lastInspectData:null;
-    if(curData&&curData.offhand) equipment.offhand=curData.offhand;
-    if(curData&&Array.isArray(curData.inventory)){
-      const selSlot=Number(curData.selectedItemSlot||0);
-      const mh=curData.inventory.find(x=>Number(x.slot)===selSlot);
-      if(mh) equipment.mainhand=mh;
-    }
-    const hasArmor=!!(equipment.helmet||equipment.chest||equipment.legs||equipment.boots);
-    const hasAnyEquip=hasArmor||!!equipment.mainhand||!!equipment.offhand;
-    if(!hasAnyEquip) equipment=null;
+    const { equipment, hasArmor }=build3dEquipmentObj(armor, curData);
     const toggleBtn=$('#pd3dToggleArmor');
     if(toggleBtn){
       toggleBtn.hidden=!hasArmor;
       toggleBtn.classList.add('active');
+    }
+    if(alreadyMounted&&typeof canvas._playerRenderer.setEquipment==='function'){
+      await canvas._playerRenderer.setEquipment(equipment||{});
+      return skinRes.dataUri;
     }
     const armorIssues=new Map();
     const slotLabels={helmet:'Helm',chest:'Chest',legs:'Legs',boots:'Boots'};
@@ -1696,6 +1710,7 @@ async function renderPlayer3D(canvas,status,uuid,name,armor){
       const dimKey=$('#pd3dContainer')?.dataset?.dim||'overworld';
       const rModel=createPlayerRenderer(canvas,skinRes.dataUri,skinRes.model==='slim',equipment,{onArmorStatus,dimension:dimKey,capeUrl:skinRes.capeDataUri||null});
       if(!rModel)throw new Error('WebGL not supported');
+      canvas._playerKey=playerKey;
       const poseSel=$('#pd3dPoseSelect'); if(poseSel) poseSel.value='idle';
       const outerBtn=$('#pd3dOuterToggle'); if(outerBtn) outerBtn.classList.add('active');
       if(toggleBtn&&hasArmor){
@@ -1716,8 +1731,10 @@ async function renderPlayer3D(canvas,status,uuid,name,armor){
   return null;
 }
 let _playerInspectSeq=0;
+let _playerInspectLoading=false;
 async function openPlayerInspector(uuid,name,opts){
   const reqSeq=++_playerInspectSeq;
+  _playerInspectLoading=true;
   opts=opts||{};
   if (!name && uuid) {
     const p = (state.files?.knownPlayers || []).find(x => x.uuid === uuid);
@@ -1740,8 +1757,12 @@ async function openPlayerInspector(uuid,name,opts){
   const offHint=$('#pdOfflineHint');
   if(saveBtn){saveBtn.disabled=state.running;if(state.running)saveBtn.setAttribute('data-tip',t('ply.stopBeforeEdit'));else saveBtn.removeAttribute('data-tip')}
   if(offHint)offHint.textContent=state.running?t('pd.stopToEdit'):'';
-  if(!opts.preserveTab){
-    $('#playerDataForm').hidden=true;$('#playerDataEmpty').hidden=false;$('#playerDataError').textContent=t('ply.loadingData');
+  const formEl=$('#playerDataForm');
+  const alreadyVisible=formEl&&!formEl.hidden;
+  if(!opts.preserveTab&&!alreadyVisible){
+    formEl.hidden=true;$('#playerDataEmpty').hidden=false;$('#playerDataError').textContent=t('ply.loadingData');
+  }else if(formEl){
+    formEl.classList.add('is-loading');
   }
 
   // Header quick action toolbar bindings
@@ -1803,12 +1824,15 @@ async function openPlayerInspector(uuid,name,opts){
   try{r=await window.observer.playerRead(uuid, name)}catch(e){ r={ ok: false, error: t('ply.readError', { m: e?.message || e }) }; }
   if (reqSeq !== _playerInspectSeq || !selectedPlayer || selectedPlayer.name !== name) return;
   if((!r||!r.ok) && !isOnline){
+    _playerInspectLoading=false;
+    $('#playerDataForm')?.classList.remove('is-loading');
+    $('#playerDataForm').hidden=true;$('#playerDataEmpty').hidden=false;
     if(!uuid){ const uuidEl=$('#inspectUuid'); if(uuidEl){ uuidEl.textContent=t('ply.uuidUnknown'); uuidEl.hidden=false; uuidEl.setAttribute('data-tip', t('ply.uuidNone')); uuidEl.onclick=null; } $('#playerDataError').textContent=t('ply.noUuidLong',{n:name}); }
     else { $('#playerDataError').textContent=r?.error||t('ply.unknownReadError'); }
     return;
   }
   const hasDiskData = !!(r && r.ok && r.data);
-  if (r && r.ok && !r.data && !isOnline) { $('#playerDataError').textContent=t('ply.corrupt'); return; }
+  if (r && r.ok && !r.data && !isOnline) { _playerInspectLoading=false; $('#playerDataForm')?.classList.remove('is-loading'); $('#playerDataForm').hidden=true; $('#playerDataEmpty').hidden=false; $('#playerDataError').textContent=t('ply.corrupt'); return; }
   let livePos = [];
   let liveDim = 'minecraft:overworld';
   let liveHp = 20;
@@ -1859,6 +1883,9 @@ async function openPlayerInspector(uuid,name,opts){
     const invSel=$('#invSort');if(invSel)invSel.value='slot';const ecSel=$('#ecSort');if(ecSel)ecSel.value='slot';
     setStatsSubView('stats');
   }
+  if(reqSeq!==_playerInspectSeq)return;
+  _playerInspectLoading=false;
+  $('#playerDataForm')?.classList.remove('is-loading');
   $('#playerDataEmpty').hidden=true;$('#playerDataForm').hidden=false;
   if (!opts.preserveTab) {
     $('#invSwitchInv')?.classList.add('active');$('#invSwitchInv')?.setAttribute('aria-selected','true');$('#invSwitchEnder')?.classList.remove('active');$('#invSwitchEnder')?.setAttribute('aria-selected','false');
@@ -1926,7 +1953,7 @@ async function openPlayerInspector(uuid,name,opts){
   iconEpoch++;
   const selSlot=d.selectedItemSlot??0;
   const mainhand=(d.inventory||[]).find(x=>x.slot===selSlot)||null;
-  lastInspectData={armor:d.armor,offhand:d.offhand,inventory:d.inventory,enderChest:d.enderChest,mainhand,spawnPoint:d.spawnPoint||null,lastDeathLocation:d.lastDeathLocation||null,dimension:d.dimension||'minecraft:overworld',pos:p,advancements:d.advancements||{total:0,done:0,entries:[]}};
+  lastInspectData={armor:d.armor,offhand:d.offhand,inventory:d.inventory,enderChest:d.enderChest,mainhand,selectedItemSlot:selSlot,spawnPoint:d.spawnPoint||null,lastDeathLocation:d.lastDeathLocation||null,dimension:d.dimension||'minecraft:overworld',pos:p,advancements:d.advancements||{total:0,done:0,entries:[]}};
   renderEquipment(d.armor,d.offhand,mainhand);
   renderItemGrid('#hotbarList',d.inventory);renderItemGrid('#inventoryList',d.inventory);renderItemGrid('#enderChestList',d.enderChest);
   renderPdEffects(d.effects);
@@ -2126,9 +2153,16 @@ window.observer.onIconsUpdate((payload) => {
       }
     }
 
-    // Only rebuild the 3D WebGL model when an armor or armor-trim texture actually arrived
-    if (needs3dRebuild && selectedPlayer && !$('#playerDataForm')?.hidden && selectedPlayer.uuid && lastInspectData?.armor?.length) {
-      renderPlayer3D($('#pd3dCanvas'), $('#pd3dStatus'), selectedPlayer.uuid, selectedPlayer.name, lastInspectData.armor);
+    // Smoothly refresh 3D equipment IN PLACE (zero WebGL destroy/flicker!) when armor, trim, or held item arrives
+    const has3dEquip = !!(lastInspectData?.armor?.length || lastInspectData?.mainhand || lastInspectData?.offhand);
+    if (needs3dRebuild && selectedPlayer && !$('#playerDataForm')?.hidden && has3dEquip) {
+      const cv = $('#pd3dCanvas');
+      if (cv && cv._playerRenderer && typeof cv._playerRenderer.setEquipment === 'function') {
+        const { equipment } = build3dEquipmentObj(lastInspectData.armor, lastInspectData);
+        cv._playerRenderer.setEquipment(equipment || {});
+      } else if (selectedPlayer.uuid) {
+        renderPlayer3D(cv, $('#pd3dStatus'), selectedPlayer.uuid, selectedPlayer.name, lastInspectData.armor);
+      }
     }
   }, 240);
 });

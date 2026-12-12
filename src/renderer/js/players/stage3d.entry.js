@@ -575,6 +575,7 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
   let currentAnim = 'idle';
   let capeMode = 'none';
   let disposed = false;
+  let equipGen = 0;
 
   const slotMeshes = {
     Helmet: [],
@@ -672,9 +673,11 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
   }
 
   async function rebuildEquipment(equip) {
+    const myGen = ++equipGen;
+    const isStale = () => disposed || myGen !== equipGen;
     currentEquip = equip || {};
     clearAttachments();
-    if (disposed || !viewer.playerObject || !viewer.playerObject.skin) return;
+    if (isStale() || !viewer.playerObject || !viewer.playerObject.skin) return;
     const skin = viewer.playerObject.skin;
     const armW = isSlim ? 4.05 : 4.95;
     const armOffsetX = isSlim ? 0.5 : 1.0;
@@ -686,8 +689,8 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
         return null;
       }
       const res = await loadPixelTexture(armorTextureUrl(matId, isLegs));
-      if (!res || disposed) {
-        if (!disposed && typeof opts.onArmorStatus === 'function') opts.onArmorStatus(slotKey, 'missing');
+      if (!res || isStale()) {
+        if (!isStale() && typeof opts.onArmorStatus === 'function') opts.onArmorStatus(slotKey, 'missing');
         return null;
       }
       if (typeof opts.onArmorStatus === 'function') opts.onArmorStatus(slotKey, 'ok');
@@ -699,7 +702,8 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
       let trimImg = null;
       if (item?.trim?.pattern) {
         const trimRes = await loadPixelTexture(trimTextureUrl(item.trim.pattern, isLegs));
-        if (trimRes && !disposed) {
+        if (isStale()) return null;
+        if (trimRes) {
           trimImg = trimRes.img;
           try { trimRes.tex.dispose(); } catch {}
         }
@@ -753,15 +757,16 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
       }
     }
 
-    // 1. Helmet (outer armor deformation +1.0 -> 10x10x10, neatly outside skin outer layer 9.0)
+    // 1. Helmet (outer armor deformation +1.0 -> 9.6x9.6x9.6 at exact vanilla pivot [0, 4, 0])
     const helmItem = currentEquip.helmet || currentEquip.Helmet;
     if (helmItem) {
       const loaded = await loadArmorMat(helmItem, false, 'helmet', -3.0, 3);
-      if (loaded) {
-        attachArmorBox(skin.head, 9.6, 9.6, 9.6, 0, 0, 8, 8, 8, loaded, [0, 4.05, 0], 'Helmet', false, 0);
-        attachArmorBox(skin.head, 10.2, 10.2, 10.2, 32, 0, 8, 8, 8, loaded, [0, 4.05, 0], 'Helmet', false, 0.5);
+      if (loaded && !isStale()) {
+        attachArmorBox(skin.head, 9.6, 9.6, 9.6, 0, 0, 8, 8, 8, loaded, [0, 4, 0], 'Helmet', false, 0);
+        attachArmorBox(skin.head, 10.2, 10.2, 10.2, 32, 0, 8, 8, 8, loaded, [0, 4, 0], 'Helmet', false, 0.5);
       }
     }
+    if (isStale()) return;
 
     // 2. Chestplate / Elytra (outer armor deformation: body 9.6x13.4x5.6, sleeves snug to shoulder)
     let hasElytra = false;
@@ -853,8 +858,8 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
 
       const isBlock = HELD_BLOCK_RE.test(shortName);
       let res = await loadPixelTexture(itemTextureUrl(item, isBlock));
-      if (!res && isBlock) res = await loadPixelTexture(itemTextureUrl(item, false));
-      if (!res || disposed) return;
+      if (!res && isBlock && !isStale()) res = await loadPixelTexture(itemTextureUrl(item, false));
+      if (!res || isStale()) return;
       createdTextures.push(res.tex);
 
       const mat = makeCutoutMat(res.tex, 0.4);

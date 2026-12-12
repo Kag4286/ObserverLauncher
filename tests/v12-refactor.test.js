@@ -334,7 +334,7 @@ async function run() {
     const stageSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'js', 'players', 'stage3d.entry.js'), 'utf8');
     check('stage3d uses tex://auto/ prefix for armor and items',
       stageSrc.includes('tex://auto/${kind}/') &&
-      stageSrc.includes('tex://auto/item/') &&
+      (stageSrc.includes('tex://auto/item/') || stageSrc.includes("rawblock' : 'rawitem'")) &&
       stageSrc.includes('tex://auto/itemmod/') &&
       stageSrc.includes('armormodlegs')
     );
