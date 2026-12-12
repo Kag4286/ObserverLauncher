@@ -640,4 +640,4 @@ html.motion-lite .inv-cell.enchanted::after{animation:none}
 }
 .ol-ac-opt:hover,.ol-ac-opt.is-active{background:var(--surface-2);color:var(--text)}
 .ol-ac-opt.is-active{color:var(--brand)}
-\n#playerDataForm.is-loading{opacity:.72;transition:opacity 120ms ease}\n
+#playerDataForm.is-loading{opacity:.72;transition:opacity var(--dur-fast) var(--ease-snap)}
