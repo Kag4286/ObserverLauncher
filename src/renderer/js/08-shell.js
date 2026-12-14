@@ -1018,6 +1018,9 @@ function applyPersonalTheme(cfg,opts={}){
       root.removeAttribute('data-has-wallpaper');
       if(wpLayer) wpLayer.style.backgroundImage='';
     }
+    // v13.2.1: invalidate cached canvas chart colors and redraw so TPS/RAM charts adopt the new theme immediately.
+    if(typeof invalidateChartTheme==='function') invalidateChartTheme();
+    if(typeof drawPerformanceCharts==='function') try{ drawPerformanceCharts(); }catch{}
   };
   const canVt=opts.animate&&typeof document.startViewTransition==='function'&&!root.classList.contains('motion-lite')&&!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   if(canVt){ try{ document.startViewTransition(runApply); }catch{ runApply(); } }

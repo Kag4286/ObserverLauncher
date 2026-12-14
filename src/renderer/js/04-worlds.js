@@ -56,7 +56,7 @@ function renderWorlds(worlds){
     if(!choice)return;
     const dim=choice.toLowerCase().trim();
     if(dim!=='nether'&&dim!=='end')return toast(t('wld.invalidDim'));
-    if(!await confirmDialog({title:t('wld.resetDimTitle'),body:t('wld.resetDimConfirm',{d:dim}),ok:t('wld.resetDimBtn'),danger:true}))return;
+    if(!await confirmDialog({title:t('wld.resetDimTitle'),body:t('wld.resetDimConfirm',{d:esc(dim)}),ok:t('wld.resetDimBtn'),danger:true}))return;
     const r=await window.observer.worldDeleteDimension(w,dim);
     if(!r.ok)return toast(r.error||'Failed');
     toast(t('wld.resetDimSuccess'));
@@ -92,7 +92,7 @@ function renderBackups(items){
     return `<div class="bk-row${i===0?' latest':''}"><span class="bk-dot"></span><div class="bk-main"><b>${esc(fmtBackupDate(x.mtime))}${age?` <small class="bk-age">· ${esc(age)}</small>`:''}</b><small title="${esc(x.name)}">${esc(x.name)}</small></div>${typeTag}${i===0?`<em class="bk-flag">${t('wld.latest')}</em>`:''}<span class="bk-size">${esc(fmtBytes(x.size))}</span><div class="bk-actions"><button class="btn sm secondary" data-reveal-backup="${esc(x.name)}" title="${esc(t('wld.openFolder'))}" aria-label="${esc(t('wld.openFolder'))}">↗</button><button class="btn sm secondary" data-restore="${esc(x.name)}">${t('wld.restore')}</button><button class="btn sm danger-ghost" data-delete="${esc(x.name)}">${t('wld.delete')}</button></div></div>`;
   }).join(''):'';
   $$('[data-reveal-backup]').forEach(b=>b.onclick=()=>window.observer.revealFile?window.observer.revealFile(`observerlauncher-backups/${b.dataset.revealBackup}`):window.observer.openFiles('observerlauncher-backups'));
-  $$('[data-restore]').forEach(b=>b.onclick=async()=>{if(!await confirmDialog({title:t('wld.restore'),body:t('toast.confirmRestore',{n:b.dataset.restore}),ok:t('wld.restore')}))return;const r=await window.observer.restoreBackup(b.dataset.restore);if(!r.ok)return toast(r.error,'error');state.files=r.files;refreshUI();toast(t('toast.backupRestored'),'success')});
+  $$('[data-restore]').forEach(b=>b.onclick=async()=>{if(!await confirmDialog({title:t('wld.restore'),body:t('toast.confirmRestore',{n:esc(b.dataset.restore)}),ok:t('wld.restore')}))return;const r=await window.observer.restoreBackup(b.dataset.restore);if(!r.ok)return toast(r.error,'error');state.files=r.files;refreshUI();toast(t('toast.backupRestored'),'success')});
   $$('[data-delete]').forEach(b=>b.onclick=async()=>{if(!await confirmDialog({title:t('wld.delete'),body:t('wld.confirmDelete'),ok:t('wld.delete'),danger:true}))return;const r=await window.observer.deleteBackup(b.dataset.delete);if(!r.ok)return toast(r.error,'error');state.files=r.files;refreshUI();toast(t('toast.backupDeleted'),'success')});
 }
 // The empty state's own Create button routes to the same handler as the header one.

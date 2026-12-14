@@ -5,6 +5,26 @@ Each version section is written as plain-English release notes and automatically
 
 Older history (v0.1.0 to v11.0.1) is archived in [docs/CHANGELOG-archive.md](docs/CHANGELOG-archive.md).
 
+## [13.2.1] - 2026-12-14
+
+### Bugfixes
+- **1-Click Client `.mrpack` Sync (`client-sync.js`):** Fixed Modrinth CDN detection to read `sourceUrl` (matching the manifest written by Marketplace/Modpacks/Updates) so Modrinth mods export as lightweight index links instead of bundling full `.jar` files into overrides; fixed server-only side filtering to read `env.client` / `env.server`.
+- **120s Auto-Rollback & Version Upgrade Safety (`server-lifecycle.js`, `server-upgrade.js`):** Auto-rollback now triggers strictly on abnormal crash exits (`code !== 0`) rather than clean `/stop` exits (`code === 0`), and MC version upgrades confirm the content-update session immediately so a crash on the new server jar never rolls mods back to the old MC version while keeping the new jar.
+- **Lossless Player Snapshot Restore (`player-snapshots.js`):** Captures and restores raw `Inventory`, `equipment`, and `EnderItems` NBT tags when offline, preserving enchantments, custom names, armor trims, durability, Shulker Box contents, and MC 1.21.5+/26.x `equipment` slots (with an MC 1.21.5+ equipment fallback for legacy snapshots).
+- **World Map, Dropdown, Theme Charts & Worker Polish:**
+  - Stopped `worldmapBiomes` IPC polling loop every 120ms when zoomed out with `truncated: true`.
+  - Returned portalled `.ol-dd-panel` elements back to their owner wrapper on close and garbage-collected orphaned panels on re-render.
+  - Invalidated cached canvas chart colors and redrew Performance charts immediately when switching Personal Themes.
+  - Lazy-initialized the optional World Map tile Web Worker on first call instead of spawning an idle thread at startup.
+- **MCP, Remote UI & Multi-Instance Reliability:**
+  - Synced all MCP prompt templates (`prompts.js`) and `bridge.js` instructions to the active 30-tool set (removing stale references like `plan_modpack`, `explain_crash`, `read_server_log`, `validate_config`), and removed `safe_restart` from `LIFECYCLE_TOOLS` so destroy-tier restarts always require confirmation.
+  - Fixed Remote Web UI `.dot.on` / `.stream-badge.live` status classes, 4-column `.metrics-bar` grid, and `.m-ram*` bar styling.
+  - Updated `headless.js` `stop()` to gracefully shut down every running instance (not just the active one) and ensured `startServerInternal()` auto-detects Java for secondary instances started via Remote UI or MCP.
+
+### Security & CI
+- **IPC & Network Hardening:** `ipc-guard.js` now wraps `ipcMain.on` / `once` (protecting `mcp:confirm-response` and `orphan:resolve`) and fails closed when an event object lacks `senderFrame`; `http.js` now enforces `assertPublicHost(..., { strict: true })` on every download hop; escaped untrusted filenames and player names passed into `confirmDialog()`.
+- **Release Gate:** Updated `.github/workflows/release.yml` to run the full `npm test` suite before building and uploading release installers.
+
 ## [13.2.0] - 2026-12-14
 
 ### What's New: Personal Theme Adjustment & Native Motion 2.5

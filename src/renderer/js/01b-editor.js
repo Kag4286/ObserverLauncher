@@ -196,7 +196,7 @@ function renderFbList(){
     e.stopPropagation();
     const rel=btn.dataset.delRel;
     if(!rel)return;
-    if(!await confirmDialog({title:t('cnt.delete'),body:t('ed.confirmDelete',{p:rel}),ok:t('cnt.delete'),danger:true}))return;
+    if(!await confirmDialog({title:t('cnt.delete'),body:t('ed.confirmDelete',{p:esc(rel)}),ok:t('cnt.delete'),danger:true}))return;
     const r=await window.observer.editorDelete({rel});
     if(!r||!r.ok)return toast((r&&r.error)||t('ed.notFound'),'error');
     edState.files=edState.files.filter(f=>f.path!==rel);

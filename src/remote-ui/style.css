@@ -71,7 +71,7 @@ html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-f
 }
 .brand{display:flex;align-items:center;gap:10px;font:700 15px var(--font-ui);letter-spacing:-.015em;color:var(--text)}
 .dot{width:8px;height:8px;border-radius:999px;background:var(--text-4);flex-shrink:0}
-.dot.ok,.dot.running{background:var(--brand)}
+.dot.ok,.dot.on,.dot.running{background:var(--brand)}
 .dot.warn,.dot.starting{background:var(--warning)}
 .dot.bad,.dot.stopping{background:var(--danger)}
 .top-right{display:flex;align-items:center;gap:var(--space-2);min-width:0}
@@ -80,23 +80,28 @@ html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font-f
   border-radius:var(--r-xs);border:1px solid var(--border);background:var(--surface);
   font:600 11px var(--font-mono);color:var(--text-3);white-space:nowrap;
 }
-.stream-badge.ok,.pill.ok{background:var(--brand-soft);border-color:rgba(34,197,94,.3);color:var(--brand)}
+.stream-badge.ok,.stream-badge.live,.pill.ok{background:var(--brand-soft);border-color:rgba(34,197,94,.3);color:var(--brand)}
 
 /* Main single-column Architectural canvas */
 main{max-width:960px;margin:0 auto;padding:var(--space-6) var(--space-5) var(--space-7);display:flex;flex-direction:column;gap:var(--space-5)}
 
 /* Architectural Telemetry Strip (replaces boxy m-chip tiles) */
 .metrics-bar{
-  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;
   padding:var(--space-3) 0;border-bottom:1px solid var(--border);
 }
-.m-chip{
+@media(max-width:680px){.metrics-bar{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--space-3)}}
+.m-chip,.m-ram{
   padding:var(--space-1) var(--space-4);border-left:1px solid var(--border);
   display:flex;flex-direction:column;gap:3px;min-width:0;
 }
 .m-chip:first-child{border-left:0;padding-left:0}
-.m-chip span{font:600 10px var(--font-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--text-4)}
+.m-chip span,.m-ram .m-lbl{font:600 10px var(--font-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--text-4)}
 .m-chip b{font:600 19px/1.2 var(--font-mono);color:var(--text);font-variant-numeric:tabular-nums}
+.m-ram-head{display:flex;align-items:baseline;justify-content:space-between;gap:var(--space-2)}
+.m-ram-head b{font:600 13px/1.2 var(--font-mono);color:var(--text);font-variant-numeric:tabular-nums}
+.m-ram-track{height:6px;border-radius:99px;background:var(--surface-2);border:1px solid var(--border);overflow:hidden;margin-top:4px}
+.m-ram-fill{height:100%;border-radius:99px;background:var(--brand);transition:width var(--dur-fast) var(--ease-out)}
 
 /* Flattened sections — zero card boxes or elevation shadows */
 .card{

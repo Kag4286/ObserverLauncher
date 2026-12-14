@@ -420,6 +420,10 @@ async function startServerInternal(ctx, settings) {
   const isNative = info.engineType === 'native' || info.software === 'pumpkin' || !!info.nativeBinary || (info.hasPumpkinConfig && !info.jar && !info.launchScript);
   // B5: RAM budget across running instances (Java/JVM only; native Pumpkin bypasses heap budgeting).
   if (!isNative) {
+    // v13.2.1: secondary instances started via Remote UI / MCP / bulk start may not have javaInfo populated yet.
+    if (!ctx.javaInfo || !ctx.javaInfo.ok) {
+      try { ctx.javaInfo = await require('./java.js').detectJava((settings && settings.javaPath) || 'java'); } catch {}
+    }
     const ramCheck = checkRamBudget(ctx, instId, settings);
     if (ramCheck.block) return { ok: false, error: ramCheck.message };
     if (ramCheck.warn) { try { ctx.appendLog(ramCheck.message, 'system'); } catch {} }
@@ -635,15 +639,21 @@ async function startServerInternal(ctx, settings) {
         if (d.rollback) ctx.appendLog(`Stability: ${d.reason} - rollback recommended.`, 'error');
       }
     } catch {}
-    // v6.1.0 C2: Automatic rollback if server crashed shortly after a content update
+    // v6.1.0 C2 / v13.2.1: Automatic rollback ONLY on abnormal crash exit (code !== 0) shortly after a content update.
+    // A clean exit (code === 0, e.g. in-game /stop or scheduled stop) must NOT roll back updated mods.
     try {
       clearTimeout(ctx.stabilityTimer);
-      if (!wasManual && ctx.pendingUpdateSession) {
-        const { rollbackLastUpdate } = require('./content-updates.js');
-        const rb = rollbackLastUpdate(ctx.currentServerPath, ctx.pendingUpdateSession);
-        if (rb && rb.ok && rb.rolledBackCount > 0) {
-          ctx.appendLog(`Stability guard: Server crashed after content update. Rolled back ${rb.rolledBackCount} item(s) to restore stability.`, 'error');
-          if (typeof ctx.send === 'function') ctx.send('content:update-rolled-back', { sessionId: ctx.pendingUpdateSession, rolledBack: rb.rolledBack });
+      if (ctx.pendingUpdateSession) {
+        const isCrashExit = !wasManual && code !== 0;
+        if (isCrashExit) {
+          const { rollbackLastUpdate } = require('./content-updates.js');
+          const rb = rollbackLastUpdate(ctx.currentServerPath, ctx.pendingUpdateSession);
+          if (rb && rb.ok && rb.rolledBackCount > 0) {
+            ctx.appendLog(`Stability guard: Server crashed after content update. Rolled back ${rb.rolledBackCount} item(s) to restore stability.`, 'error');
+            if (typeof ctx.send === 'function') ctx.send('content:update-rolled-back', { sessionId: ctx.pendingUpdateSession, rolledBack: rb.rolledBack });
+          }
+        } else {
+          try { require('./content-updates.js').confirmUpdateSession(ctx.currentServerPath, ctx.pendingUpdateSession); } catch {}
         }
         ctx.pendingUpdateSession = null;
       }

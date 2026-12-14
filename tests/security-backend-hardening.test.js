@@ -133,7 +133,7 @@ function httpReq(port, opts = {}) {
       });
       const dest = path.join(tmpUserData, 'big-cl.bin');
       let err = null;
-      try { await download('https://example.invalid/huge', dest, null, null, { maxBytes: 1024 * 1024 }); } catch (e) { err = e; }
+      try { await download('https://example.invalid/huge', dest, null, null, { maxBytes: 1024 * 1024, lookupFn: async () => [{ address: '93.184.216.34', family: 4 }] }); } catch (e) { err = e; }
       assert.ok(err && /exceeds the/.test(err.message));
       assert.strictEqual(bodyRead, false, 'stream must not be read when Content-Length exceeds maxBytes');
       assert.strictEqual(fs.existsSync(dest + '.part'), false);

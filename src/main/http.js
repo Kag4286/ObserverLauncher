@@ -140,7 +140,7 @@ async function downloadAttempt(url, partPath, onProgress, stallMs, externalSigna
     // permits loopback targets (127.0.0.1 / ::1 / localhost); RFC1918 & metadata IPs remain blocked.
     const { isSafeDownloadUrl, assertPublicHost, isLoopbackUrl } = require('./validate.js');
     const allowLocalhost = !!(opts && opts.allowLocalhost === true);
-    const lookupOpt = opts && typeof opts.lookupFn === 'function' ? { lookupFn: opts.lookupFn } : undefined;
+    const lookupOpt = { strict: true, ...(opts && typeof opts.lookupFn === 'function' ? { lookupFn: opts.lookupFn } : {}) };
     const validateHop = async (targetUrl, isRedirect) => {
       if (allowLocalhost && isLoopbackUrl(targetUrl)) return;
       if (!isSafeDownloadUrl(targetUrl)) {

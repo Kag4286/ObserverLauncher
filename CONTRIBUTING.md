@@ -15,7 +15,7 @@ Thanks for taking a look. This project is small, so the process is intentionally
 npm install
 npm run build:ui # assemble src/renderer/index.html + bundle 3D player stage (runs automatically in prestart/pretest)
 npm start        # launch the app in development mode
-npm test         # unit/regression suite (node tests/run.js - 204 test files)
+npm test         # unit/regression suite (node tests/run.js - 205 test files)
 npm run test:e2e # Playwright smoke tests against the real Electron app
 ```
 

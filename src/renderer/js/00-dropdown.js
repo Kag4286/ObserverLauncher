@@ -79,6 +79,11 @@
     }
     function open(focusList) {
       closeAll(wrap);
+      // v13.2.1: garbage-collect orphaned portalled panels whose owner wrapper was removed by re-render.
+      document.querySelectorAll('body > .ol-dd-panel').forEach(p => {
+        if (!p._olOwner || !p._olOwner.isConnected) p.remove();
+      });
+      panel._olOwner = wrap;
       buildPanel();
       document.body.appendChild(panel); // PORTAL: escape any ancestor stacking/clipping context
       panel.hidden = false;
@@ -93,6 +98,11 @@
       panel.hidden = true;
       btn.setAttribute('aria-expanded', 'false');
       wrap.classList.remove('open');
+      // Return portalled panel back to its wrapper (or remove if wrapper was unmounted) so body never leaks DOM nodes.
+      if (panel.parentNode === document.body) {
+        if (wrap.isConnected) wrap.appendChild(panel);
+        else panel.remove();
+      }
       if (restoreFocus && btn.focus) try { btn.focus(); } catch {}
     }
     function toggle() { panel.hidden ? open(false) : close(false); }

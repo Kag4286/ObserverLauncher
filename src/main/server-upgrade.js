@@ -269,6 +269,14 @@ async function executeUpgrade(ctx, opts = {}, deps = {}) {
     try {
       const applyUpdatesFn = deps.applyUpdates || require('./content-updates.js').applyUpdates;
       const ur = await applyUpdatesFn(root, { version: targetVersion });
+      // v13.2.1: Confirm the content-update session immediately during a MC version upgrade so
+      // a crash on the new server jar never rolls mods back to the OLD MC version while keeping the NEW jar.
+      if (ur && ur.sessionId) {
+        try {
+          const confirmFn = deps.confirmUpdateSession || require('./content-updates.js').confirmUpdateSession;
+          confirmFn(root, ur.sessionId);
+        } catch {}
+      }
       if (ur && Array.isArray(ur.updated)) updatedContent = ur.updated;
       if (ur && Array.isArray(ur.errors)) {
         for (const e of ur.errors) errors.push(e);

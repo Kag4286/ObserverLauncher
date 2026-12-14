@@ -410,10 +410,12 @@ function wmScheduleBiomes() {
 
     if (reqId !== wm.biomeReqSeq) return;
     wm.biomeLoading = false;
-    if (!res || !res.ok || res.truncated) {
+    if (!res || !res.ok) {
       wm.lastBiomeRect = '';
       return;
     }
+    // v13.2.1: keep wm.lastBiomeRect intact when res.truncated is true so zoomed-out idle view
+    // does not spam worldmapBiomes IPC every ~120ms until the user actually pans or zooms.
     wm.biomeTruncated = !!res.truncated;
     wmDrawSoon();
   }, debounceMs);

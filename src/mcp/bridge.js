@@ -65,10 +65,10 @@ const INSTRUCTIONS = [
   'READ tools are free: use them to inspect status, console, players, files, world and performance before acting.',
   'RESOURCES: prefer resources/list + resources/read for polling-free context (observer://server/status, /properties, /console, /diagnosis, observer://metrics/history, /console/tail, /world/players, /instances, observer://guides/mod-stacks). RESOURCE TEMPLATES (resources/templates/list): build observer://instance/{id}/status|console|metrics for ONE instance, and observer://file/{path} to read a server file. SUBSCRIBE with resources/subscribe to get notifications/resources/updated when a resource changes, instead of polling with tools.',
   'PROMPTS: prompts/list exposes ready-made workflows (diagnose_server, optimize_for_ram, explain_last_crash, set_up_paper_for_players, audit_mods, safe_modpack_install, design_modpack). When the user picks one, prompts/get returns the exact message list to follow.',
-  'MOD & MODPACK CURATION: read observer://guides/mod-stacks (or use design_modpack) before recommending mods. search_marketplace, search_modpacks, plan_modpack and assemble_modpack inherit the active server MC version, loader and default kind (mod vs plugin) when omitted. Pass excludeClientOnly:true when filtering server mods, inspect sideRequirement (server-only vs both-required vs client-only) and planWarnings in plan_modpack, and check postInstallCompat / check_mod_compat after assemble_modpack.',
+  'MOD & MODPACK CURATION: read observer://guides/mod-stacks (or use design_modpack) before recommending mods. search_marketplace inherits the active server MC version, loader and default kind (mod vs plugin) when omitted. Pass excludeClientOnly:true when filtering server mods, install approved items with install_from_market, and run doctor_report afterwards to verify compatibility.',
   'WRITE tools change the server and require GUI approval unless the user enabled auto-allow-write; DESTROY tools always ask.',
-  'WORKFLOW when something is wrong: call doctor_report (one-shot) or diagnose_server + analyze_console + explain_crash; each check returns a level (ok/warn/error) and a concrete fix.',
-  'SAFE CHANGE: prefer prepare_and_start / safe_restart so a backup is taken and the health checks pass first.',
+  'WORKFLOW when something is wrong: call doctor_report (one-shot) or diagnose_server + analyze_console; each check returns a level (ok/warn/error) and a concrete fix.',
+  'SAFE CHANGE: prefer safe_restart (backs up, stops, and restarts with confirmation) or create_backup before destructive edits.',
   'You cannot set the server folder over MCP - that is GUI-only. Add/remove instances in the GUI.',
 ].join('\n');
 
@@ -85,7 +85,7 @@ const BUILD_TOOLS = new Set([
 function timeoutForTool(tool) {
   const n = String(tool || '');
   if (BUILD_TOOLS.has(n)) return 600000;
-  if (/^(get_|list_|read_|search_|check_|diagnose_|analyze_|explain_)/.test(n) || n === 'doctor_report' || n === 'propose_fix' || n === 'list_instances' || n === 'get_instance_snapshot' || n === 'list_market_versions' || n === 'plan_modpack') return 30000;
+  if (/^(get_|list_|read_|search_|check_|diagnose_|analyze_)/.test(n) || n === 'doctor_report' || n === 'propose_fix' || n === 'validate_datapack') return 30000;
   return 120000;
 }
 

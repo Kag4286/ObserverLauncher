@@ -8,9 +8,21 @@ permissions:
   contents: write
 
 jobs:
+  # v13.2.1: Gate release builds on the full test suite so a broken tag never publishes installers.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+
   # Builds the installers and creates the DRAFT release (electron-builder's default releaseType).
   # The draft is intentional: review it, then publish manually so a broken build is never live.
   release:
+    needs: test
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:

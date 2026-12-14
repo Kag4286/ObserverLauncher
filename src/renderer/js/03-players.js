@@ -1560,8 +1560,8 @@ async function pdLiveAction(action){
     send(`effect give ${name} ${eff} ${dur} ${lvl-1}`);
   }
   else if(action==='effect-clear'){send(`effect clear ${name}`)}
-  else if(action==='clear'){if(await confirmDialog({title:t('pd.clearInvBtn'),body:t('pd.confirmClear',{n:name}),ok:t('pd.clearInvBtn'),danger:true}))send(`clear ${name}`)}
-  else if(action==='kick'){if(await confirmDialog({title:t('ply.kick'),body:t('ply.confirmKick',{n:name}),ok:t('ply.kick'),danger:true}))send(`kick ${name}`)}
+  else if(action==='clear'){if(await confirmDialog({title:t('pd.clearInvBtn'),body:t('pd.confirmClear',{n:esc(name)}),ok:t('pd.clearInvBtn'),danger:true}))send(`clear ${name}`)}
+  else if(action==='kick'){if(await confirmDialog({title:t('ply.kick'),body:t('ply.confirmKick',{n:esc(name)}),ok:t('ply.kick'),danger:true}))send(`kick ${name}`)}
   else if(action==='tp'){
     const mode=$('#liveTpMode')?.value||'coords';
     if(mode==='player'){
@@ -1844,7 +1844,7 @@ async function openPlayerInspector(uuid,name,opts){
     kickBtn.onclick = () => withBusy(kickBtn, async () => {
       const bad = playerNameError(name);
       if (bad) return toast(bad);
-      if (await confirmDialog({ title: t('ply.kick'), body: t('ply.confirmKick', { n: name }), ok: t('ply.kick'), danger: true })) {
+      if (await confirmDialog({ title: t('ply.kick'), body: t('ply.confirmKick', { n: esc(name) }), ok: t('ply.kick'), danger: true })) {
         command(`kick ${name}`);
       }
     });
@@ -2082,7 +2082,7 @@ $('#playersList').addEventListener('click',async e=>{
       }
       return togglePlayerBan(p,false);
     });
-    if(action==='kick')return withBusy(btn,async()=>{const bad=playerNameError(name);if(bad)return toast(bad);if(await confirmDialog({title:t('ply.kick'),body:t('ply.confirmKick',{n:name}),ok:t('ply.kick'),danger:true}))command(`kick ${name}`)});
+    if(action==='kick')return withBusy(btn,async()=>{const bad=playerNameError(name);if(bad)return toast(bad);if(await confirmDialog({title:t('ply.kick'),body:t('ply.confirmKick',{n:esc(name)}),ok:t('ply.kick'),danger:true}))command(`kick ${name}`)});
     if(action==='inspect')return openPlayerInspector(uuid,name);
   }
   const row=e.target.closest('.player-row');

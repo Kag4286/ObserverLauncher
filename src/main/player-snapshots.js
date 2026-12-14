@@ -190,6 +190,23 @@ function deletePlayerSnapshot(instId, uuid, snapId) {
   }
 }
 
+async function extractRawInventoryNbt(datFile) {
+  try {
+    if (!datFile || !fs.existsSync(datFile)) return null;
+    const parsed = await nbt.parse(fs.readFileSync(datFile));
+    const rv = parsed.parsed?.value || {};
+    const bundle = {};
+    if (rv.Inventory) bundle.Inventory = rv.Inventory;
+    if (rv.equipment) bundle.equipment = rv.equipment;
+    if (rv.EnderItems) bundle.EnderItems = rv.EnderItems;
+    if (!Object.keys(bundle).length) return null;
+    const raw = nbt.writeUncompressed({ type: 'compound', name: '', value: bundle });
+    return zlib.gzipSync(raw).toString('base64');
+  } catch {
+    return null;
+  }
+}
+
 async function capturePlayerSnapshot(ctx, { uuid, name, label } = {}) {
   if (!ctx.currentServerPath) return { ok: false, error: 'Choose a server folder first.' };
   const res = await readPlayerData(ctx.currentServerPath, isSafeUuid(uuid) ? uuid : null, name || undefined);
@@ -199,6 +216,14 @@ async function capturePlayerSnapshot(ctx, { uuid, name, label } = {}) {
   if (!dir) return { ok: false, error: 'Valid player UUID is required to save a snapshot.' };
   fs.mkdirSync(dir, { recursive: true });
   const payload = buildSnapshotPayload(res.data, { uuid: resolvedUuid, name, label });
+  // v13.2.1: preserve full raw NBT tags (Inventory, equipment, EnderItems) so offline restore
+  // keeps enchants, custom names, trims, shulker box contents, and MC 1.21.5+/26.x equipment.
+  try {
+    const files = serverFiles(ctx.currentServerPath);
+    const datFile = findPlayerDataFile(ctx.currentServerPath, files.properties, resolvedUuid, name);
+    const rawNbtBase64 = await extractRawInventoryNbt(datFile);
+    if (rawNbtBase64) payload.rawNbtBase64 = rawNbtBase64;
+  } catch {}
   writeFileAtomic(path.join(dir, `${payload.id}.json`), JSON.stringify(payload, null, 2));
   prunePlayerSnapshots(dir);
   return { ok: true, snapshot: payload };
@@ -278,17 +303,82 @@ async function restorePlayerSnapshot(ctx, { uuid, name, snapId } = {}) {
   const rawBuf = fs.readFileSync(datFile);
   const parsed = await nbt.parse(rawBuf);
   const rootVal = parsed.parsed?.value || {};
-  const nbtItems = [];
-  for (const it of [...(snap.inventory || []), ...(snap.armor || []), ...(snap.offhand ? [{ ...snap.offhand, slot: -106 }] : [])]) {
-    if (!it || !it.id || it.slot === null || it.slot === undefined) continue;
-    nbtItems.push({
-      Slot: { type: 'byte', value: Number(it.slot) },
-      id: { type: 'string', value: String(it.id) },
-      count: { type: 'int', value: Math.max(1, Number(it.count || 1)) },
-      Count: { type: 'byte', value: Math.max(1, Math.min(127, Number(it.count || 1))) },
-    });
+  let restoredCount = 0;
+
+  // v13.2.1: Prefer lossless raw NBT restoration when captured (preserves enchants, trims, shulkers, 1.21.5+ equipment).
+  let appliedRaw = false;
+  if (typeof snap.rawNbtBase64 === 'string' && snap.rawNbtBase64.length > 0) {
+    try {
+      const rawTagBuf = zlib.gunzipSync(Buffer.from(snap.rawNbtBase64, 'base64'));
+      const rawParsed = await nbt.parse(rawTagBuf);
+      const bv = rawParsed.parsed?.value || {};
+      if (bv.Inventory) {
+        rootVal.Inventory = bv.Inventory;
+        restoredCount += Array.isArray(bv.Inventory?.value?.value) ? bv.Inventory.value.value.length : 0;
+      } else {
+        rootVal.Inventory = { type: 'list', value: { type: 'compound', value: [] } };
+      }
+      if (bv.equipment) {
+        rootVal.equipment = bv.equipment;
+        restoredCount += Object.keys(bv.equipment?.value || {}).length;
+      } else if (rootVal.equipment) {
+        rootVal.equipment = { type: 'compound', value: {} };
+      }
+      if (bv.EnderItems) {
+        rootVal.EnderItems = bv.EnderItems;
+      }
+      appliedRaw = true;
+    } catch {}
   }
-  rootVal.Inventory = { type: 'list', value: { type: 'compound', value: nbtItems } };
+
+  if (!appliedRaw) {
+    // Fallback for legacy snapshots without rawNbtBase64; honor MC 1.21.5+/26.x equipment compound.
+    const dataVer = Number(rootVal.DataVersion?.value || 0);
+    const usesEquipment = dataVer >= 4325 || !!rootVal.equipment;
+    const EQUIP_KEY = { 100: 'feet', 101: 'legs', 102: 'chest', 103: 'head', '-106': 'offhand' };
+    const nbtItems = [];
+    const equipMap = {};
+    for (const it of [...(snap.inventory || []), ...(snap.armor || []), ...(snap.offhand ? [{ ...snap.offhand, slot: -106 }] : [])]) {
+      if (!it || !it.id || it.slot === null || it.slot === undefined) continue;
+      const sNum = Number(it.slot);
+      const cnt = Math.max(1, Number(it.count || 1));
+      if (usesEquipment && EQUIP_KEY[sNum]) {
+        equipMap[EQUIP_KEY[sNum]] = {
+          type: 'compound',
+          value: {
+            id: { type: 'string', value: String(it.id) },
+            count: { type: 'int', value: cnt },
+          },
+        };
+      } else {
+        nbtItems.push({
+          Slot: { type: 'byte', value: sNum },
+          id: { type: 'string', value: String(it.id) },
+          count: { type: 'int', value: cnt },
+          Count: { type: 'byte', value: Math.max(1, Math.min(127, cnt)) },
+        });
+      }
+      restoredCount++;
+    }
+    rootVal.Inventory = { type: 'list', value: { type: 'compound', value: nbtItems } };
+    if (usesEquipment) {
+      rootVal.equipment = { type: 'compound', value: equipMap };
+    }
+    if (Array.isArray(snap.enderChest)) {
+      rootVal.EnderItems = {
+        type: 'list',
+        value: {
+          type: 'compound',
+          value: snap.enderChest.filter(it => it && it.id && it.slot !== null && it.slot !== undefined).map(it => ({
+            Slot: { type: 'byte', value: Number(it.slot) },
+            id: { type: 'string', value: String(it.id) },
+            count: { type: 'int', value: Math.max(1, Number(it.count || 1)) },
+            Count: { type: 'byte', value: Math.max(1, Math.min(127, Number(it.count || 1))) },
+          })),
+        },
+      };
+    }
+  }
 
   const outNbt = nbt.writeUncompressed(parsed.parsed);
   const outGz = zlib.gzipSync(outNbt);
@@ -298,7 +388,7 @@ async function restorePlayerSnapshot(ctx, { uuid, name, snapId } = {}) {
   fs.copyFileSync(datFile, path.join(backupDir, bakName));
   writeFileAtomic(datFile, outGz);
 
-  return { ok: true, mode: 'offline', restored: nbtItems.length, backup: bakName, snapId };
+  return { ok: true, mode: 'offline', restored: restoredCount, lossless: appliedRaw, backup: bakName, snapId };
 }
 
 module.exports = {

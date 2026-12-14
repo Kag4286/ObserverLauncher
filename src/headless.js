@@ -140,17 +140,28 @@ async function start() {
 // exited, the JVM child would be orphaned (and, as PID 1, this process is also the one that must
 // reap it). So we send the server a graceful `stop`, wait for it to exit, and only then resolve.
 async function stop(ctx) {
-  // Stop the server first (it can take up to ~15s to save and shut down).
+  // v13.2.1: Stop EVERY running instance (not only the active one) so background servers never orphan on shutdown.
+  const stopOneInstance = async () => {
+    if (!ctx.serverProcess || ctx.serverStatus === 'stopped' || ctx.serverStatus === 'stopping') return;
+    ctx.manualStop = true;
+    try { clearTimeout(ctx.restartTimer); } catch {}
+    try { const { sendConsoleCommand } = require('./main/server-lifecycle.js'); await sendConsoleCommand(ctx, 'stop'); }
+    catch { try { if (ctx.serverProcess?.stdin?.writable) ctx.serverProcess.stdin.write('stop\r\n'); } catch {} }
+    const deadline = Date.now() + 15000;
+    while (ctx.serverProcess && Date.now() < deadline) await new Promise(r => setTimeout(r, 300));
+    // Still alive after 15s -> force-kill the tree so the container can exit.
+    if (ctx.serverProcess) { try { require('./main/kill.js').killTree(ctx.serverProcess.pid); } catch {} await new Promise(r => setTimeout(r, 500)); }
+  };
   try {
-    if (ctx.serverProcess && ctx.serverStatus !== 'stopped' && ctx.serverStatus !== 'stopping') {
-      ctx.manualStop = true;
-      try { clearTimeout(ctx.restartTimer); } catch {}
-      try { const { sendConsoleCommand } = require('./main/server-lifecycle.js'); await sendConsoleCommand(ctx, 'stop'); }
-      catch { try { if (ctx.serverProcess?.stdin?.writable) ctx.serverProcess.stdin.write('stop\r\n'); } catch {} }
-      const deadline = Date.now() + 15000;
-      while (ctx.serverProcess && Date.now() < deadline) await new Promise(r => setTimeout(r, 300));
-      // Still alive after 15s -> force-kill the tree so the container can exit.
-      if (ctx.serverProcess) { try { require('./main/kill.js').killTree(ctx.serverProcess.pid); } catch {} await new Promise(r => setTimeout(r, 500)); }
+    const ids = ctx.instances && typeof ctx.instances.keys === 'function' ? [...ctx.instances.keys()] : [];
+    const runningIds = ids.filter(id => {
+      try { return ctx.runInInstance(id, () => !!(ctx.serverProcess && ctx.serverStatus !== 'stopped' && ctx.serverStatus !== 'stopping')); }
+      catch { return false; }
+    });
+    if (runningIds.length) {
+      await Promise.all(runningIds.map(id => Promise.resolve().then(() => ctx.runInInstance(id, stopOneInstance)).catch(() => {})));
+    } else if (ctx.serverProcess && ctx.serverStatus !== 'stopped' && ctx.serverStatus !== 'stopping') {
+      await stopOneInstance();
     }
   } catch {}
   try { stopTunnel(ctx); } catch {}

@@ -131,7 +131,8 @@ function makeMinimalRegionWorld(tmpDir) {
           }
         });
         const destAsync = path.join(tmp, 'async-iter.bin');
-        const sz = await download('https://example.invalid/iter', destAsync);
+        const mockLookup = async () => [{ address: '93.184.216.34', family: 4 }];
+        const sz = await download('https://example.invalid/iter', destAsync, null, null, { lookupFn: mockLookup });
         ck('async-iterator body streams cleanly', sz === a.length + b.length && fs.readFileSync(destAsync).equals(Buffer.concat([a, b])));
 
         // 3b: Stream aborts immediately when maxBytes is exceeded (no full buffering)
@@ -152,7 +153,7 @@ function makeMinimalRegionWorld(tmpDir) {
         });
         const destCap = path.join(tmp, 'capped.bin');
         try {
-          await download('https://example.invalid/huge', destCap, null, null, { maxBytes: 100 * 1024 });
+          await download('https://example.invalid/huge', destCap, null, null, { maxBytes: 100 * 1024, lookupFn: mockLookup });
         } catch (err) {
           maxBytesError = err;
         }

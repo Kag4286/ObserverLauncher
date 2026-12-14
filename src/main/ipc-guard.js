@@ -17,8 +17,10 @@ function normalizeAppUrl(raw) {
 }
 
 function isAllowedSenderFrame(event, allowedUrl) {
-  // Headless mode and unit tests invoke handlers without an Electron IpcMainInvokeEvent.senderFrame.
-  if (!event || !event.senderFrame) return true;
+  // v13.2.1: Fail-closed when running inside Electron or when an event object is present without senderFrame.
+  // Only headless/plain-Node unit tests invoking handlers with no event object bypass frame origin checks.
+  if (!event) return !(process.versions && process.versions.electron);
+  if (!event.senderFrame) return false;
   const url = event.senderFrame.url;
   if (!url) return false;
   const expected = allowedUrl || getAllowedAppUrl();
@@ -47,6 +49,22 @@ function wrapIpcMain(ipcMain, ctx, opts = {}) {
             const wrapped = new Error(cleanMsg);
             if (err && err.code) wrapped.code = err.code;
             throw wrapped;
+          }
+        });
+      }
+      if (prop === 'on' || prop === 'once') {
+        return (channel, fn) => target[prop](channel, (event, ...args) => {
+          if (!isAllowedSenderFrame(event, allowedUrl)) {
+            log.warn('ipc', `Blocked IPC ${prop} "${channel}" from untrusted senderFrame`, {
+              channel,
+              url: String(event?.senderFrame?.url || ''),
+            });
+            return;
+          }
+          try {
+            return ctx.runInInstance(ctx.activeInstanceId, () => fn(event, ...args));
+          } catch (err) {
+            log.error('ipc', `Listener failed on "${channel}"`, err);
           }
         });
       }

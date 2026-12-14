@@ -222,28 +222,34 @@
     }
   });
 
-  // Optional Off-Main-Thread WorldMap Tile Worker bridge
-  try {
-    if (typeof Worker !== 'undefined') {
-      const wmWorker = new Worker('js/worldmap-worker.js');
-      const pending = new Map();
-      let reqSeq = 1;
+  // Optional Off-Main-Thread WorldMap Tile Worker bridge (v13.2.1: lazy-initialized on first call
+  // so booting the app never spawns an idle background Worker thread when World Map is not used).
+  let wmWorker = null;
+  const wmWorkerPending = new Map();
+  let wmWorkerReqSeq = 1;
+  function ensureWmWorker() {
+    if (wmWorker || typeof Worker === 'undefined') return wmWorker;
+    try {
+      wmWorker = new Worker('js/worldmap-worker.js');
       wmWorker.onmessage = (ev) => {
         const d = ev.data || {};
-        const cb = pending.get(d.id);
-        if (cb) { pending.delete(d.id); cb(d); }
+        const cb = wmWorkerPending.get(d.id);
+        if (cb) { wmWorkerPending.delete(d.id); cb(d); }
       };
       wmWorker.onerror = () => {
-        for (const cb of pending.values()) { try { cb(null); } catch {} }
-        pending.clear();
+        for (const cb of wmWorkerPending.values()) { try { cb(null); } catch {} }
+        wmWorkerPending.clear();
       };
-      window.wmRasterTileAsync = (payload) => new Promise((resolve) => {
-        const id = reqSeq++;
-        pending.set(id, resolve);
-        wmWorker.postMessage({ id, ...payload });
-      });
-    }
-  } catch {}
+    } catch { wmWorker = null; }
+    return wmWorker;
+  }
+  window.wmRasterTileAsync = (payload) => new Promise((resolve) => {
+    const w = ensureWmWorker();
+    if (!w) return resolve(null);
+    const id = wmWorkerReqSeq++;
+    wmWorkerPending.set(id, resolve);
+    w.postMessage({ id, ...payload });
+  });
 
   // =========================================================================
   // PILLAR 3: Config Editor 2.0 — Live Lint, Visual/Raw Mode & Snapshot History

@@ -162,7 +162,8 @@ async function callTool(ctx, toolName, args, cfg) {
   // stop/restart/force-stop tools are 'destroy' tier for SAFETY, but they are lifecycle, not data
   // loss, so autoAllowWrite covers them too. Everything else at 'destroy' (delete/restore/apply_fix)
   // still ALWAYS confirms.
-  const LIFECYCLE_TOOLS = new Set(['start_server', 'stop_server', 'force_stop_server', 'safe_restart', 'start_instance', 'stop_instance', 'prepare_and_start']);
+  // v13.2.1: safe_restart is destroy-tier (backs up + stops + restarts) and MUST always require confirmation.
+  const LIFECYCLE_TOOLS = new Set(['start_server', 'stop_server', 'force_stop_server', 'start_instance', 'stop_instance']);
   const lifecycleAutoAllowed = cfg.autoAllowWrite && LIFECYCLE_TOOLS.has(toolName);
   if (args && typeof args === 'object') {
     if (['delete_content', 'toggle_content', 'delete_backup', 'restore_backup', 'extract_datapack', 'validate_datapack'].includes(toolName)) {

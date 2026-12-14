@@ -62,10 +62,10 @@ function shaFile(filePath, algo) {
 }
 
 function classifyModForClient(jarPath, fileName, manifestEntry) {
-  // 1. Check Modrinth manifest side metadata when available
+  // 1. Check Modrinth manifest side metadata when available (marketplace stores env.{client,server})
   if (manifestEntry) {
-    const cs = String(manifestEntry.clientSide || manifestEntry.client_side || '').toLowerCase();
-    const ss = String(manifestEntry.serverSide || manifestEntry.server_side || '').toLowerCase();
+    const cs = String(manifestEntry.env?.client || manifestEntry.clientSide || manifestEntry.client_side || '').toLowerCase();
+    const ss = String(manifestEntry.env?.server || manifestEntry.serverSide || manifestEntry.server_side || '').toLowerCase();
     if (cs === 'unsupported' && ss !== 'unsupported') {
       return { include: false, reason: 'server-only (manifest)', modId: manifestEntry.slug || fileName };
     }
@@ -156,13 +156,14 @@ function planClientMrpack(serverRoot, { settings = {}, dependenciesForFn } = {})
         continue;
       }
 
-      const hasRemoteUrl = mEntry && typeof mEntry.url === 'string' && /^https:\/\/cdn\.modrinth\.com\//i.test(mEntry.url);
+      const remoteUrl = (mEntry && (mEntry.sourceUrl || mEntry.url)) || '';
+      const hasRemoteUrl = typeof remoteUrl === 'string' && /^https:\/\/cdn\.modrinth\.com\//i.test(remoteUrl);
       if (hasRemoteUrl) {
         modrinthMods.push({
           fileName,
           modId: cls.modId,
           name: mEntry.title || cls.name || fileName,
-          url: mEntry.url,
+          url: remoteUrl,
           size: st.size,
           fullPath,
           sha1: mEntry.sha1 || null,
