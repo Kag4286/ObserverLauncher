@@ -128,4 +128,4 @@ function openJar(jarPath) {
   return openJarFromBuffer(buf);
 }
 
-module.exports = { readJarEntry, openJar, openJarFromBuffer, listEntries, findEocd, MAX_ENTRY_BYTES };
+module.exports = { readJarEntry, openJar, openJarFromBuffer, listEntries, readEntryBuffer, findEocd, MAX_ENTRY_BYTES };

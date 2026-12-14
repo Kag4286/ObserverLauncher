@@ -187,6 +187,48 @@ function recommendJvmPreset(opts){
   if(max<4)return 'g1';
   return 'aikar';
 }
+// v13.2.0: keep -Xms/-Xmx inside custom JVM args aligned when the user adjusts RAM controls.
+function syncXmsXmxInArgs(args,minGB,maxGB){
+  let s=String(args||'').trim();
+  if(!s)return '';
+  if(/(?:^|\s)-Xms\d+[GMK]\b/i.test(s)) s=s.replace(/(^|\s)-Xms\d+[GMK]\b/gi,`$1-Xms${minGB}G`);
+  if(/(?:^|\s)-Xmx\d+[GMK]\b/i.test(s)) s=s.replace(/(^|\s)-Xmx\d+[GMK]\b/gi,`$1-Xmx${maxGB}G`);
+  return s.trim();
+}
+// v13.2.0: pure RAM & JVM config analyzer for live health badges and active preset detection.
+function analyzeJvmConfig(opts){
+  const o=opts||{};
+  const minGB=Number(o.minGB)||2;
+  const maxGB=Number(o.maxGB)||6;
+  const sysGB=Number(o.sysGB)||0;
+  const jv=Number(o.javaVersion)||0;
+  const args=String(o.jvmArgs||'').trim();
+  const warnings=[];
+  let level='ok';
+  if(minGB>maxGB){ warnings.push('min_gt_max'); level='bad'; }
+  if(sysGB>0){
+    const pct=(maxGB/sysGB)*100;
+    const freeGB=sysGB-maxGB;
+    if(maxGB>sysGB||freeGB<1){ warnings.push('ram_crit'); level='bad'; }
+    else if(pct>80||freeGB<2){ warnings.push('ram_tight'); if(level==='ok') level='warn'; }
+    else if(pct>65){ if(level==='ok') level='warn'; }
+  }
+  if(args){
+    if(/["'<>|]/.test(args)){ warnings.push('bad_chars'); level='bad'; }
+    if(/-XX:\+UseZGC\b/i.test(args)&&jv>0&&jv<21){ warnings.push('zgc_java'); level='bad'; }
+    if(/-XX:\+UseCompactObjectHeaders\b/i.test(args)&&jv>0&&jv<25){ warnings.push('coh_java'); if(level==='ok') level='warn'; }
+    const xmxMatches=args.match(/(?:^|\s)-Xmx\d+[GMK]\b/gi)||[];
+    if(xmxMatches.length>1){ warnings.push('dup_xmx'); if(level==='ok') level='warn'; }
+  }
+  let activePreset=null;
+  if(args){
+    if(/-Dusing\.aikars\.flags/i.test(args)) activePreset='aikar';
+    else if(/-XX:\+UseZGC\b/i.test(args)) activePreset='zgc';
+    else if(/-XX:\+UseShenandoahGC\b/i.test(args)) activePreset='shenandoah';
+    else if(/-XX:\+UseG1GC\b/i.test(args)) activePreset='g1';
+  }
+  return { level, activePreset, warnings };
+}
 function friendlyError(msg){
   const m=String(msg==null?'':msg);
   for(const [re,key] of _ERR_MAP){ if(re.test(m)){ const s=t(key); if(s!==key) return s; } }

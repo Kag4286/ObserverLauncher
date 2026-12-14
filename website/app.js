@@ -1,8 +1,8 @@
-// ObserverLauncher Website Controller (v13.1.2)
+// ObserverLauncher Website Controller (v13.2.0)
 // Lean, zero-dependency vanilla JS: live GitHub release resolver, desktop showcase switcher,
 // accessible lightbox dialog, Dark/Light theme toggle, EN/VI i18n, and CLI copy.
 (() => {
-  const FALLBACK_VERSION = 'v13.1.2';
+  const FALLBACK_VERSION = 'v13.2.0';
   const REPO_API = 'https://api.github.com/repos/Kag4286/ObserverLauncher/releases/latest';
   const RELEASES_URL = 'https://github.com/Kag4286/ObserverLauncher/releases/latest';
 
@@ -12,6 +12,7 @@
     { src: 'docs/screenshot-player-inspector.png', w: 1920, h: 1080, tabKey: 'shot.2.tab', descKey: 'shot.2.desc', alt: 'ObserverLauncher 3D Player Inspector interface' },
     { src: 'docs/screenshot-content.png', w: 1440, h: 900, tabKey: 'shot.3.tab', descKey: 'shot.3.desc', alt: 'ObserverLauncher Content and Config Editor interface' },
     { src: 'docs/screenshot-performance.png', w: 1440, h: 900, tabKey: 'shot.4.tab', descKey: 'shot.4.desc', alt: 'ObserverLauncher Performance and Spark profiler interface' },
+    { src: 'docs/screenshot-personal-theme.png', w: 1440, h: 900, tabKey: 'shot.5.tab', descKey: 'shot.5.desc', alt: 'ObserverLauncher Personal Theme customization with custom wallpaper' },
   ];
 
   // Resolve asset paths both on GitHub Pages (_site root) and local /website/ preview.
@@ -34,7 +35,7 @@
     });
   }
 
-  const ASSET_VER = '13.1.2';
+  const ASSET_VER = '13.2.0';
   const SUPPORTED_LANGS = ['en', 'vi', 'es', 'pt-BR', 'de', 'ru', 'zh-CN'];
   const localeCache = {};
   let currentLang = (() => {

@@ -235,8 +235,19 @@ details[open]::details-content{block-size:auto;opacity:1;transform:translateY(0)
 }
 details[open] > summary .ov-adv-chevron{transform:rotate(90deg);color:var(--brand)}
 
-/* 9) Micro-tactile press + Hairline Focus Trace */
-.btn:active,.nav-item:active,.filter-chip:active,.seg-switch-btn:active,.row-action:active,.nsw2-row:active,.version-chip:active,.ab-chip:active,.type-chip:active,.quick-chip:active,.ram-preset:active{transform:scale(.988)}
+/* 9) Micro-tactile press + Hairline Focus Trace + Chromium 152 Native Accordions & View Transitions */
+html{interpolate-size:allow-keywords}
+details::details-content{
+  transition:block-size var(--dur-tab) var(--ease-out),content-visibility var(--dur-tab) allow-discrete,opacity var(--dur-fast) var(--ease-snap);
+  overflow:clip;
+}
+details:not([open])::details-content{block-size:0;opacity:0}
+details[open]::details-content{block-size:auto;opacity:1}
+::view-transition-old(root),::view-transition-new(root){
+  animation-duration:var(--dur-tab);
+  animation-timing-function:var(--ease-out);
+}
+.btn:active,.nav-item:active,.filter-chip:active,.seg-switch-btn:active,.row-action:active,.nsw2-row:active,.version-chip:active,.ab-chip:active,.type-chip:active,.quick-chip:active,.ram-preset:active,.theme-preset-card:active{transform:scale(.985)}
 .field-trace{position:relative}
 .field-trace::after{
   content:'';position:absolute;left:0;right:0;bottom:0;height:1.5px;

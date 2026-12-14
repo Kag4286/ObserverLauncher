@@ -5,7 +5,7 @@
 # ObserverLauncher
 
 **Desktop Minecraft server launcher and manager for Windows and Linux.**
-Host Java or Rust servers on your own PC, share with friends without router port forwarding, inspect players in 3D, and explore your world map in one app.
+Host Java or Rust servers on your own PC, share with friends without router port forwarding, inspect players in 3D, prune worlds from a built-in map, and customize the entire app to match your setup.
 
 [![Release](https://img.shields.io/github/v/release/Kag4286/ObserverLauncher?style=flat-square&logo=github&color=347d39)](https://github.com/Kag4286/ObserverLauncher/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Kag4286/ObserverLauncher/total?style=flat-square&logo=github&color=0969da)](https://github.com/Kag4286/ObserverLauncher/releases)
@@ -13,7 +13,7 @@ Host Java or Rust servers on your own PC, share with friends without router port
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache_2.0-blue?style=flat-square&logo=apache)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows_%7C_Linux-2ea44f?style=flat-square&logo=windows&logoColor=white)](https://github.com/Kag4286/ObserverLauncher/releases/latest)
 
-[Releases](https://github.com/Kag4286/ObserverLauncher/releases/latest) · [v12.1.0 Release Notes](docs/release-12.1.0.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Website](https://kag4286.github.io/ObserverLauncher/) · [Releases](https://github.com/Kag4286/ObserverLauncher/releases/latest) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 <br>
 
@@ -26,75 +26,83 @@ Host Java or Rust servers on your own PC, share with friends without router port
 ## Quick Start
 
 1. Download the `.exe` (Windows) or `.AppImage` (Linux) from [Releases](https://github.com/Kag4286/ObserverLauncher/releases/latest).
-2. Pick your language (7 supported) and choose **Beginner** (essentials only) or **Advanced** (full toolset).
-3. Click **Create new server**, pick a folder, and choose a preset or server software (Vanilla, Paper, Purpur, Leaf, Folia, Fabric, Forge, NeoForge, Spigot, Velocity, or Pumpkin).
-4. Click **Start**. Missing Java runtimes (Java 8, 17, 21, or 25) are downloaded and SHA-256 verified automatically. Pumpkin runs natively on Rust without Java.
-5. Share over local Wi-Fi or turn on the built-in **Playit.gg** / **Pinggy** tunnel so friends can join over the internet without port forwarding.
-
-<div align="center">
-  <img src="docs/screenshot-wizard.png" width="850" alt="Create Server Wizard">
-</div>
+2. Pick your language (`en`, `vi`, `es`, `pt-BR`, `de`, `ru`, `zh-CN`) and choose **Beginner** (essentials only) or **Advanced** (full toolset).
+3. Click **Create new server**, pick a folder, and choose a template or server engine (Paper, Purpur, Leaf, Folia, Fabric, NeoForge, Forge, Spigot, Vanilla, Velocity, or Pumpkin).
+4. Click **Start**. Missing Adoptium Temurin JREs (Java 8, 11, 17, 21, or 25) are downloaded and SHA-256 verified automatically by Minecraft version (`<= 1.16.5` -> Java 8, `1.17–1.20.4` -> Java 17, `1.20.5–1.21.x` -> Java 21, `26.x` -> Java 25). Pumpkin runs natively on Rust with zero JVM.
+5. Share over local Wi-Fi or turn on **Quick Share (Pinggy TCP/UDP, zero account)** or **Playit.gg** (portable/service hybrid with 1-click claim) so friends can join over the internet without router port forwarding.
 
 ---
 
 ## Key Features
 
-### Console, Telemetry & Server Doctor
+### Multi-Instance Hosting, Tunnels & Crossplay
+- **Multi-Instance Sidebar:** Run and monitor multiple servers with instance groups, custom avatars/accents, an All-Servers overview table, and Start-All / Stop-All controls.
+- **No-Port-Forward Tunnels:** Instant Java/Bedrock **Quick Share** via Pinggy TCP/UDP (zero account, clean `host:port`, 60-minute countdown, auto-stop on shutdown) or permanent addresses via **Playit.gg** (auto-parses claim URLs and public domains).
+- **Bedrock Crossplay:** Built-in Geyser & Floodgate configuration inspector with 1-click config repair and connection testing.
+
+### Console, Performance, RAM/JVM Studio & Server Doctor
 - **Live Console:** ANSI and Minecraft color formatting, RCON output, `Tab` autocomplete, search highlight, log level filters, command shortcuts, and persistent history.
-- **Performance Charts:** Real-time TPS, MSPT, CPU, and RAM monitoring (Java + Spark + PumpkinMC) backed by a 30-day multi-tier metrics store and anomaly detection.
-- **Server & Crash Doctor:** Scans port conflicts, RAM leaks, crash loops, and missing dependencies, then offers confirmed one-click fixes.
+- **Performance, Lag Spikes & Spark:** Real-time TPS, MSPT, CPU, and RAM charts (Java + Spark + PumpkinMC), 30-day multi-tier metrics store, anomaly and memory-leak detection, automatic **Lag Spike Timeline** capture, and 1-click **Spark Profiler** actions with clickable `spark.lucko.me` links.
+- **Memory & JVM Studio:** Interactive RAM slider, color-coded **System RAM Headroom Meter**, `Min = Max` lock, `2` to `16 GB` presets, and a multi-line JVM argument editor with automatic `-Xms`/`-Xmx` syncing and live Java 8/17/21/25 flag compatibility warnings.
+- **Server & Crash Doctor:** Scans port conflicts, Java version mismatches, RAM leaks, crash loops, and missing dependencies, then offers confirmed 1-click fixes.
 
 <p align="center">
   <img src="docs/screenshot-console.png" width="48%" alt="Live Server Console">
   &nbsp;
-  <img src="docs/screenshot-performance.png" width="48%" alt="Performance Charts">
+  <img src="docs/screenshot-performance.png" width="48%" alt="Performance Charts, Spark Profiler and Lag Spikes">
 </p>
 
-### Mods, Plugins, Modpacks & Datapacks
+### Mods, Plugins, Datapacks & Config Editor 2.0
 - **Integrated Marketplace:** Search and install from Modrinth, Hangar, Spigot, Pumpkin Market (`.wasm`), and CurseForge (with your API key) with loader compatibility checks and recursive dependency resolution.
-- **Content Manager:** Paginated plugins, mods, and datapacks with enable/disable toggles, conflict detection, one-click dependency installs, and 120-second auto-rollback on update crashes.
-- **Datapacks & Modpacks:** Validate `pack.mcmeta`, extract `.zip` datapacks, reorder `level.dat` load order, and import/export Modrinth `.mrpack` bundles.
-- **Config Editors:** Folder tree editor with external-edit conflict protection, `server.properties` visual/raw editor with 20-snapshot diff/restore, and `velocity.toml` proxy routing.
+- **Content Manager:** Paginated plugins, mods, and datapacks with **offline embedded icons** (Fabric, Quilt, Forge, NeoForge, plugins, and datapack `pack.png`), enable/disable toggles, conflict scanning, **Mod Bisect Wizard** (binary-search crash isolation), batch updates, and 120-second auto-rollback on update crashes.
+- **1-Click Client `.mrpack` Sync & Instance Diff:** Export ready-to-play client modpacks for Prism Launcher or Modrinth App (auto-strips server-only mods, embeds `servers.dat` and resource packs), and diff mods, plugins, datapacks, and configs between Test and Live instances.
+- **Config Editor 2.0 & Datapack IDE:** Deep datapack `.mcfunction` discovery, real-time `.yml`/`.toml`/`.json` syntax validation, comment-safe Visual/Raw forms (`paper-world-defaults.yml`, `purpur.yml`, `spigot.yml`, `bukkit.yml`, Geyser), `server.properties` editor with 20-snapshot diff/restore, `velocity.toml` routing, datapack load-order reordering, and Server Resource Pack merger with SHA-1 generation.
 
 <p align="center">
-  <img src="docs/screenshot-content.png" width="48%" alt="Content Manager">
+  <img src="docs/screenshot-content.png" width="48%" alt="Content Manager with Embedded Icons">
   &nbsp;
   <img src="docs/screenshot-marketplace.png" width="48%" alt="Integrated Marketplace">
 </p>
 
-### Player Inspector 3.0 & World Map
-- **3D Player Preview (`skinview3d`):** Portrait 3D stage with Mojang, FabricTailor, and SkinsRestorer (Mod + Plugin) skins, capes, Elytra, animated poses, 3D voxel held items, pixel-art shields, enchanted glint shimmer, leather dyeing, and vanilla/modded armor with full Armor Trim rendering.
-- **Inventory & Stats:** Inspect 9x4 inventories, Ender Chests, inventory snapshots, advancements, status effects, and server leaderboards; edit saved offline stats or run live `/op`, `/tp`, `/kick`, and `/ban` actions.
-- **Built-in World Map:** Renders `.mca` regions directly from disk (biomes, relief, water, structures) with Low-Resource Mode, Cheat Mode toggle, 1:8 Nether coordinate converter, and Xaero/JourneyMap waypoint support.
+### Player Inspector 3.3 & World Map 2.1
+- **3D Player Preview (`skinview3d`):** Accurate vanilla cutout 3D armor across all 11 Armor Trim palettes, enchanted glint, leather dyeing, authentic 3D voxel held items/blocks/shields, capes, Elytra, animated poses, and Mojang / FabricTailor / SkinsRestorer (Mod + Plugin) skin lookup.
+- **Visual Slot Editor & Snapshot Diff:** Inspect and edit Inventory (9x4), Armor, Offhand, and **Ender Chest** slots (live or offline with backup), quick-search items with 256x256 in-game renders, compare 2-point inventory snapshots, view advancements, status effects, and playtime leaderboards, or run live `/op`, `/tp`, `/kick`, and `/ban` actions.
+- **World Map 2.1 & Chunk Pruner Heatmap:** Renders `.mca` regions (MC 1.12 to 26.x) directly from disk in a Web Worker (biomes, relief, water, structures, Last Death, 1:8 Overworld/Nether portals, Xaero/JourneyMap waypoints, Low-Resource Mode, Cheat Mode toggle) with an interactive **Chunk Pruner Heatmap** (paint protect/prune regions + safe pre-prune backup).
 
 <p align="center">
   <img src="docs/screenshot-player-inspector.png" width="48%" alt="Player Inspector 3D Preview">
   &nbsp;
-  <img src="docs/screenshot-inventory.png" width="48%" alt="Player Inventory Matrix">
+  <img src="docs/screenshot-inventory.png" width="48%" alt="Player Inventory and Visual Slot Editor">
 </p>
 
 <div align="center">
-  <img src="docs/screenshot-worldmap.png" width="850" alt="Built-in World Map">
+  <img src="docs/screenshot-worldmap.png" width="850" alt="Built-in World Map and Chunk Pruner">
 </div>
 
-### Worlds, Backups, Automation & Discord
-- **Worlds & Backups:** Manual and scheduled world ZIP backups with atomic restore/rollback, world cloning across instances, Nether/End resets, seed inspection, and offline gamerule editing.
-- **Automation & Crossplay:** Crash auto-restart, daily/weekly schedules with in-game countdowns, Geyser/Floodgate one-click config repair, and Discord Webhooks + Rich Presence.
-- **Beginner & Personalization:** Beginner mode hides advanced tabs; includes 7 UI languages, Lite animation mode, custom server icons, and custom Resource Pack icon/armor support.
+### Worlds, Backups, Personal Themes & Automation
+- **Worlds, Full Snapshots & Guided Upgrades:** Manual and scheduled world backups plus **Full Server Snapshots** (world + mods + configs) with atomic rollback, world cloning across instances, Nether/End resets, seed inspection, offline gamerule editing, and **3-step guided Minecraft version upgrades**.
+- **Personal Theme & Native Motion 2.5:** 5 surface themes (**Obsidian**, **Warm Carbon**, **Midnight Blue**, **OLED Black**, **Soft Light**), OKLCH dynamic accent colors with optional surface tint, local **Custom Background Wallpaper** with blur/dim sliders and frosted cards across every tab, 7 UI languages, Beginner mode, and Lite animation mode.
+- **Automation & Discord:** Crash auto-restart, daily/weekly schedules with in-game countdowns, Discord Rich Embed Webhooks, and local Discord Rich Presence.
+
+<div align="center">
+  <img src="docs/screenshot-personal-theme.png" width="850" alt="Personal Theme Customization with Custom Wallpaper">
+</div>
 
 ---
 
 ## Supported Server Software
 
-| Software | Runtime | Ecosystem |
+| Software | Runtime (by MC version) | Ecosystem |
 |---|---|---|
-| **Paper / Purpur / Leaf / Folia** | Java 17 to 25 | Bukkit, Spigot, Paper plugins |
-| **Fabric / Quilt** | Java 8 to 25 | Fabric & Quilt mods |
-| **Forge / NeoForge** | Java 8 to 25 | Forge & NeoForge mods |
-| **Spigot / CraftBukkit** | Java 8 to 25 (BuildTools) | Bukkit plugins |
+| **Paper / Purpur** | Java 8 to 25 | Bukkit, Spigot, Paper plugins |
+| **Leaf / Folia** | Java 17 to 25 | High-performance / region-threaded plugins |
+| **Fabric** | Java 8 to 25 | Fabric mods (existing Quilt folders also detected) |
+| **NeoForge** | Java 17 to 25 | Modern NeoForge mods (MC 1.20.1+) |
+| **Forge** | Java 8 to 25 | Classic and modern Forge mods |
+| **Spigot** | Full JDK 8 to 25 + Git | Compiles from source via BuildTools |
 | **Vanilla** | Java 8 to 25 | Official Mojang server |
 | **Velocity** | Java 17 to 25 | Multi-server proxy |
-| **Pumpkin** | Rust Native | WASM (`.wasm`) plugins, Java/Bedrock |
+| **Pumpkin** | Rust Native (no JVM) | WASM (`.wasm`) plugins, Java/Bedrock |
 
 ---
 
@@ -102,9 +110,9 @@ Host Java or Rust servers on your own PC, share with friends without router port
 
 All backend modules also run headless (`src/headless.js`) without an Electron window.
 
-- **Headless CLI (`observer`):** Manage servers, logs, metrics, players, backups, modpacks, diagnostics, and Docker exports from your terminal. Run `observer --help` for all commands and flags (`--json`, `--instance <id>`).
-- **Remote Web Dashboard & Prometheus:** Optional loopback HTTP/SSE dashboard with Bearer token auth, rate limiting, and Read-Only mode, plus optional `/metrics` for Grafana. See [docs/remote.md](docs/remote.md).
-- **Docker Export:** Generate `Dockerfile` and `docker-compose.yml` for OpenJDK or Pumpkin servers from **Settings > Advanced** or `observer docker create`. See [docs/docker.md](docs/docker.md).
+- **Headless CLI (`observer`):** Manage servers, logs, properties (`props`), mods/plugins (`content`, `updates`), tunnels (`tunnel`), metrics, players, backups, modpacks, diagnostics, Docker exports, and daemon mode (`headless`) from your terminal. Run `observer --help` for all commands (`--json`, `--instance <id>`).
+- **Remote Web Dashboard & Prometheus:** Optional loopback HTTP/SSE dashboard with Bearer token auth, IP allowlist, rate limiting, and Read-Only mode, plus optional `/metrics` for Grafana. See [docs/remote.md](docs/remote.md).
+- **Docker Export:** Generate `Dockerfile` and `docker-compose.yml` for OpenJDK or Pumpkin servers from **Settings -> Advanced** or `observer docker create`. See [docs/docker.md](docs/docker.md).
 - **Local MCP Server:** Exposes 30 core server-management tools, 10 workflow prompts, resources, and an interactive MCP Apps dashboard (`ui://observerlauncher/dashboard`) over a token-authenticated loopback bridge with tiered confirmations and JSONL audit logging.
 
 <p align="center">
@@ -139,5 +147,5 @@ npm run build:linux # Linux AppImage
 ## Security & License
 
 - **Local-first & zero telemetry:** Network calls only happen for server/mod/Java downloads, Mojang skin lookups, and user-enabled tunnels or webhooks.
-- **Sandboxed renderer & strict guards:** `contextIsolation: true`, `nodeIntegration: false`, canonical path checks (`safeTarget`), ZIP symlink/Zip-Slip checks, SSRF/DNS-rebinding protection (`assertPublicHost`), SHA-256/SHA-1 package verification, and fail-closed loopback RPC auth. See [SECURITY.md](SECURITY.md).
+- **Sandboxed renderer & strict guards:** `contextIsolation: true`, `nodeIntegration: false`, canonical path checks (`safeTarget`), ZIP symlink/Zip-Slip checks, magic-byte image & theme sanitization, SSRF/DNS-rebinding protection (`assertPublicHost`), SHA-256/SHA-1 package verification, and fail-closed loopback RPC auth. See [SECURITY.md](SECURITY.md).
 - **License:** [Apache-2.0](LICENSE). Minecraft is a trademark of Mojang Synergies AB. ObserverLauncher is an independent open-source project and is not affiliated with Mojang or Microsoft.

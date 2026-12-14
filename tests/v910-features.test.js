@@ -311,7 +311,7 @@ function check(name, cond) {
   {
     const readme = fs.readFileSync(path.join(__dirname, '../README.md'), 'utf8');
     const mustContain = [
-      'docs/release-',
+      'kag4286.github.io/ObserverLauncher/',
       'CHANGELOG.md',
       'CONTRIBUTING.md',
       'SECURITY.md',

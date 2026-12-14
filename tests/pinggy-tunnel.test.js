@@ -84,6 +84,10 @@ function restore({ real }) { P.spawnPinggy = real.spawnPinggy; P.findSshBinary =
     f.resolveAddr({ ok: true, address: { proto: 'udp', host: 'bg.run.pinggy-free.link', port: 30099 }, raw: '' });
     const res = await p;
     ok('valid start: ok + address', res.ok === true && /^udp:\/\/bg\.run\.pinggy-free\.link:30099$/.test(res.address));
+    ok('valid start: copyAddress strips scheme & exposes host/port/expiresAt', res.copyAddress === 'bg.run.pinggy-free.link:30099' && res.host === 'bg.run.pinggy-free.link' && res.port === 30099 && res.expiresAt > Date.now());
+    let snap;
+    ctx.runInInstance('B', () => { snap = PT.snapshot(ctx); });
+    ok('snapshot exposes copyAddress, host, port, expiresAt', snap.copyAddress === 'bg.run.pinggy-free.link:30099' && snap.host === 'bg.run.pinggy-free.link' && snap.port === 30099 && snap.expiresAt > Date.now());
     let addr;
     ctx.runInInstance('B', () => { addr = ctx.pinggyAddress; });
     ok('valid start: ctx.pinggyAddress set', addr === 'udp://bg.run.pinggy-free.link:30099');

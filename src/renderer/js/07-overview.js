@@ -80,7 +80,7 @@ function renderPerfDiagnostics(){
   n.querySelectorAll('[data-command]').forEach(b=>b.onclick=()=>command(b.dataset.command));
   n.querySelectorAll('[data-tab-jump]').forEach(b=>b.onclick=()=>switchTab(b.dataset.tabJump));
 }
-function refreshUI(){const s=state.settings||{},f=state.files||{};currentLocale=s.locale||'en';$('#languageSelect').value=currentLocale;applyLocale();$('#serverFolderInput').value=s.serverPath||'';$('#javaPathInput').value=s.javaPath||'';$('#playitPathInput').value=s.playitPath||'';$('#pinggyPathInput').value=s.pinggyPath||'';const tm=$('#tunnelManual');if(tm&&document.activeElement!==tm)tm.value=s.tunnelAddress||'';const cfk=$('#cfKeyInput');if(cfk)cfk.value=s.curseforgeApiKey||'';if($('#autoTunnelInput'))$('#autoTunnelInput').checked=!!s.autoTunnel;const ml=$('#motionLevelSelect');if(ml)ml.value=s.motionLevel||'full';applyMotionLevel(s.motionLevel||'full');if($('#beginnerModeInput'))$('#beginnerModeInput').checked=!!s.beginnerMode;if(typeof applyBeginnerMode==='function')applyBeginnerMode(s.beginnerMode);if($('#worldmapCheatModeInput'))$('#worldmapCheatModeInput').checked=!!s.worldmapCheatMode;if(typeof wmSyncCheatMode==='function')wmSyncCheatMode();if($('#updatePolicySelect'))$('#updatePolicySelect').value=(s.updatePolicy||(s.autoCheckUpdates===false?'off':'ask'));
+function refreshUI(){const s=state.settings||{},f=state.files||{};currentLocale=s.locale||'en';$('#languageSelect').value=currentLocale;applyLocale();$('#serverFolderInput').value=s.serverPath||'';$('#javaPathInput').value=s.javaPath||'';$('#playitPathInput').value=s.playitPath||'';$('#pinggyPathInput').value=s.pinggyPath||'';const tm=$('#tunnelManual');if(tm&&document.activeElement!==tm)tm.value=s.tunnelAddress||'';const cfk=$('#cfKeyInput');if(cfk)cfk.value=s.curseforgeApiKey||'';if($('#autoTunnelInput'))$('#autoTunnelInput').checked=!!s.autoTunnel;if($('#motionLevelSelect')){$('#motionLevelSelect').value=s.motionLevel||'full';applyMotionLevel(s.motionLevel||'full');}if(typeof window.applyPersonalTheme==='function')window.applyPersonalTheme(s,{animate:false});if($('#beginnerModeInput'))$('#beginnerModeInput').checked=!!s.beginnerMode;if(typeof applyBeginnerMode==='function')applyBeginnerMode(s.beginnerMode);if($('#worldmapCheatModeInput'))$('#worldmapCheatModeInput').checked=!!s.worldmapCheatMode;if(typeof wmSyncCheatMode==='function')wmSyncCheatMode();if($('#updatePolicySelect'))$('#updatePolicySelect').value=(s.updatePolicy||(s.autoCheckUpdates===false?'off':'ask'));
   if($('#webhookUrlInput'))$('#webhookUrlInput').value=s.webhookUrl||'';
   if($('#webhookFormatSelect'))$('#webhookFormatSelect').value=s.webhookFormat||'discord';
   if($('#webhookUsernameInput'))$('#webhookUsernameInput').value=s.webhookUsername||'';
@@ -101,7 +101,7 @@ function refreshUI(){const s=state.settings||{},f=state.files||{};currentLocale=
   updatePromStatus();updateDiscordRpcStatus();refreshResourcePackUI();
   {const evs=Array.isArray(s.webhookEvents)?s.webhookEvents:['start','stop','crash'];$$('#webhookEvents input[data-wh-event]').forEach(x=>{x.checked=evs.includes(x.dataset.whEvent)})}if($('#autoTunnelQuick'))$('#autoTunnelQuick').checked=!!s.autoTunnel;$('#memoryMinInput').value=s.memoryMin??2;$('#memoryMaxInput').value=s.memoryMax??6;$('#jvmArgsInput').value=s.jvmArgs||'';$('#autoEulaInput').checked=!!s.autoEula;$('#autoRestartInput').checked=!!s.autoRestart;$('#autoBackupMinutesInput').value=s.autoBackupMinutes??0;if($('#backupRetentionInput'))$('#backupRetentionInput').value=s.backupRetention??10;$('#autoRestartMaxAttemptsInput').value=s.autoRestartMaxAttempts??3;$('#autoRestartDelaySecondsInput').value=s.autoRestartDelaySeconds??5;syncAutoRestartFields();syncBackupChips(s.autoBackupMinutes??0);syncScheduleFields(s);syncMcpFields(s);syncRemoteFields(s);if(state.systemMemoryGB)$('#systemRamHint').textContent=t('ov.systemRam',{n:state.systemMemoryGB});
   // v6.0.0 G1: disable a RAM preset that exceeds the machine's RAM, and reflect the current max.
-  {const sys=state.systemMemoryGB||0;$$('#ramPresets .ram-preset').forEach(b=>{const gb=Number(b.dataset.ram)||0;b.disabled=sys>0&&gb>sys;b.classList.toggle('active',Number($('#memoryMaxInput')?.value)===gb&&Number($('#memoryMinInput')?.value)===gb)})}$('#serverPath').textContent=s.serverPath||t('top.noServer');$('#serverName').textContent=s.serverPath?s.serverPath.split(/[\\/]/).filter(Boolean).pop():t('ov.defaultName');$('#serverHint').textContent=s.serverPath?(state.status==='starting'?t('ov.hintStarting',{n:f.jar||f.launchScript||f.nativeBinary||'server'}):state.status==='stopping'?t('top.stopping'):state.running?t('ov.hintRunning',{n:f.jar||f.launchScript||f.nativeBinary||'server'}):(f.jar?t('ov.hintReady',{n:f.jar}):(f.launchScript?t('ov.hintReady',{n:f.launchScript}):(f.nativeBinary?t('ov.hintReady',{n:f.nativeBinary}):t('ov.hintNone'))))):t('ov.hintSelect');const statusLabel={starting:t('top.starting'),running:t('top.running'),stopping:t('top.stopping'),stopped:t('top.offline')}[state.status||(state.running?'running':'stopped')]||t('top.offline');$('#metricStatus').textContent=statusLabel;$('#statusText').textContent=statusLabel;const sd=$('#statusDot');sd.className='status-dot st-'+(state.status||'stopped');const heroDot=$('#heroDot');if(heroDot)heroDot.className='metric-hero-dot status-dot lg st-'+(state.status||'stopped');if(state.running&&!uptimeStart)uptimeStart=Date.now();if(!state.running)uptimeStart=null;updateUptime();$('#startBtn').disabled=state.status!=='stopped';$('#stopBtn').disabled=!(state.status==='running'||state.status==='starting');
+  if(typeof window.syncRamVisuals==='function')window.syncRamVisuals(false);$('#serverPath').textContent=s.serverPath||t('top.noServer');$('#serverName').textContent=s.serverPath?s.serverPath.split(/[\\/]/).filter(Boolean).pop():t('ov.defaultName');$('#serverHint').textContent=s.serverPath?(state.status==='starting'?t('ov.hintStarting',{n:f.jar||f.launchScript||f.nativeBinary||'server'}):state.status==='stopping'?t('top.stopping'):state.running?t('ov.hintRunning',{n:f.jar||f.launchScript||f.nativeBinary||'server'}):(f.jar?t('ov.hintReady',{n:f.jar}):(f.launchScript?t('ov.hintReady',{n:f.launchScript}):(f.nativeBinary?t('ov.hintReady',{n:f.nativeBinary}):t('ov.hintNone'))))):t('ov.hintSelect');const statusLabel={starting:t('top.starting'),running:t('top.running'),stopping:t('top.stopping'),stopped:t('top.offline')}[state.status||(state.running?'running':'stopped')]||t('top.offline');$('#metricStatus').textContent=statusLabel;$('#statusText').textContent=statusLabel;const sd=$('#statusDot');sd.className='status-dot st-'+(state.status||'stopped');const heroDot=$('#heroDot');if(heroDot)heroDot.className='metric-hero-dot status-dot lg st-'+(state.status||'stopped');if(state.running&&!uptimeStart)uptimeStart=Date.now();if(!state.running)uptimeStart=null;updateUptime();$('#startBtn').disabled=state.status!=='stopped';$('#stopBtn').disabled=!(state.status==='running'||state.status==='starting');
   if(typeof applyBeginnerMode==='function')applyBeginnerMode(state.settings&&state.settings.beginnerMode);
   const proxy=isProxyServer();$('#eulaStatus').textContent=proxy?t('ov.eulaProxy'):(state.eulaAccepted?t('set.eulaOk').replace('✓ ',''):t('ov.eulaPending'));
   $('#worldsProxyNotice').hidden=!proxy;$('#playersProxyNotice').hidden=!proxy;
@@ -468,7 +468,7 @@ $$('.backup-chip-row .filter-chip').forEach(chip=>chip.onclick=()=>{
   $('#autoBackupMinutesInput').value=v;syncBackupChips(Number(v));
 });
 $('#autoBackupCustomInput')?.addEventListener('input',()=>{$('#autoBackupMinutesInput').value=Number($('#autoBackupCustomInput').value)||0});
-function getSettings(){return{serverPath:$('#serverFolderInput').value.trim(),javaPath:$('#javaPathInput').value.trim(),playitPath:$('#playitPathInput').value.trim(),pinggyPath:$('#pinggyPathInput').value.trim(),curseforgeApiKey:($('#cfKeyInput')?.value||'').trim(),autoTunnel:$('#autoTunnelInput')?.checked||false,memoryMin:Number($('#memoryMinInput').value)||2,memoryMax:Number($('#memoryMaxInput').value)||6,jvmArgs:$('#jvmArgsInput').value.trim(),autoEula:$('#autoEulaInput').checked,autoRestart:$('#autoRestartInput').checked,autoRestartMaxAttempts:Number($('#autoRestartMaxAttemptsInput').value)||3,autoRestartDelaySeconds:Number($('#autoRestartDelaySecondsInput').value)||5,autoBackupMinutes:Number($('#autoBackupMinutesInput').value)||0,backupRetention:Number($('#backupRetentionInput').value)||10,scheduleEnabled:$('#scheduleEnabledInput').checked,scheduleStartTime:$('#scheduleStartInput').value||'',scheduleStopTime:$('#scheduleStopInput').value||'',scheduleRestartTime:$('#scheduleRestartInput')?.value||'',scheduleCountdownSec:Number($('#scheduleCountdownSelect')?.value??60),scheduleSkipCountdownIfEmpty:$('#scheduleSkipEmptyInput')?$('#scheduleSkipEmptyInput').checked:true,scheduleRules:_scheduleRulesDraft.map(r=>({...r})),scheduleDays:$$('#scheduleDaysRow .filter-chip.active').map(b=>Number(b.dataset.day)),mcpEnabled:$('#mcpEnabledInput').checked,mcpAutoAllowWrite:$('#mcpAutoWriteInput').checked,mcpReadOnly:$('#mcpReadOnlyInput')?.checked||false,remoteEnabled:$('#remoteEnabledInput')?.checked||false,remoteReadOnly:$('#remoteReadOnlyInput')?.checked||false,remoteAllow:($('#remoteAllowInput')?.value||'').trim(),remotePort:Number($('#remotePortInput')?.value)||0,remoteBind:($('#remoteBindInput')?.value||'').trim(),remoteAllowedHosts:($('#remoteAllowedHostsInput')?.value||'').trim(),motionLevel:$('#motionLevelSelect')?.value||'full',updatePolicy:$('#updatePolicySelect')?.value||'ask',webhookUrl:($('#webhookUrlInput')?.value||'').trim(),webhookEvents:$$('#webhookEvents input[data-wh-event]:checked').map(x=>x.dataset.whEvent),webhookFormat:($('#webhookFormatSelect')?.value||'discord'),webhookUsername:($('#webhookUsernameInput')?.value||'').trim(),webhookCrashMention:($('#webhookCrashMentionInput')?.value||'').trim(),webhookPlayerAvatars:$('#webhookPlayerAvatarsInput')?$('#webhookPlayerAvatarsInput').checked:true,discordRpcEnabled:$('#discordRpcEnabledInput')?.checked||false,discordRpcClientId:($('#discordRpcClientIdInput')?.value||'').trim(),discordRpcShowIdle:$('#discordRpcShowIdleInput')?.checked||false,discordRpcShowServerName:$('#discordRpcShowServerNameInput')?$('#discordRpcShowServerNameInput').checked:true,discordRpcShowPlayers:$('#discordRpcShowPlayersInput')?$('#discordRpcShowPlayersInput').checked:true,prometheusEnabled:$('#prometheusEnabledInput')?.checked||false,prometheusPort:Number(($('#prometheusPortInput')?.value||'').replace(/[^0-9]/g,''))||0,beginnerMode:$('#beginnerModeInput')?.checked||false,worldmapCheatMode:$('#worldmapCheatModeInput')?.checked||false,locale:$('#languageSelect').value}}
+function getSettings(){return{serverPath:$('#serverFolderInput').value.trim(),javaPath:$('#javaPathInput').value.trim(),playitPath:$('#playitPathInput').value.trim(),pinggyPath:$('#pinggyPathInput').value.trim(),curseforgeApiKey:($('#cfKeyInput')?.value||'').trim(),autoTunnel:$('#autoTunnelInput')?.checked||false,memoryMin:Number($('#memoryMinInput').value)||2,memoryMax:Number($('#memoryMaxInput').value)||6,jvmArgs:$('#jvmArgsInput').value.trim(),autoEula:$('#autoEulaInput').checked,autoRestart:$('#autoRestartInput').checked,autoRestartMaxAttempts:Number($('#autoRestartMaxAttemptsInput').value)||3,autoRestartDelaySeconds:Number($('#autoRestartDelaySecondsInput').value)||5,autoBackupMinutes:Number($('#autoBackupMinutesInput').value)||0,backupRetention:Number($('#backupRetentionInput').value)||10,scheduleEnabled:$('#scheduleEnabledInput').checked,scheduleStartTime:$('#scheduleStartInput').value||'',scheduleStopTime:$('#scheduleStopInput').value||'',scheduleRestartTime:$('#scheduleRestartInput')?.value||'',scheduleCountdownSec:Number($('#scheduleCountdownSelect')?.value??60),scheduleSkipCountdownIfEmpty:$('#scheduleSkipEmptyInput')?$('#scheduleSkipEmptyInput').checked:true,scheduleRules:_scheduleRulesDraft.map(r=>({...r})),scheduleDays:$$('#scheduleDaysRow .filter-chip.active').map(b=>Number(b.dataset.day)),mcpEnabled:$('#mcpEnabledInput').checked,mcpAutoAllowWrite:$('#mcpAutoWriteInput').checked,mcpReadOnly:$('#mcpReadOnlyInput')?.checked||false,remoteEnabled:$('#remoteEnabledInput')?.checked||false,remoteReadOnly:$('#remoteReadOnlyInput')?.checked||false,remoteAllow:($('#remoteAllowInput')?.value||'').trim(),remotePort:Number($('#remotePortInput')?.value)||0,remoteBind:($('#remoteBindInput')?.value||'').trim(),remoteAllowedHosts:($('#remoteAllowedHostsInput')?.value||'').trim(),motionLevel:$('#motionLevelSelect')?.value||'full',updatePolicy:$('#updatePolicySelect')?.value||'ask',webhookUrl:($('#webhookUrlInput')?.value||'').trim(),webhookEvents:$$('#webhookEvents input[data-wh-event]:checked').map(x=>x.dataset.whEvent),webhookFormat:($('#webhookFormatSelect')?.value||'discord'),webhookUsername:($('#webhookUsernameInput')?.value||'').trim(),webhookCrashMention:($('#webhookCrashMentionInput')?.value||'').trim(),webhookPlayerAvatars:$('#webhookPlayerAvatarsInput')?$('#webhookPlayerAvatarsInput').checked:true,discordRpcEnabled:$('#discordRpcEnabledInput')?.checked||false,discordRpcClientId:($('#discordRpcClientIdInput')?.value||'').trim(),discordRpcShowIdle:$('#discordRpcShowIdleInput')?.checked||false,discordRpcShowServerName:$('#discordRpcShowServerNameInput')?$('#discordRpcShowServerNameInput').checked:true,discordRpcShowPlayers:$('#discordRpcShowPlayersInput')?$('#discordRpcShowPlayersInput').checked:true,prometheusEnabled:$('#prometheusEnabledInput')?.checked||false,prometheusPort:Number(($('#prometheusPortInput')?.value||'').replace(/[^0-9]/g,''))||0,beginnerMode:$('#beginnerModeInput')?.checked||false,worldmapCheatMode:$('#worldmapCheatModeInput')?.checked||false,themePreset:state.settings?.themePreset||'obsidian',themeAccent:state.settings?.themeAccent||'',themeTint:!!($('#themeTintInput')?$('#themeTintInput').checked:state.settings?.themeTint),themeWallpaper:state.settings?.themeWallpaper||'',themeWallpaperBlur:Number($('#themeWpBlur')?.value??state.settings?.themeWallpaperBlur??8),themeWallpaperDim:Number($('#themeWpDim')?.value??state.settings?.themeWallpaperDim??72),locale:$('#languageSelect').value}}
 // Launcher settings polish: an "unsaved changes" dot on Apply, a folder health line and a live
 // preview of the exact command line the launcher will run for this server.
 let settingsDirty=false;
@@ -829,7 +829,9 @@ document.addEventListener('keydown',e=>{const m=$('#doctorModal');if(!m||m.hidde
 
 // ============ v9.1.0 D3: Guided Minecraft Version Upgrade Assistant ============
 let _upgState={software:null,preflight:null};
+let _upgRunning=false;
 function closeUpgradeModal(){
+  if(_upgRunning)return;
   const m=$('#upgradeModal');if(!m||m.hidden)return;
   m.classList.remove('show');m.hidden=true;
   if(typeof releaseFocus==='function')releaseFocus(m);
@@ -934,7 +936,7 @@ async function runUpgradePreflight(){
       if(jBtn)jBtn.onclick=async()=>{
         jBtn.disabled=true;
         try{
-          const jr=await window.observer.javaAutoInstall();
+          const jr=await window.observer.javaAutoInstall(r.javaRequired||undefined);
           if(jr&&jr.ok){state.java=jr.java||state.java;refreshUI();await runUpgradePreflight();}
           else toast((jr&&jr.error)||'Java install failed','error');
         }finally{jBtn.disabled=false;}
@@ -945,19 +947,19 @@ async function runUpgradePreflight(){
     const cWrap=$('#upgCompatWrap'),cHead=$('#upgCompatHead'),cList=$('#upgCompatList');
     if(cWrap&&cList){
       cWrap.hidden=!compat.length;
-      if(cHead)cHead.textContent=`Compatible (${compat.length})`;
+      if(cHead)cHead.textContent=t('upg.compatHead',{n:compat.length});
       cList.innerHTML=compat.map(x=>`<li class="upg-b-row"><b>${esc(x.title||x.fileName)}</b><span class="mono upg-ver-arrow">${esc(x.fileName)} → ${esc(x.nextVersion||x.nextFileName||'latest')}</span></li>`).join('');
     }
     const iWrap=$('#upgIncompatWrap'),iHead=$('#upgIncompatHead'),iList=$('#upgIncompatList');
     if(iWrap&&iList){
       iWrap.hidden=!incompat.length;
-      if(iHead)iHead.textContent=`Incompatible (${incompat.length})`;
+      if(iHead)iHead.textContent=t('upg.incompatHead',{n:incompat.length});
       iList.innerHTML=incompat.map(x=>`<li class="upg-b-row bad"><b>${esc(x.title||x.fileName)}</b><small>${esc(x.reason||'')}</small></li>`).join('');
     }
     const uWrap=$('#upgUntrackedWrap'),uHead=$('#upgUntrackedHead'),uList=$('#upgUntrackedList');
     if(uWrap&&uList){
       uWrap.hidden=!untracked.length;
-      if(uHead)uHead.textContent=`Untracked / Manual JARs (${untracked.length})`;
+      if(uHead)uHead.textContent=t('upg.untrackedHead',{n:untracked.length});
       uList.innerHTML=untracked.map(x=>`<li class="upg-b-row muted"><b>${esc(x.fileName)}</b><small>${esc(x.kind||'mod')}</small></li>`).join('');
     }
     const disChk=$('#upgOptDisableIncompat');
@@ -981,6 +983,7 @@ async function runUpgradeExecution(){
   if(runBtn)runBtn.disabled=true;
   if(pfBtn)pfBtn.disabled=true;
   if(st)st.textContent=t('upg.running');
+  _upgRunning=true;
   try{
     const r=await window.observer.upgradeRun({
       software:pf.software,
@@ -996,11 +999,24 @@ async function runUpgradeExecution(){
       return toast((r&&r.error)||'Upgrade failed','error');
     }
     if(r.files)state.files=r.files;
+    _upgRunning=false;
     closeUpgradeModal();
     refreshUI();
     toast(t('upg.done',{s:r.software,v:r.targetVersion,u:(r.updatedContent||[]).length}),'success');
-  }finally{if(runBtn)runBtn.disabled=false;if(pfBtn)pfBtn.disabled=false;}
+    if(Array.isArray(r.errors)&&r.errors.length>0){
+      toast(t('upg.partialWarn',{n:r.errors.length}),'warn');
+    }
+  }finally{_upgRunning=false;if(runBtn)runBtn.disabled=false;if(pfBtn)pfBtn.disabled=false;}
 }
+$('#upgVersionSelect')?.addEventListener('change',()=>{
+  _upgState.preflight=null;
+  setUpgStep(1);
+  resetUpgStages();
+  const rep=$('#upgReport'),runBtn=$('#upgRunBtn'),st=$('#upgStatusText');
+  if(rep)rep.hidden=true;
+  if(runBtn)runBtn.disabled=true;
+  if(st)st.textContent='';
+});
 $('#upgradeServerBtn')?.addEventListener('click',openUpgradeModal);
 $('#upgClose')?.addEventListener('click',closeUpgradeModal);
 $('#upgCancelBtn')?.addEventListener('click',closeUpgradeModal);

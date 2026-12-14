@@ -192,6 +192,78 @@
                   </div>
                 </div>
               </div>
+              <!-- Topic 1b: Personal Theme Adjustment (v13.2.0) -->
+              <div class="set-topic" id="personalThemeSection">
+                <div class="set-topic-head">
+                  <div class="sth-icon"><img src="./assets/icons/ui/grid.svg" alt=""></div>
+                  <div class="sth-text">
+                    <h3 data-i18n="thm.title">Personal theme</h3>
+                    <small data-i18n="thm.sub">Customize colors, surface theme, and background wallpaper live</small>
+                  </div>
+                  <button type="button" class="btn secondary sm" id="themeResetBtn" data-i18n="thm.reset" style="margin-left:auto">Reset theme</button>
+                </div>
+                <div class="set-item-row" style="flex-direction:column;align-items:stretch;gap:6px">
+                  <div class="sir-info">
+                    <div class="sir-title" data-i18n="thm.surface">Surface theme</div>
+                  </div>
+                  <div class="theme-preset-grid" id="themePresetGrid" role="radiogroup" aria-label="Surface theme">
+                    <button type="button" class="theme-preset-card active" data-theme-preset="obsidian" role="radio" aria-checked="true"><div class="theme-preset-dots"><i style="background:#0C0D0F"></i><i style="background:#15171B"></i><i style="background:#22C55E"></i></div><span data-i18n="thm.p.obsidian">Obsidian Dark</span></button>
+                    <button type="button" class="theme-preset-card" data-theme-preset="carbon" role="radio" aria-checked="false"><div class="theme-preset-dots"><i style="background:#121110"></i><i style="background:#1D1B18"></i><i style="background:#FFB86B"></i></div><span data-i18n="thm.p.carbon">Warm Carbon</span></button>
+                    <button type="button" class="theme-preset-card" data-theme-preset="midnight" role="radio" aria-checked="false"><div class="theme-preset-dots"><i style="background:#090D16"></i><i style="background:#131B2D"></i><i style="background:#6EA8FE"></i></div><span data-i18n="thm.p.midnight">Midnight Blue</span></button>
+                    <button type="button" class="theme-preset-card" data-theme-preset="oled" role="radio" aria-checked="false"><div class="theme-preset-dots"><i style="background:#000000"></i><i style="background:#0A0B0D"></i><i style="background:#22C55E"></i></div><span data-i18n="thm.p.oled">OLED Black</span></button>
+                    <button type="button" class="theme-preset-card" data-theme-preset="light" role="radio" aria-checked="false"><div class="theme-preset-dots"><i style="background:#F5F4EF"></i><i style="background:#FFFFFF"></i><i style="background:#16A34A"></i></div><span data-i18n="thm.p.light">Soft Light</span></button>
+                  </div>
+                </div>
+                <div class="set-item-row">
+                  <div class="sir-info">
+                    <div class="sir-title" data-i18n="thm.accent">Accent color</div>
+                    <div class="sir-desc" data-i18n="thm.accentSub">Automatically adjusts button contrast for readability.</div>
+                  </div>
+                  <div class="sir-control">
+                    <div class="theme-accent-row" id="themeAccentRow">
+                      <button type="button" class="theme-swatch active" data-accent="" style="background:#22C55E" title="Emerald"></button>
+                      <button type="button" class="theme-swatch" data-accent="#38BDF8" style="background:#38BDF8" title="Sky"></button>
+                      <button type="button" class="theme-swatch" data-accent="#A78BFA" style="background:#A78BFA" title="Violet"></button>
+                      <button type="button" class="theme-swatch" data-accent="#FB7185" style="background:#FB7185" title="Rose"></button>
+                      <button type="button" class="theme-swatch" data-accent="#F59E0B" style="background:#F59E0B" title="Amber"></button>
+                      <button type="button" class="theme-swatch" data-accent="#2DD4BF" style="background:#2DD4BF" title="Teal"></button>
+                      <button type="button" class="theme-swatch" data-accent="#818CF8" style="background:#818CF8" title="Indigo"></button>
+                      <button type="button" class="theme-swatch" data-accent="#FB923C" style="background:#FB923C" title="Coral"></button>
+                      <input type="color" id="themeAccentPicker" class="theme-color-picker" value="#22C55E" aria-label="Custom accent color">
+                    </div>
+                  </div>
+                </div>
+                <div class="set-item-row">
+                  <div class="sir-info">
+                    <div class="sir-title" data-i18n="thm.tint">Subtle surface tint</div>
+                    <div class="sir-desc" data-i18n="thm.tintSub">Blend a touch of your accent color into panels and borders.</div>
+                  </div>
+                  <div class="sir-control">
+                    <label class="switch">
+                      <input type="checkbox" id="themeTintInput" aria-label="Subtle surface tint">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                </div>
+                <div class="set-item-row" style="flex-direction:column;align-items:stretch;gap:8px">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+                    <div class="sir-info">
+                      <div class="sir-title" data-i18n="thm.wp">Background wallpaper</div>
+                      <div class="sir-desc" data-i18n="thm.wpSub">Copied into app data so it stays intact even if you move the original image.</div>
+                    </div>
+                    <div class="sir-control" style="display:flex;gap:8px">
+                      <button type="button" class="btn secondary sm" id="themeWpPickBtn" data-i18n="thm.wpPick">Choose image</button>
+                      <button type="button" class="btn danger-ghost sm" id="themeWpClearBtn" data-i18n="thm.wpClear" hidden>Clear</button>
+                    </div>
+                  </div>
+                  <div class="theme-wp-controls" id="themeWpControls" hidden>
+                    <div class="theme-wp-sliders">
+                      <label class="theme-wp-slider"><span data-i18n="thm.wpBlur">Blur</span><input type="range" id="themeWpBlur" min="0" max="24" step="1" value="8" aria-label="Wallpaper blur"></label>
+                      <label class="theme-wp-slider"><span data-i18n="thm.wpDim">Overlay dim</span><input type="range" id="themeWpDim" min="30" max="92" step="2" value="72" aria-label="Wallpaper overlay dim"></label>
+                    </div>
+                  </div>
+                </div>
+              </div>
               <!-- Topic 2: Instance appearance -->
               <div class="set-topic" id="instAppearanceSection">
                 <div class="set-topic-head">

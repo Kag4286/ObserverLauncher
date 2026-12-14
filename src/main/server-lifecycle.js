@@ -675,8 +675,9 @@ async function startServerInternal(ctx, settings) {
     // (just below) clears the flag, so read it first.
     const restartWith = ctx.restartAfterStop;
     teardown();
-    // SECURITY: never leave the public tunnel up once the server is down.
+    // SECURITY: never leave public tunnels up once the server is down.
     try { require('./tunnel.js').stopTunnel(ctx); } catch {}
+    try { require('./pinggy-tunnel.js').stopPinggy(ctx); } catch {}
     if (restartWith) {
       ctx.appendLog('Restarting server…', 'system');
       startServerInternal(ctx, restartWith).catch(() => {});

@@ -174,10 +174,12 @@
 .content-list .content-row[hidden]{display:none}
 .cr-left{display:flex;align-items:center;gap:var(--space-3);min-width:0;flex:1}
 .cr-glyph{
-  width:28px;height:28px;border-radius:var(--r-xs);border:1px solid var(--border);
+  width:32px;height:32px;border-radius:var(--r-sm);border:1px solid var(--border);
   background:var(--field);display:grid;place-items:center;flex-shrink:0;
   font:600 12px var(--font-mono);color:var(--text-3);overflow:hidden;
 }
+.cr-glyph.has-icon{background:var(--field);border-color:var(--border-strong)}
+.cr-icon-img{width:100%;height:100%;object-fit:cover;display:block}
 .cr-info{min-width:0;flex:1}
 .cr-title-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .cr-title{font:600 13.5px var(--font-ui);color:var(--text)}

@@ -158,7 +158,7 @@ function ok(name, cond) {
       'nswVersionInput',
     ];
     for (const id of labeledIds) {
-      const re = new RegExp(`<input[^>]*\\bid="${id}"[^>]*\\baria-label="[^"]+"`, 'i');
+      const re = new RegExp(`<(?:input|textarea)[^>]*\\bid="${id}"[^>]*\\baria-label="[^"]+"`, 'i');
       ok(`index.html #${id} has aria-label`, re.test(indexHtml));
     }
     ok('onboardingModal has dialog ARIA', /<div id="onboardingModal"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*aria-labelledby="onboardingModalTitle"/.test(indexHtml));

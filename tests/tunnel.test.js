@@ -94,4 +94,13 @@ fs.rmSync(tmp, { force: true });
   }
 }
 
+// --- v13.2.0: Playit stdout claim/address parsing & manual address normalization ---
+ok('parsePlayitOutput detects claim URL', t.parsePlayitOutput('Visit https://playit.gg/claim/ab12cd34 to claim your agent').claimUrl === 'https://playit.gg/claim/ab12cd34');
+ok('parsePlayitOutput ignores evil claim URL', t.parsePlayitOutput('Visit https://evil.com/claim/ab12cd34').claimUrl === null);
+ok('parsePlayitOutput detects gl.joinmc.link address', t.parsePlayitOutput('tunnel => survival-abc.gl.joinmc.link:25565 ready').address === 'survival-abc.gl.joinmc.link:25565');
+ok('parsePlayitOutput detects tun.ply.gg address', t.parsePlayitOutput('assigned kagsmp.tun.ply.gg').address === 'kagsmp.tun.ply.gg');
+ok('parsePlayitOutput ignores bare playit.gg host', t.parsePlayitOutput('Visit https://playit.gg/account/tunnels').address === null);
+ok('normalizeManualAddress strips tcp:// scheme', t.normalizeManualAddress(' tcp://foo.gl.joinmc.link:25565/ ') === 'foo.gl.joinmc.link:25565');
+ok('normalizeManualAddress strips udp:// scheme', t.normalizeManualAddress('udp://bar.run.pinggy-free.link:19132') === 'bar.run.pinggy-free.link:19132');
+
 console.log(`\n${passed} passed, 0 failed`);

@@ -46,17 +46,37 @@ function killChild(ctx) {
   try { child.kill(); } catch {}
 }
 
+const EXPIRE_MS = 60 * 60 * 1000;  // free Pinggy tunnel expires at 60 minutes
+
 function snapshot(ctx) {
-  return { status: ctx.pinggyStatus || 'stopped', address: ctx.pinggyAddress || '', proto: ctx.pinggyProto || null };
+  const host = ctx.pinggyHost || '';
+  const port = ctx.pinggyPort || 0;
+  const copyAddress = (host && port) ? `${host}:${port}` : String(ctx.pinggyAddress || '').replace(/^(?:tcp|udp):\/\//i, '');
+  return {
+    status: ctx.pinggyStatus || 'stopped',
+    address: ctx.pinggyAddress || '',
+    copyAddress,
+    host,
+    port,
+    expiresAt: ctx.pinggyExpiresAt || 0,
+    proto: ctx.pinggyProto || null,
+  };
 }
 function emit(ctx) { try { ctx.send('pinggy:status', snapshot(ctx)); } catch {} }
+
+function resetPinggyFields(ctx, status) {
+  if (status) ctx.pinggyStatus = status;
+  ctx.pinggyAddress = '';
+  ctx.pinggyHost = '';
+  ctx.pinggyPort = 0;
+  ctx.pinggyExpiresAt = 0;
+}
 
 // Stop the tunnel for the CURRENT instance. Safe to call when nothing runs.
 function stopPinggy(ctx) {
   clearRestart(ctx);
   killChild(ctx);
-  ctx.pinggyStatus = 'stopped';
-  ctx.pinggyAddress = '';
+  resetPinggyFields(ctx, 'stopped');
   emit(ctx);
   return { ok: true };
 }
@@ -92,8 +112,7 @@ async function startPinggy(ctx, proto, opts = {}) {
   }
   const port = localPortFor(ctx, kind);
   ctx.pinggyProto = kind;
-  ctx.pinggyStatus = 'starting';
-  ctx.pinggyAddress = '';
+  resetPinggyFields(ctx, 'starting');
   try {
     const msg = opts.internal
       ? `Pinggy tunnel is about to expire; restarting (${kind.toUpperCase()}, local port ${port})...`
@@ -108,8 +127,7 @@ async function startPinggy(ctx, proto, opts = {}) {
     ctx.runInInstance(ownId, () => {
       if (ctx.pinggyStatus === 'starting') {
         killChild(ctx);
-        ctx.pinggyStatus = 'error';
-        ctx.pinggyAddress = '';
+        resetPinggyFields(ctx, 'error');
         try { ctx.appendLog('Pinggy did not return an address in time. Check that ssh works and the network allows port 443.', 'error'); } catch {}
         emit(ctx);
       }
@@ -139,8 +157,7 @@ async function startPinggy(ctx, proto, opts = {}) {
         // 'running' was handled, so a child that exited before the address arrived left the UI
         // stuck on 'starting' forever.
         if (ctx.pinggyStatus === 'starting' || ctx.pinggyStatus === 'running') {
-          ctx.pinggyStatus = 'error';
-          ctx.pinggyAddress = '';
+          resetPinggyFields(ctx, 'error');
           try { ctx.appendLog(`Pinggy tunnel exited unexpectedly (code ${code}). Start it again if Bedrock players need to join.`, 'error'); } catch {}
           emit(ctx);
         }
@@ -168,16 +185,15 @@ async function startPinggy(ctx, proto, opts = {}) {
       return { ok: false, error: (addr && addr.error) || 'Pinggy did not return an address.' };
     }
     const a = addr.address;
+    ctx.pinggyHost = a.host;
+    ctx.pinggyPort = a.port;
+    ctx.pinggyExpiresAt = Date.now() + EXPIRE_MS;
     ctx.pinggyAddress = `${a.proto}://${a.host}:${a.port}`;
     ctx.pinggyStatus = 'running';
-    // NOTE: we do NOT write ctx.pinggyAddress into the Playit tunnelAddress field (review BUG 3):
-    // that field holds the Java TCP address the Playit panel shows, and a scheme'd Pinggy address
-    // would both clobber it and fail the isSafeTunnelAddress validator (review BUG 4). The Pinggy
-    // address is shown from ctx.pinggyAddress while the tunnel runs; it is intentionally NOT
-    // persisted, because the ssh child dies on app quit so a stored address would be stale.
-    try { ctx.appendLog(`Pinggy ${kind.toUpperCase()} tunnel ready: ${ctx.pinggyAddress} (expires in about 60 minutes).`, 'system'); } catch {}
+    const copyAddress = `${a.host}:${a.port}`;
+    try { ctx.appendLog(`Pinggy ${kind.toUpperCase()} tunnel ready: ${copyAddress} (expires in about 60 minutes).`, 'system'); } catch {}
     emit(ctx);
-    try { require('./webhook.js').fireForContext(ctx, { type: 'tunnel', detail: ctx.pinggyAddress }); } catch {}
+    try { require('./webhook.js').fireForContext(ctx, { type: 'tunnel', detail: copyAddress }); } catch {}
     // 55-minute auto-restart, in ownId so it restarts the RIGHT instance.
     clearRestart(ctx);
     ctx.pinggyRestartTimer = setTimeout(() => {
@@ -186,7 +202,7 @@ async function startPinggy(ctx, proto, opts = {}) {
       });
     }, RESTART_MS);
     try { if (ctx.pinggyRestartTimer.unref) ctx.pinggyRestartTimer.unref(); } catch {}
-    return { ok: true, address: ctx.pinggyAddress };
+    return { ok: true, address: ctx.pinggyAddress, copyAddress, host: a.host, port: a.port, expiresAt: ctx.pinggyExpiresAt, proto: kind };
   });
 }
 

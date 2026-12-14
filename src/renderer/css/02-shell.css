@@ -5,7 +5,96 @@
 /* Hide legacy v4 boot curtain & pulse bar if present in DOM while JS finishes migrating */
 .boot-seq,.command-bar-pulse{display:none!important}
 
-.app-shell{display:grid;grid-template-columns:220px 1fr;height:100vh;width:100vw;overflow:hidden;background:var(--bg)}
+.app-shell{position:relative;z-index:1;display:grid;grid-template-columns:220px 1fr;height:100vh;width:100vw;overflow:hidden;background:var(--bg)}
+html[data-has-wallpaper="1"] .app-shell,
+html[data-has-wallpaper="1"] .workspace{background:transparent}
+html[data-has-wallpaper="1"] .rail,
+html[data-has-wallpaper="1"] .command-bar{background:color-mix(in srgb, var(--bg) 76%, transparent);backdrop-filter:blur(12px)}
+html[data-has-wallpaper="1"] .topbar{
+  background:color-mix(in srgb, var(--surface) 78%, transparent);
+  backdrop-filter:blur(12px);
+  border:1px solid var(--border);
+  border-radius:var(--r-lg);
+  padding:var(--space-3) var(--space-5);
+  margin-bottom:var(--space-4);
+}
+html[data-has-wallpaper="1"] .tab-head{
+  background:color-mix(in srgb, var(--surface) 74%, transparent);
+  backdrop-filter:blur(10px);
+  border:1px solid var(--border);
+  border-radius:var(--r);
+  padding:var(--space-2) var(--space-4);
+}
+/* Surfaces that already define their own padding/border/radius */
+html[data-has-wallpaper="1"] .terminal,
+html[data-has-wallpaper="1"] .b-ess-card,
+html[data-has-wallpaper="1"] .beginner-share,
+html[data-has-wallpaper="1"] .players-detail-pane,
+html[data-has-wallpaper="1"] .perf-v13-card,
+html[data-has-wallpaper="1"] .perf-status,
+html[data-has-wallpaper="1"] .perf-alert,
+html[data-has-wallpaper="1"] .wm-toolbar,
+html[data-has-wallpaper="1"] .wm-panel,
+html[data-has-wallpaper="1"] .wm-status-hud,
+html[data-has-wallpaper="1"] .market-card{
+  background:color-mix(in srgb, var(--surface) 82%, transparent);
+  backdrop-filter:blur(10px);
+}
+html[data-has-wallpaper="1"] .terminal-head{
+  background:color-mix(in srgb, var(--bg) 78%, transparent);
+}
+/* Flat collapsible overview cards (summary & body already supply vertical padding) */
+html[data-has-wallpaper="1"] .all-servers,
+html[data-has-wallpaper="1"] .connect-panel,
+html[data-has-wallpaper="1"] .ov-adv{
+  background:color-mix(in srgb, var(--surface) 82%, transparent);
+  backdrop-filter:blur(10px);
+  border:1px solid var(--border);
+  border-radius:var(--r-lg);
+  padding:0 var(--space-5);
+  margin-bottom:var(--space-3);
+}
+/* Flat tab containers promoted to padded frosted cards over custom wallpaper */
+html[data-has-wallpaper="1"] .hero,
+html[data-has-wallpaper="1"] .command-help,
+html[data-has-wallpaper="1"] .players-roster-pane,
+html[data-has-wallpaper="1"] .perf-stats,
+html[data-has-wallpaper="1"] .perf-chart,
+html[data-has-wallpaper="1"] #contentBays,
+html[data-has-wallpaper="1"] #fileBrowser,
+html[data-has-wallpaper="1"] #fileEditor,
+html[data-has-wallpaper="1"] .market-hero,
+html[data-has-wallpaper="1"] .wld-worlds,
+html[data-has-wallpaper="1"] .wld-backups,
+html[data-has-wallpaper="1"] #properties .flat-wrap{
+  background:color-mix(in srgb, var(--surface) 82%, transparent);
+  backdrop-filter:blur(10px);
+  border:1px solid var(--border);
+  border-radius:var(--r-lg);
+  padding:var(--space-4) var(--space-5);
+}
+html[data-has-wallpaper="1"] .hero{margin-bottom:var(--space-4)}
+html[data-has-wallpaper="1"] .perf-details{
+  background:color-mix(in srgb, var(--surface) 80%, transparent);
+  backdrop-filter:blur(10px);
+  border:1px solid var(--border);
+  border-radius:var(--r-lg);
+  padding:var(--space-2) var(--space-5);
+}
+html[data-has-wallpaper="1"] .set-group-card{
+  background:color-mix(in srgb, var(--surface) 82%, transparent);
+  backdrop-filter:blur(10px);
+  border:1px solid var(--border);
+  border-radius:var(--r-lg);
+  padding:var(--space-5);
+}
+html[data-has-wallpaper="1"] .settings-nav{
+  background:color-mix(in srgb, var(--surface) 76%, transparent);
+  backdrop-filter:blur(10px);
+  border:1px solid var(--border);
+  border-radius:var(--r-lg);
+  padding:var(--space-2);
+}
 
 /* ============ LEFT ARCHITECTURAL RAIL ============ */
 .rail{

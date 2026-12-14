@@ -639,54 +639,81 @@ let userSelectedFilter=false;
 const PLAYERS_PAGE_SIZE=14;
 let playerPage=0;
 let playerSearchQuery='';
-// FEATURE: the Players list used to have just one source (online, or offline usercache) — no way to
-// see who's banned or whitelisted, and no clear online/offline split. Now merges 4 sources (live
-// players, usercache, whitelist.json, banned-players.json) into one model keyed by name
-// (case-insensitive), then filters by the selected tab.
+// FEATURE: merges 4 sources (live online players, usercache/playerdata, whitelist.json,
+// banned-players.json, ops.json) into one deduplicated model keyed by BOTH UUID and lowercase name.
+// NOTE: never inject window.wm.players (World Map's disk playerdata list) into liveList, because
+// those include offline players and falsely marked offline players as Online.
+function isUuidHexStub(name, uuid) {
+  if (!name || !uuid) return false;
+  const n = String(name).trim().toLowerCase();
+  const u = String(uuid).trim().toLowerCase();
+  return n.length === 8 && /^[0-9a-f]{8}$/.test(n) && u.startsWith(n);
+}
 function buildPlayerRows(){
   const liveList=(state.running?(state.live?.players||[]):[]).slice();
-  if(state.running&&typeof window.wm!=='undefined'&&Array.isArray(window.wm.players)){
-    for(const wp of window.wm.players){
-      if(!wp) continue;
-      const n=wp.name||wp.uuid;
-      if(n&&!liveList.some(x=>(typeof x==='string'?x:x.name||x.uuid)===n)){
-        liveList.push({name:wp.name||wp.uuid,uuid:wp.uuid});
-      }
-    }
-  }
-  const online=liveList.map(p=>typeof p==='string'?{name:p}:p);
+  const online=liveList.map(p=>typeof p==='string'?{name:p}:p).filter(p=>p&&p.name);
   const known=state.files?.knownPlayers||[]; const whitelist=state.files?.whitelist||[]; const banned=state.files?.banned||[]; const ops=state.files?.ops||[];
-  const byName={}; known.forEach(p=>byName[String(p.name).toLowerCase()]=p);
-  const rows={}; const upsert=(name,patch)=>{const k=String(name).toLowerCase();rows[k]={...(rows[k]||{name}),...patch}};
-  known.forEach(p=>upsert(p.name,{uuid:p.uuid,hasData:p.hasData}));
-  online.forEach(p=>{const k2=byName[String(p.name).toLowerCase()];upsert(p.name,{online:true,uuid:p.uuid||k2?.uuid,hasData:p.hasData??k2?.hasData})});
-  whitelist.forEach(p=>{const k=String(p.name).toLowerCase();upsert(p.name,{uuid:p.uuid||rows[k]?.uuid,whitelisted:true})});
-  banned.forEach(p=>{const k=String(p.name).toLowerCase();upsert(p.name,{uuid:p.uuid||rows[k]?.uuid,banned:true,banReason:p.reason})});
-  ops.forEach(p=>{const k=String(p.name).toLowerCase();upsert(p.name,{uuid:p.uuid||rows[k]?.uuid,op:true})});
-  return Object.values(rows);
+  const rows=[];
+  const byName=new Map();
+  const byUuid=new Map();
+  const upsert=(rawName,patch={})=>{
+    const name=String(rawName||'').trim();
+    const uuid=patch.uuid?String(patch.uuid).trim():null;
+    const nKey=name?name.toLowerCase():'';
+    const uKey=uuid?uuid.toLowerCase():'';
+    let row=(uKey&&byUuid.get(uKey))||(nKey&&byName.get(nKey))||null;
+    if(!row){
+      row={name:name||(uuid?uuid.slice(0,8):'Unknown')};
+      rows.push(row);
+    }
+    // Prefer a real username over an 8-char hex UUID stub (e.g. replace "6c58c566" with "TheBoxKag")
+    if(name && (!row.name || (isUuidHexStub(row.name, row.uuid||uuid) && !isUuidHexStub(name, row.uuid||uuid)))){
+      row.name=name;
+    }
+    if(uuid && !row.uuid) row.uuid=uuid;
+    if(patch.online) row.online=true;
+    if(patch.hasData) row.hasData=true;
+    if(patch.whitelisted) row.whitelisted=true;
+    if(patch.banned){ row.banned=true; if(patch.banReason) row.banReason=patch.banReason; }
+    if(patch.op) row.op=true;
+    if(row.name) byName.set(row.name.toLowerCase(), row);
+    if(nKey) byName.set(nKey, row);
+    if(row.uuid) byUuid.set(row.uuid.toLowerCase(), row);
+  };
+  known.forEach(p=>upsert(p.name,{uuid:p.uuid,hasData:!!p.hasData}));
+  ops.forEach(p=>upsert(p.name,{uuid:p.uuid,op:true}));
+  whitelist.forEach(p=>upsert(p.name,{uuid:p.uuid,whitelisted:true}));
+  banned.forEach(p=>upsert(p.name,{uuid:p.uuid,banned:true,banReason:p.reason}));
+  online.forEach(p=>upsert(p.name,{online:true,uuid:p.uuid,hasData:p.hasData}));
+  rows.sort((a,b)=>(b.online?1:0)-(a.online?1:0)||String(a.name||'').localeCompare(String(b.name||''),undefined,{sensitivity:'base'}));
+  return rows;
 }
 function badgeHtml(p){const b=[];if(p.op)b.push('<span class="player-badge op">OP</span>');if(p.whitelisted)b.push('<span class="player-badge whitelisted">WL</span>');if(p.banned)b.push(`<span class="player-badge banned">${t('ply.bannedBadge')}</span>`);return b.join('')}
 function rowActionBtn(action,label,active,cls='',extra=''){return `<button class="row-action ${cls} ${active?'active':''}" data-row-action="${action}" ${extra}>${label}</button>`}
 let lastPlayersSig='';
+let headAvatarEpoch=0;
 // v6.0.0 Track B: local avatar cache to avoid CSP-blocked external images.
 const headAvatarCache = (window.headAvatarCache = window.headAvatarCache || {});
 const pendingHeadFetches = new Set();
 // A colored square with the player's initial, used whenever no Mojang skin is available
 // (offline UUID, failed fetch). This replaces the faint generic person icon so the roster
 // and inspector header always show a stable, visible face.
-function cropPlayerHead(dataUri, onHeadReady){
-  if(!dataUri) return;
+function cropPlayerHead(dataUri, onHeadReady, onError){
+  if(!dataUri){ if(typeof onError==='function') onError(); return; }
   const img = new Image();
   img.onload = () => {
-    const s = (img.naturalWidth || img.width || 64) / 64;
-    const canvas = document.createElement('canvas');
-    canvas.width = 64; canvas.height = 64;
-    const ctx = canvas.getContext('2d');
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(img, 8 * s, 8 * s, 8 * s, 8 * s, 0, 0, 64, 64);
-    ctx.drawImage(img, 40 * s, 8 * s, 8 * s, 8 * s, 0, 0, 64, 64);
-    onHeadReady(canvas.toDataURL('image/png'));
+    try {
+      const s = (img.naturalWidth || img.width || 64) / 64;
+      const canvas = document.createElement('canvas');
+      canvas.width = 64; canvas.height = 64;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, 8 * s, 8 * s, 8 * s, 8 * s, 0, 0, 64, 64);
+      ctx.drawImage(img, 40 * s, 8 * s, 8 * s, 8 * s, 0, 0, 64, 64);
+      onHeadReady(canvas.toDataURL('image/png'));
+    } catch { if(typeof onError==='function') onError(); }
   };
+  img.onerror = () => { if(typeof onError==='function') onError(); };
   img.src = dataUri;
 }
 function playerInitialsAvatar(name) {
@@ -697,28 +724,41 @@ function playerInitialsAvatar(name) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="6" fill="hsl(${hue},32%,24%)"/><text x="32" y="34" dominant-baseline="central" text-anchor="middle" font-family="system-ui,sans-serif" font-size="28" font-weight="700" fill="hsl(${hue},60%,75%)">${esc(initial)}</text></svg>`;
   return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
 }
+function avatarCacheKey(uuid, name) {
+  const u = uuid ? String(uuid).trim().toLowerCase() : '';
+  if (u) return u;
+  const n = name ? String(name).trim().toLowerCase() : '';
+  return n ? `name:${n}` : '';
+}
+function cacheHeadAvatar(key, uuid, name, headUri) {
+  if (key) headAvatarCache[key] = headUri;
+  if (uuid) headAvatarCache[uuid] = headUri;
+  if (name) headAvatarCache[`name:${String(name).toLowerCase()}`] = headUri;
+  headAvatarEpoch++;
+  if (selectedPlayer && ((uuid && selectedPlayer.uuid && String(selectedPlayer.uuid).toLowerCase() === String(uuid).toLowerCase()) || (name && selectedPlayer.name && String(selectedPlayer.name).toLowerCase() === String(name).toLowerCase()))) {
+    const el = $('#inspectAvatar'); if (el) el.src = headUri;
+  }
+  try { renderPlayers(); } catch {}
+}
 function getHeadAvatarHtml(uuid, name) {
   const fallback = `<img class="player-avatar" src="${playerInitialsAvatar(name)}" alt="">`;
-  if (!uuid) return fallback;
-  if (headAvatarCache[uuid]) return `<img class="player-avatar" src="${headAvatarCache[uuid]}" alt="">`;
-  // Offline UUIDs are no longer short-circuited: the backend now falls back to the user's own
-  // Steve/Alex texture, and the face crop below turns that into a real default avatar.
-  if (!pendingHeadFetches.has(uuid)) {
-    pendingHeadFetches.add(uuid);
-    window.observer.playerSkin(uuid).then(res => {
+  const key = avatarCacheKey(uuid, name);
+  if (!key) return fallback;
+  const cached = headAvatarCache[key] || (uuid && headAvatarCache[uuid]) || (name && headAvatarCache[`name:${String(name).toLowerCase()}`]);
+  if (cached) return `<img class="player-avatar" src="${cached}" alt="">`;
+  if (!pendingHeadFetches.has(key)) {
+    pendingHeadFetches.add(key);
+    window.observer.playerSkin(uuid || name, name).then(res => {
       if (res && res.ok && res.dataUri) {
         cropPlayerHead(res.dataUri, headUri => {
-          headAvatarCache[uuid] = headUri;
-          if (selectedPlayer && (selectedPlayer.uuid === uuid || selectedPlayer.name === uuid)) {
-            const el = $('#inspectAvatar'); if (el) el.src = headUri;
-          }
-          try { renderPlayers(); } catch {}
-        });
+          pendingHeadFetches.delete(key);
+          cacheHeadAvatar(key, uuid, name, headUri);
+        }, () => { pendingHeadFetches.delete(key); });
       } else {
         // Transient failure (network, timeout): allow the next render to retry.
-        pendingHeadFetches.delete(uuid);
+        pendingHeadFetches.delete(key);
       }
-    }).catch(() => { pendingHeadFetches.delete(uuid); });
+    }).catch(() => { pendingHeadFetches.delete(key); });
   }
   return fallback;
 }
@@ -771,7 +811,7 @@ function renderPlayers(){
   // BUGFIX: include the avatar cache size in the signature. getHeadAvatarHtml() fetches the skin
   // asynchronously and then calls renderPlayers() to swap the placeholder for the real face, but the
   // signature did not change, so the early-return below left every row on person.svg forever.
-  const sig=JSON.stringify([currentLocale,playerPage,playerFilter,q,totalPages,list.length,Object.keys(headAvatarCache).length,selectedPlayer?.name,page.map(p=>[p.name,p.uuid,p.online,p.hasData,p.op,p.whitelisted,p.banned])]);
+  const sig=JSON.stringify([currentLocale,playerPage,playerFilter,q,totalPages,list.length,headAvatarEpoch,selectedPlayer?.name,page.map(p=>[p.name,p.uuid,p.online,p.hasData,p.op,p.whitelisted,p.banned])]);
   if(sig===lastPlayersSig)return;
   lastPlayersSig=sig;
   const pager=$('#playersPager');
@@ -1737,8 +1777,12 @@ async function openPlayerInspector(uuid,name,opts){
   _playerInspectLoading=true;
   opts=opts||{};
   if (!name && uuid) {
-    const p = (state.files?.knownPlayers || []).find(x => x.uuid === uuid);
+    const p = buildPlayerRows().find(x => x.uuid && String(x.uuid).toLowerCase() === String(uuid).toLowerCase());
     name = p?.name || (uuid.length >= 8 ? uuid.slice(0, 8) : uuid);
+  }
+  if (!uuid && name) {
+    const p = buildPlayerRows().find(x => x.name && String(x.name).toLowerCase() === String(name).toLowerCase());
+    if (p && p.uuid) uuid = p.uuid;
   }
   selectedPlayer={uuid:uuid||null,name};
   openPlayerInspectModal();
@@ -1773,7 +1817,11 @@ async function openPlayerInspector(uuid,name,opts){
   const refreshBtn = $('#inspectHeaderRefreshBtn');
   if (refreshBtn) {
     refreshBtn.onclick = () => withBusy(refreshBtn, () => {
-      if (uuid) { delete headAvatarCache[uuid]; pendingHeadFetches.delete(uuid); }
+      const k = avatarCacheKey(uuid, name);
+      if (k) { delete headAvatarCache[k]; pendingHeadFetches.delete(k); }
+      if (uuid) { delete headAvatarCache[uuid]; delete headAvatarCache[String(uuid).toLowerCase()]; pendingHeadFetches.delete(uuid); }
+      if (name) { const nk = `name:${String(name).toLowerCase()}`; delete headAvatarCache[nk]; pendingHeadFetches.delete(nk); }
+      headAvatarEpoch++;
       return openPlayerInspector(uuid, name, { preserveTab: true });
     });
   }
@@ -1894,16 +1942,13 @@ async function openPlayerInspector(uuid,name,opts){
   // BUGFIX: the header avatar used an external mc-heads.net URL, which shows a broken image when
   // offline or when that request is slow. Reuse the 8x8 face we already cached for the roster, then
   // the full skin data URI, then the local placeholder, so the header never shows a broken image.
-  $('#inspectAvatar').src = (uuid && headAvatarCache[uuid]) || (name && headAvatarCache[name]) || playerInitialsAvatar(name);
-  if ((!uuid || !headAvatarCache[uuid]) && (!name || !headAvatarCache[name])) {
-    window.observer.playerSkin(uuid || name).then(res => {
+  const avKey = avatarCacheKey(uuid, name);
+  const cachedAv = (avKey && headAvatarCache[avKey]) || (uuid && headAvatarCache[uuid]) || (name && headAvatarCache[`name:${String(name).toLowerCase()}`]);
+  $('#inspectAvatar').src = cachedAv || playerInitialsAvatar(name);
+  if (!cachedAv) {
+    window.observer.playerSkin(uuid || name, name).then(res => {
       if (res && res.ok && res.dataUri) {
-        cropPlayerHead(res.dataUri, headUri => {
-          if (uuid) headAvatarCache[uuid] = headUri;
-          if (name) headAvatarCache[name] = headUri;
-          const el = $('#inspectAvatar'); if (el) el.src = headUri;
-          try { renderPlayers(); } catch {}
-        });
+        cropPlayerHead(res.dataUri, headUri => cacheHeadAvatar(avKey, uuid, name, headUri));
       }
     }).catch(() => {});
   }

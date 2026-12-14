@@ -244,18 +244,138 @@ function parseServiceStatus(text) {
   return m ? m[1].toLowerCase() : null;
 }
 
+// Strip accidental scheme/trailing slash when a user pastes a tunnel address (e.g. tcp://host:port)
+// while still enforcing strict host[:port] validation.
+function normalizeManualAddress(raw) {
+  let s = String(raw == null ? '' : raw).trim();
+  if (!s) return '';
+  s = s.replace(/^(?:tcp|udp):\/\//i, '').replace(/\/+$/, '').trim();
+  return s;
+}
+
+// PURE: parse a Playit agent stdout/stderr line for a claim URL or allocated public tunnel host.
+const PLAYIT_CLAIM_RE = /https:\/\/(?:www\.)?playit\.gg\/claim\/[A-Za-z0-9_-]{4,128}/i;
+const PLAYIT_ADDR_RE = /\b([a-z0-9][a-z0-9-]*\.(?:gl\.joinmc\.link|gl\.at\.ply\.gg|tun\.ply\.gg|joinmc\.link|playit\.gg)(?::\d{1,5})?)\b/i;
+const PLAYIT_NON_TUNNEL_HOSTS = new Set(['playit.gg', 'www.playit.gg', 'api.playit.gg', 'agent.playit.gg', 'dashboard.playit.gg']);
+function parsePlayitOutput(line) {
+  const clean = String(line || '').replace(/\u001b\[[0-9;]*m/g, '');
+  let claimUrl = null;
+  let address = null;
+  const cm = clean.match(PLAYIT_CLAIM_RE);
+  if (cm && isSafePlayitUrl(cm[0])) claimUrl = cm[0];
+  const am = clean.match(PLAYIT_ADDR_RE);
+  if (am) {
+    const cand = am[1];
+    const hostOnly = cand.split(':')[0].toLowerCase();
+    if (!PLAYIT_NON_TUNNEL_HOSTS.has(hostOnly) && isSafeTunnelAddress(cand)) {
+      address = cand;
+    }
+  }
+  return { claimUrl, address };
+}
+
 function tunnelSnapshot(ctx) {
   // The address is stored PER INSTANCE in settings, so read it from there (not the global ctx
   // field) or a switch would show the previous instance's address.
   let address = '';
   try { address = require('./settings.js').loadSettings().tunnelAddress || ''; } catch {}
-  return { status: ctx.tunnelStatus || 'stopped', service: ctx.tunnelService || 'unknown', provider: ctx.tunnelProvider || null, port: resolveTargetPort(ctx), address };
+  const portableAlive = !!(ctx.tunnelProcess && !ctx.tunnelProcess.killed && ctx.tunnelProcess.exitCode == null);
+  return {
+    status: ctx.tunnelStatus || 'stopped',
+    service: ctx.tunnelService || 'unknown',
+    provider: ctx.tunnelProvider || null,
+    port: resolveTargetPort(ctx),
+    address,
+    claimUrl: ctx.tunnelClaimUrl || '',
+    mode: ctx.tunnelMode || (portableAlive ? 'portable' : 'none'),
+    canStop: !!(ctx.tunnelStartedByApp || portableAlive),
+  };
 }
 
-// Ensure the Playit service is running. This is what the "Set up Playit" button does — it does NOT
-// try to discover an address (the dashboard owns that). Never auto-runs; explicit user action only.
+function killManagedPlayit(ctx) {
+  const child = ctx.tunnelProcess;
+  ctx.tunnelProcess = null;
+  if (!child) return;
+  try { if (child.pid) killTree(child.pid); } catch {}
+  try { child.kill(); } catch {}
+}
+
+// Run a portable Playit binary in the foreground as a managed child process (when no system
+// service is installed). Streams stdout/stderr to detect claim URLs and public tunnel addresses.
+function spawnPlayitManaged(ctx, bin) {
+  killManagedPlayit(ctx);
+  let child;
+  try {
+    child = spawn(bin, [], { windowsHide: true });
+  } catch (e) {
+    return { ok: false, error: e?.message || 'Could not start the portable Playit agent.' };
+  }
+  ctx.tunnelProcess = child;
+  ctx.tunnelStartedByApp = true;
+  ctx.tunnelMode = 'portable';
+  ctx.tunnelService = 'running';
+  ctx.tunnelStatus = 'running';
+  ctx.tunnelClaimUrl = '';
+
+  const handleLine = line => {
+    const parsed = parsePlayitOutput(line);
+    if (parsed.claimUrl && parsed.claimUrl !== ctx.tunnelClaimUrl) {
+      ctx.tunnelClaimUrl = parsed.claimUrl;
+      try { ctx.appendLog(`Playit claim link detected: ${parsed.claimUrl}`, 'system'); } catch {}
+      ctx.send('tunnel:status', tunnelSnapshot(ctx));
+    }
+    if (parsed.address) {
+      ctx.tunnelClaimUrl = '';
+      setTunnelAddress(ctx, parsed.address);
+      try { ctx.appendLog(`Playit tunnel address detected: ${parsed.address}`, 'system'); } catch {}
+      ctx.send('tunnel:status', tunnelSnapshot(ctx));
+    }
+  };
+  const attachLineReader = stream => {
+    if (!stream || typeof stream.on !== 'function') return;
+    let carry = '';
+    stream.on('data', chunk => {
+      const parts = (carry + String(chunk)).split(/\r?\n/);
+      carry = parts.pop() || '';
+      for (const line of parts) handleLine(line);
+    });
+  };
+  attachLineReader(child.stdout);
+  attachLineReader(child.stderr);
+  child.on('exit', code => {
+    if (ctx.tunnelProcess !== child) return;
+    ctx.tunnelProcess = null;
+    ctx.tunnelClaimUrl = '';
+    ctx.tunnelMode = 'none';
+    ctx.tunnelService = 'stopped';
+    ctx.tunnelStatus = code && code !== 0 ? 'error' : 'stopped';
+    ctx.tunnelStartedByApp = false;
+    ctx.send('tunnel:status', tunnelSnapshot(ctx));
+  });
+  child.on('error', () => {
+    if (ctx.tunnelProcess !== child) return;
+    ctx.tunnelProcess = null;
+    ctx.tunnelMode = 'none';
+    ctx.tunnelService = 'stopped';
+    ctx.tunnelStatus = 'error';
+    ctx.tunnelStartedByApp = false;
+    ctx.send('tunnel:status', tunnelSnapshot(ctx));
+  });
+  ctx.appendLog('Playit portable agent started. Claim it if prompted, or open playit.gg dashboard to manage tunnels.', 'system');
+  ctx.send('tunnel:status', tunnelSnapshot(ctx));
+  return { ok: true, binary: bin, mode: 'portable' };
+}
+
+// Ensure the Playit agent is running (supports both system service and portable managed binary).
+// Never auto-runs; explicit user action (or autoStartTunnel when enabled) only.
 async function ensurePlayitService(ctx, provider) {
   if (!isValidProvider(provider)) return { ok: false, error: 'Unsupported tunnel provider.' };
+  if (ctx.tunnelProcess && !ctx.tunnelProcess.killed && ctx.tunnelProcess.exitCode == null) {
+    ctx.tunnelStatus = 'running';
+    ctx.tunnelService = 'running';
+    ctx.send('tunnel:status', tunnelSnapshot(ctx));
+    return { ok: true, alreadyRunning: true, mode: 'portable' };
+  }
   let bin = findPlayitBinary();
   if (!bin) {
     ctx.tunnelProvider = provider;
@@ -268,69 +388,82 @@ async function ensurePlayitService(ctx, provider) {
   ctx.tunnelProvider = provider;
   ctx.tunnelStatus = 'starting';
   ctx.send('tunnel:status', tunnelSnapshot(ctx));
-  // Already running? Don't fight it — just report running.
-  const st = runPlayit(bin, ['status']);
+  // Already running as a system service? Don't fight it — just report running.
+  const st = await runPlayitAsync(bin, ['status'], 6000);
   if (st.ok && parseServiceStatus(st.stdout) === 'running') {
+    ctx.tunnelMode = 'service';
     ctx.tunnelService = 'running';
     ctx.tunnelStatus = 'running';
     ctx.appendLog('Playit service is already running.', 'system');
     ctx.send('tunnel:status', tunnelSnapshot(ctx));
-    return { ok: true, alreadyRunning: true, binary: bin };
+    return { ok: true, alreadyRunning: true, binary: bin, mode: 'service' };
   }
-  const start = runPlayit(bin, ['start']);
-  if (!start.ok) {
+  const start = await runPlayitAsync(bin, ['start'], 10000);
+  if (start.ok) {
+    ctx.tunnelStartedByApp = true;
+    ctx.tunnelMode = 'service';
+    ctx.tunnelService = 'running';
+    ctx.tunnelStatus = 'running';
+    ctx.appendLog('Playit service started. Create/see your tunnel on the playit.gg dashboard, then paste the public address into the box.', 'system');
+    ctx.send('tunnel:status', tunnelSnapshot(ctx));
+    return { ok: true, binary: bin, mode: 'service' };
+  }
+  // Portable Playit binaries (downloaded from GitHub) do not install a Windows/systemd service,
+  // so `playit start` exits non-zero. Run the binary directly in managed foreground mode instead.
+  const managed = spawnPlayitManaged(ctx, bin);
+  if (!managed.ok) {
     ctx.tunnelStatus = 'error';
     ctx.send('tunnel:status', tunnelSnapshot(ctx));
-    return { ok: false, error: (start.stderr || start.error || 'Could not start the Playit service.').trim() };
+    return { ok: false, error: managed.error || (start.stderr || start.error || 'Could not start Playit.').trim() };
   }
-  // Remember that WE started it, so we only ever stop a service we own (never one the user runs
-  // themselves for other things).
-  ctx.tunnelStartedByApp = true;
-  ctx.tunnelService = 'running';
-  ctx.tunnelStatus = 'running';
-  ctx.appendLog('Playit service started. Create/see your tunnel on the playit.gg dashboard, then paste the public address into the box.', 'system');
-  ctx.send('tunnel:status', tunnelSnapshot(ctx));
-  return { ok: true, binary: bin };
+  return managed;
 }
 
-// Ask the real service for its state and sync ctx (so the UI pill reflects reality even when the
-// user started the agent themselves, outside the app).
+// Ask the real service (or managed child) for its state and sync ctx.
 async function refreshTunnel(ctx) {
+  if (ctx.tunnelProcess && !ctx.tunnelProcess.killed && ctx.tunnelProcess.exitCode == null) {
+    ctx.tunnelMode = 'portable';
+    ctx.tunnelService = 'running';
+    ctx.tunnelStatus = 'running';
+    return tunnelSnapshot(ctx);
+  }
   // Coalesce overlapping polls: a hung agent can make one call outlive the 15s interval.
   if (ctx.tunnelRefreshing) return tunnelSnapshot(ctx);
   ctx.tunnelRefreshing = true;
   try {
     const bin = findPlayitBinary();
     if (!bin) {
-      ctx.tunnelService = 'not-installed'; ctx.tunnelStatus = 'stopped';
-      // No log here: this runs every 15s and would spam the console (removed once already).
+      ctx.tunnelService = 'not-installed'; ctx.tunnelStatus = 'stopped'; ctx.tunnelMode = 'none';
       return tunnelSnapshot(ctx);
     }
     const st = await runPlayitAsync(bin, ['status'], 8000);
     const phase = st.ok ? parseServiceStatus(st.stdout) : null;
-    if (phase === 'running') { ctx.tunnelService = 'running'; ctx.tunnelStatus = 'running'; }
-    else { ctx.tunnelService = phase || 'stopped'; ctx.tunnelStatus = 'stopped'; }
+    if (phase === 'running') { ctx.tunnelMode = 'service'; ctx.tunnelService = 'running'; ctx.tunnelStatus = 'running'; }
+    else { ctx.tunnelMode = 'none'; ctx.tunnelService = phase || 'stopped'; ctx.tunnelStatus = 'stopped'; }
     return tunnelSnapshot(ctx);
   } finally {
     ctx.tunnelRefreshing = false;
   }
 }
 
-// Stop the background service. SECURITY/SAFETY: only runs `playit stop` if the APP started the
-// service — never kills a Playit service the user runs themselves (it may serve other things).
-// Called on server stop and on app quit.
+// Stop the background service or managed portable child.
+// SECURITY/SAFETY: only stops a service if the APP started it — never kills a user-run service.
 function stopTunnel(ctx) {
-  // M10: drop the calling instance from the daemon-user set. The daemon is GLOBAL — only stop it
-  // when NO instance still wants it AND the app started it (never kill a user-run daemon).
   ctx.tunnelDaemonUsers = TM.removeUser(ctx.tunnelDaemonUsers, ctx.inst());
-  if (TM.shouldStopDaemon(ctx.tunnelDaemonUsers, ctx.tunnelStartedByApp)) {
-    const bin = findPlayitBinary();
-    if (bin) { try { runPlayit(bin, ['stop'], 10000); } catch {} }
+  const portableAlive = !!(ctx.tunnelProcess && !ctx.tunnelProcess.killed && ctx.tunnelProcess.exitCode == null);
+  if (TM.shouldStopDaemon(ctx.tunnelDaemonUsers, ctx.tunnelStartedByApp || portableAlive)) {
+    if (portableAlive) {
+      killManagedPlayit(ctx);
+    } else {
+      const bin = findPlayitBinary();
+      if (bin) { try { runPlayit(bin, ['stop'], 10000); } catch {} }
+    }
     ctx.tunnelStartedByApp = false;
+    ctx.tunnelClaimUrl = '';
+    ctx.tunnelMode = 'none';
     ctx.tunnelStatus = 'stopped';
     ctx.tunnelService = 'stopped';
   } else if (ctx.tunnelDaemonUsers.size > 0) {
-    // Other instances still use the daemon — leave it up, just note it.
     try { ctx.appendLog(`Tunnel daemon kept running (${ctx.tunnelDaemonUsers.size} other instance(s) still use it).`, 'system'); } catch {}
   }
   ctx.send('tunnel:status', tunnelSnapshot(ctx));
@@ -377,13 +510,13 @@ function registerTunnel(ipcMain, ctx) {
       // SECURITY: this string is echoed back into the UI and copied to friends. Only accept a plain
       // host or host:port (playit addresses look like NAME.tun.ply.gg / NAME.playit.gg), never markup
       // or a javascript:/data: URL. An empty value clears it.
-      const raw = String(addr || '').trim();
+      const raw = normalizeManualAddress(addr);
       if (!isSafeTunnelAddress(raw)) {
-        return { ok: false, error: 'Enter a plain address like NAME.tun.ply.gg (no links or symbols).' };
+        return { ok: false, error: 'Enter a plain address like name.gl.joinmc.link (no links or symbols).' };
       }
       return { ok: true, address: setTunnelAddress(ctx, raw) };
     } catch (e) { return { ok: false, error: e?.message || 'Could not save the address.' }; }
   });
 }
 
-module.exports = { registerTunnel, ensurePlayitService, stopTunnel, autoStartTunnel, refreshTunnel, isSafePlayitUrl, isValidProvider, resolveTargetPort, findPlayitBinary, tunnelSnapshot, parseServiceStatus, pickPlayitAsset, installPlayitAgent, PROVIDERS, expectedSha256, sha256File, PLAYIT_PINNED_SHA256, isSafeTunnelAddress };
+module.exports = { registerTunnel, ensurePlayitService, stopTunnel, autoStartTunnel, refreshTunnel, isSafePlayitUrl, isValidProvider, resolveTargetPort, findPlayitBinary, tunnelSnapshot, parseServiceStatus, parsePlayitOutput, normalizeManualAddress, pickPlayitAsset, installPlayitAgent, PROVIDERS, expectedSha256, sha256File, PLAYIT_PINNED_SHA256, isSafeTunnelAddress };

@@ -28,19 +28,21 @@ async function resolveAdoptiumAsset(major, osName, arch, jsonFn = json) {
 
 // Shared by the IPC handler and the MCP tool. Downloads a portable Adoptium JRE chosen from the
 // server jar's requirement, verifies SHA-256, stages it, verifies the binary, then swaps it in.
-async function autoInstallJava(ctx) {
+async function autoInstallJava(ctx, requestedMajor) {
   if (javaInstalling) return { ok: false, error: 'A Java install is already in progress — check the Console tab.' };
-  const needed = requiredJavaForServer(ctx.currentServerPath, serverFiles);
+  const reqNum = Number(requestedMajor);
+  const explicitMajor = (Number.isInteger(reqNum) && reqNum >= 8 && reqNum <= 30) ? reqNum : null;
+  const needed = explicitMajor || requiredJavaForServer(ctx.currentServerPath, serverFiles);
   const have = ctx.javaInfo?.ok ? javaMajor(ctx.javaInfo.version) : null;
   let managed = '';
   try { managed = String(loadSettings().javaPath || '').trim(); } catch {}
-  if (managed && ctx.javaInfo?.ok && needed && have != null && have === needed) {
-    return { ok: false, error: 'Java is already set and matches this server\'s requirement — no need to install it again.' };
+  if (managed && ctx.javaInfo?.ok && needed && have != null && have >= needed) {
+    return { ok: false, error: 'Java is already set and meets this server\'s requirement — no need to install it again.' };
   }
   javaInstalling = true;
   let zipPath;
   try {
-    const required = requiredJavaForServer(ctx.currentServerPath, serverFiles);
+    const required = explicitMajor || requiredJavaForServer(ctx.currentServerPath, serverFiles);
     const major = required
       ? (required <= 8 ? 8 : required <= 11 ? 11 : required <= 17 ? 17 : required <= 21 ? 21 : 25)
       : 21;
@@ -88,7 +90,7 @@ async function autoInstallJava(ctx) {
 }
 
 function registerJavaHandlers(ipcMain, ctx) {
-  ipcMain.handle('java:auto-install', async () => autoInstallJava(ctx));
+  ipcMain.handle('java:auto-install', async (_, major) => autoInstallJava(ctx, major));
 
   ipcMain.handle('java:list', async () => {
     const out = [];

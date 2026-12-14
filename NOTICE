@@ -8,19 +8,32 @@ See the LICENSE file for the full license text.
 
 This product includes software developed by third parties:
 
-- Electron (https://github.com/electron/electron) — MIT License
-- electron-updater (https://github.com/electron-userland/electron-builder) — MIT License
-- prismarine-nbt (https://github.com/PrismarineJS/prismarine-nbt) — MIT License
-- Playwright (https://github.com/microsoft/playwright) — Apache License 2.0 (development only)
-- electron-builder (https://github.com/electron-userland/electron-builder) — MIT License
+Runtime & bundled dependencies:
+- Electron (https://github.com/electron/electron) - MIT License
+- electron-updater (https://github.com/electron-userland/electron-builder) - MIT License
+- prismarine-nbt (https://github.com/PrismarineJS/prismarine-nbt) - MIT License
+- skinview3d (https://github.com/bs-community/skinview3d) - MIT License
+- three (https://github.com/mrdoob/three.js, bundled via skinview3d) - MIT License
+- smol-toml (https://github.com/squirrelchat/smol-toml) - MIT License
+- yaml (https://github.com/eemeli/yaml) - ISC License
+- yauzl (https://github.com/thejoshwolfe/yauzl) - MIT License
+- yazl (https://github.com/thejoshwolfe/yazl) - MIT License
+
+Development & packaging dependencies:
+- esbuild (https://github.com/evanw/esbuild) - MIT License
+- Playwright (https://github.com/microsoft/playwright) - Apache License 2.0
+- electron-builder (https://github.com/electron-userland/electron-builder) - MIT License
 
 ---
 
 ObserverLauncher is an independent, unofficial tool and is not affiliated
 with, endorsed by, or sponsored by Mojang Studios, Microsoft, or any of the
-third-party server software projects (PaperMC, Purpur, Fabric, Forge,
-NeoForge, Spigot, CraftBukkit, Velocity) or plugin/mod hosting platforms
-(Modrinth, Hangar, SpigotMC) it can download from. "Minecraft" is a trademark
-of Mojang Studios. Using this launcher to run a Minecraft server still
-requires you to accept Mojang's End User License Agreement (EULA), which
-this tool surfaces but does not modify.
+third-party server software projects (PaperMC, Purpur, Leaf, Folia, Fabric,
+Forge, NeoForge, Spigot, CraftBukkit, Velocity, PumpkinMC, GeyserMC), tunnel
+providers (Playit.gg, Pinggy), or plugin/mod hosting platforms (Modrinth,
+Hangar, SpigotMC, CurseForge) it can interact with. Optional runtime texture
+mirrors (PrismarineJS/minecraft-assets and Owen1212055/mc-assets) are fetched
+on demand by the user's machine and are not bundled in this repository.
+"Minecraft" is a trademark of Mojang Studios. Using this launcher to run a
+Minecraft server still requires you to accept Mojang's End User License
+Agreement (EULA), which this tool surfaces but does not modify.

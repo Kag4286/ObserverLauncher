@@ -98,6 +98,9 @@ function createContext() {
       pinggyProto: null,       // 'tcp' | 'udp' for the current tunnel, or null
       startedAt: 0,            // v6.0.0 E4: Date.now() when the server reached 'running', else 0
       pinggyAddress: '',       // resolved public address, e.g. 'udp://abc.run.pinggy-free.link:41140'
+      pinggyHost: '',          // parsed hostname without scheme/port
+      pinggyPort: 0,           // parsed public port number
+      pinggyExpiresAt: 0,      // epoch ms when free 60-min tunnel expires
       pinggyStatus: 'stopped', // 'stopped' | 'starting' | 'running' | 'error'
       pinggyRestartTimer: null,// 55-minute auto-restart (a free Pinggy tunnel expires at 60 min)
       wizardAbort: null,
@@ -135,7 +138,7 @@ function createContext() {
     'backupInProgress', 'lastAutoBackupAt', 'buildProcess', 'rcon', 'tpsUnsupported', 'sparkAvailable',
     'wizardAbort', 'contentWatcher', 'contentWatchers', 'contentWatchDebounce',
     'edWatcher', 'edWatchMtime', 'edWatchDebounce',
-    'pinggyProcess', 'pinggyProto', 'pinggyAddress', 'pinggyStatus', 'pinggyRestartTimer',
+    'pinggyProcess', 'pinggyProto', 'pinggyAddress', 'pinggyHost', 'pinggyPort', 'pinggyExpiresAt', 'pinggyStatus', 'pinggyRestartTimer',
     'startedAt',
   ];
   for (const f of INST_FIELDS) defInst(f);

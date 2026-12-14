@@ -33,6 +33,8 @@ const COMMANDS = {
   backup: { tool: 'create_backup', desc: 'Create a world backup (ZIP).' },
   doctor: { tool: 'doctor_report', desc: 'Full health report (diagnose + console + perf).' },
   list: { tool: 'list_instances', desc: 'List configured server instances.' },
+  content: { tool: 'list_content', desc: 'List installed mods, plugins, and datapacks.' },
+  updates: { tool: 'check_updates', desc: 'Check for available mod/plugin updates.' },
   install: {
     tool: 'install_from_market',
     desc: 'Install a plugin/mod from a marketplace.',
@@ -52,6 +54,9 @@ Commands:
   docker     Generate a Dockerfile + docker-compose.yml: docker create --type <t> [--ram 4G].
   modpack    Verify or build a modpack.json: modpack verify|build <file> [--resolved <f>] [--offline] [--out <dir>].
   set-folder Set the active instance's server folder: set-folder <path>.
+  props      Read or edit server.properties: props [get [key] | set <key> <value>].
+  tunnel     Manage no-port-forward tunnels: tunnel status|start|stop [--provider playit|pinggy] [--proto tcp|udp].
+  headless   Run the headless daemon (MCP / Remote / Prometheus) in the foreground.
 ${Object.entries(COMMANDS).map(([n, c]) => `  ${n.padEnd(10)} ${c.desc}`).join('\n')}
 
 Options:
@@ -182,6 +187,80 @@ async function run(argv, { print = true, foreground = false } = {}) {
   if (cmdName === 'player' && flags._[1] === 'list') {
     flags._.splice(0, 2, 'players');
     cmdName = 'players';
+  }
+
+  // Local command: props [get [key] | set <key> <value>]
+  if (cmdName === 'props') {
+    const sub = flags._[1] || 'get';
+    if (sub !== 'get' && sub !== 'set') { errlog('Usage: observer props [get [key] | set <key> <value>] [--instance <id>] [--json]'); return { ok: false, code: 2, error: 'unknown props subcommand' }; }
+    if (sub === 'set' && (!flags._[2] || flags._[3] === undefined)) { errlog('Usage: observer props set <key> <value>'); return { ok: false, code: 2, error: 'missing key/value' }; }
+    let rt; try { rt = createHeadless(); await initHeadless(rt.ctx); } catch (e) { errlog(`Could not start the backend: ${e?.message || e}`); return { ok: false, code: 1, error: String(e) }; }
+    try {
+      let runId = rt.ctx.activeInstanceId;
+      if (flags.instance) {
+        const resolved = require('./main/settings.js').resolveInstanceId(String(flags.instance));
+        if (!resolved) { errlog(`Unknown instance "${flags.instance}". Run \`observer list\`.`); return { ok: false, code: 2, error: `unknown instance ${flags.instance}` }; }
+        runId = resolved;
+      }
+      const toolName = sub === 'set' ? 'set_property' : 'get_properties';
+      const tool = getTool(toolName);
+      const args = sub === 'set' ? { key: String(flags._[2]), value: String(flags._[3]) } : {};
+      const res = await rt.ctx.runInInstance(runId, () => tool.handler(rt.ctx, args));
+      if (sub === 'set') { try { auditLog(toolName, tool.risk, res); } catch {} }
+      const d = (res && res.result && typeof res.result === 'object') ? res.result : res || {};
+      if (sub === 'get' && flags._[2]) {
+        const key = String(flags._[2]);
+        const val = d.properties ? d.properties[key] : undefined;
+        if (flags.json) log(JSON.stringify({ ok: true, key, value: val }));
+        else log(val !== undefined ? `${key}=${val}` : `${key} is not set`);
+        return { ok: true, code: 0, result: { key, value: val } };
+      }
+      if (flags.json) log(JSON.stringify(res));
+      else if (sub === 'set') log(`${d.key || flags._[2]}=${d.value ?? flags._[3]}`);
+      else { for (const [k, v] of Object.entries(d.properties || {})) log(`${k}=${v}`); }
+      const ok = !(res && res.ok === false);
+      return { ok, code: ok ? 0 : 1, result: res };
+    } catch (e) { errlog(`props failed: ${e?.message || e}`); return { ok: false, code: 1, error: String(e) }; }
+    finally { try { await stop(rt.ctx); } catch {} }
+  }
+
+  // Local command: tunnel status|start|stop [--provider playit|pinggy] [--proto tcp|udp]
+  if (cmdName === 'tunnel') {
+    const sub = flags._[1] || 'status';
+    const provider = String(flags.provider || 'playit').toLowerCase();
+    const proto = String(flags.proto || 'tcp').toLowerCase();
+    if (!['status', 'start', 'stop'].includes(sub)) { errlog('Usage: observer tunnel status|start|stop [--provider playit|pinggy] [--proto tcp|udp]'); return { ok: false, code: 2, error: 'unknown tunnel subcommand' }; }
+    if (!['playit', 'pinggy'].includes(provider)) { errlog('Provider must be playit or pinggy.'); return { ok: false, code: 2, error: 'invalid provider' }; }
+    let rt; try { rt = createHeadless(); await initHeadless(rt.ctx); } catch (e) { errlog(`Could not start the backend: ${e?.message || e}`); return { ok: false, code: 1, error: String(e) }; }
+    try {
+      const T = require('./main/tunnel.js');
+      const PT = require('./main/pinggy-tunnel.js');
+      let res;
+      if (provider === 'pinggy') {
+        res = sub === 'status' ? PT.snapshot(rt.ctx) : sub === 'start' ? await PT.startPinggy(rt.ctx, proto) : PT.stopPinggy(rt.ctx);
+      } else {
+        res = sub === 'status' ? await T.refreshTunnel(rt.ctx) : sub === 'start' ? await T.ensurePlayitService(rt.ctx, 'playit') : T.stopTunnel(rt.ctx);
+      }
+      if (flags.json) log(JSON.stringify(res));
+      else log(`${provider} ${sub}: ${res?.copyAddress || res?.address || res?.status || (res?.ok ? 'ok' : res?.error || 'failed')}`);
+      const ok = !(res && res.ok === false);
+      return { ok, code: ok ? 0 : 1, result: res };
+    } catch (e) { errlog(`tunnel failed: ${e?.message || e}`); return { ok: false, code: 1, error: String(e) }; }
+    finally { try { await stop(rt.ctx); } catch {} }
+  }
+
+  // Local command: headless -> boot the headless daemon (MCP / Remote / Prometheus) in foreground
+  if (cmdName === 'headless') {
+    if (!foreground) { log('headless daemon ready (run directly from terminal to stay attached).'); return { ok: true, code: 0 }; }
+    const { start: startHeadless } = require('./headless.js');
+    const rt = await startHeadless();
+    log(`headless daemon running (MCP ${rt.ctx.mcpPort ? 'on :' + rt.ctx.mcpPort : 'off'}) - press Ctrl+C to stop.`);
+    await new Promise(resolve => {
+      const onSig = async () => { try { await stop(rt.ctx); } catch {} resolve(); };
+      process.once('SIGINT', onSig);
+      process.once('SIGTERM', onSig);
+    });
+    return { ok: true, code: 0 };
   }
 
   if (cmdName === 'modpack') {
@@ -339,8 +418,10 @@ function printHuman(cmdName, result, log, errlog) {
   if (cmdName === 'stop') { log(`server ${d.status || 'stopping'}`); return; }
   if (cmdName === 'restart') { log(`server restarted (${d.status || 'running'})`); return; }
   if (cmdName === 'cmd' || cmdName === 'command') { log(d.result || d.message || 'command sent'); return; }
-  if (cmdName === 'players') { const n = (d.online || d.players || []).length; log(`${n} online`); return; }
-  if (cmdName === 'doctor') { log(d.summary || 'health report ready (use --json for full output)'); return; }
+  if (cmdName === 'players') { const online = d.online || d.players || []; log(online.length ? `${online.length} online: ${online.join(', ')}` : '0 online'); return; }
+  if (cmdName === 'doctor') { const issues = Array.isArray(d.issues) ? d.issues : []; log(d.summary || `health report ready (${issues.length} issue(s); use --json for full output)`); return; }
+  if (cmdName === 'content') { const m = (d.mods || []).length, p = (d.plugins || []).length, dp = (d.datapacks || []).length; log(`mods=${m} plugins=${p} datapacks=${dp}`); return; }
+  if (cmdName === 'updates') { const u = (d.updates || []).length; log(`${u} update(s) available`); return; }
   if (cmdName === 'metrics') { log(`running=${d.running} tps=${d.tps ?? 'n/a'} mspt=${d.mspt ?? 'n/a'} cpu=${d.cpu ?? 'n/a'} ram=${d.ram ?? 'n/a'}`); return; }
   log('ok');
 }
@@ -351,6 +432,7 @@ module.exports = { run, COMMANDS, parseArgs, USAGE };
 // terminal stays attached to the server (the JVM is this process's child).
 if (require.main === module) {
   const argv = process.argv.slice(2);
-  const foreground = parseArgs(argv)._[0] === 'start';
+  const firstCmd = parseArgs(argv)._[0];
+  const foreground = firstCmd === 'start' || firstCmd === 'headless';
   run(argv, { foreground }).then(r => process.exit(r.code)).catch(e => { console.error(e); process.exit(1); });
 }

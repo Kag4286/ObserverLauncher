@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>ObserverLauncher v13.1.2: Desktop Minecraft Server Manager for Windows &amp; Linux</title>
-  <meta name="description" content="Open-source desktop manager for hosting Java and Rust Minecraft servers locally on Windows or Linux. Client .mrpack sync, offline .mca World Map &amp; Chunk Pruner, 3D Player Inspector, Config Editor 2.0, Spark telemetry, and a 30-tool local MCP server.">
+  <title>ObserverLauncher v13.2.0: Desktop Minecraft Server Manager for Windows &amp; Linux</title>
+  <meta name="description" content="Open-source desktop manager for hosting Java and Rust Minecraft servers locally on Windows or Linux. Personal themes &amp; wallpapers, Quick Share Pinggy/Playit tunnels, Client .mrpack sync, World Map 2.1 Chunk Pruner, 3D Player Inspector 3.3, Config Editor 2.0, and a 30-tool local MCP server.">
   <meta name="theme-color" content="#0C0D0F">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="ObserverLauncher v13.1.2: Desktop Minecraft Server Manager">
+  <meta property="og:title" content="ObserverLauncher v13.2.0: Desktop Minecraft Server Manager">
   <meta property="og:description" content="Host Paper, Fabric, NeoForge, Forge, Vanilla, Velocity, or Pumpkin (Rust) Minecraft servers on your PC with built-in tunnels, offline .mca maps, 3D player inspection, and safe updates.">
   <meta property="og:url" content="https://kag4286.github.io/ObserverLauncher/">
   <meta property="og:image" content="https://kag4286.github.io/ObserverLauncher/docs/screenshot-overview.png">
@@ -15,7 +15,7 @@
   <link rel="icon" type="image/png" href="assets/icon-64.png">
   <link id="fontPreload" rel="preload" as="font" type="font/woff2" href="fonts/manrope-latin-wght-normal.woff2" crossorigin>
   <link id="fontsStylesheet" rel="stylesheet" href="fonts/fonts.css">
-  <link rel="stylesheet" href="style.css?v=13.1.2">
+  <link rel="stylesheet" href="style.css?v=13.2.0">
   <script>
     (function(){try{var t=localStorage.getItem('ol_web_theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();
   </script>
@@ -29,7 +29,7 @@
       <a class="brand" href="#top">
         <img src="assets/icon-64.png" width="26" height="26" alt="" aria-hidden="true">
         <span class="brand-name">ObserverLauncher</span>
-        <span class="brand-ver mono" id="headerVer">v13.1.2</span>
+        <span class="brand-ver mono" id="headerVer">v13.2.0</span>
       </a>
 
       <nav class="nav-desktop" aria-label="Primary navigation">
@@ -115,10 +115,11 @@
           <div class="stage-bar">
             <div class="stage-tabs" role="tablist" aria-label="Application screens" id="stageTabs">
               <button type="button" class="stage-tab active" role="tab" aria-selected="true" data-shot="0" data-i18n="shot.0.tab">Overview</button>
-              <button type="button" class="stage-tab" role="tab" aria-selected="false" data-shot="1" data-i18n="shot.1.tab">World Map 2.0</button>
+              <button type="button" class="stage-tab" role="tab" aria-selected="false" data-shot="1" data-i18n="shot.1.tab">World Map 2.1</button>
               <button type="button" class="stage-tab" role="tab" aria-selected="false" data-shot="2" data-i18n="shot.2.tab">Player Inspector</button>
               <button type="button" class="stage-tab" role="tab" aria-selected="false" data-shot="3" data-i18n="shot.3.tab">Content &amp; Mods</button>
               <button type="button" class="stage-tab" role="tab" aria-selected="false" data-shot="4" data-i18n="shot.4.tab">Performance</button>
+              <button type="button" class="stage-tab" role="tab" aria-selected="false" data-shot="5" data-i18n="shot.5.tab">Personal Theme</button>
             </div>
             <div class="stage-caption-row">
               <p id="stageCaption" data-i18n="shot.0.desc">Multi-instance sidebar, server lifecycle controls, LAN and tunnel sharing, and Geyser Bedrock status.</p>
@@ -134,7 +135,7 @@
       <div class="wrap ledger-layout">
         <div class="ledger-intro">
           <h2 data-i18n="cap.title">Built for real SMP hosting, not demo screenshots.</h2>
-          <p data-i18n="cap.sub">Every tool in v13.1.2 solves a recurring server admin headache directly against your local files, with automatic backups before anything destructive runs.</p>
+          <p data-i18n="cap.sub">Every tool in v13.2.0 solves a recurring server admin headache directly against your local files, with automatic backups before anything destructive runs.</p>
         </div>
 
         <div class="ledger-list">
@@ -152,7 +153,7 @@
           <details class="ledger-item">
             <summary>
               <span class="ledger-num mono">02</span>
-              <span class="ledger-head" data-i18n="cap.2.title">Offline .mca World Map 2.0 &amp; Safe Chunk Pruner</span>
+              <span class="ledger-head" data-i18n="cap.2.title">Offline .mca World Map 2.1 &amp; Chunk Pruner Heatmap</span>
               <span class="ledger-chev" aria-hidden="true">+</span>
             </summary>
             <div class="ledger-body">
@@ -163,7 +164,7 @@
           <details class="ledger-item">
             <summary>
               <span class="ledger-num mono">03</span>
-              <span class="ledger-head" data-i18n="cap.3.title">Player Inspector 3.1: 3D Preview, Slot Editor &amp; Snapshot Diff</span>
+              <span class="ledger-head" data-i18n="cap.3.title">Player Inspector 3.3: Cutout 3D Preview, Ender Chest &amp; Snapshot Diff</span>
               <span class="ledger-chev" aria-hidden="true">+</span>
             </summary>
             <div class="ledger-body">
@@ -190,6 +191,17 @@
             </summary>
             <div class="ledger-body">
               <p data-i18n="cap.5.body">Auto-captures lag incidents (TPS under 16 or MSPT over 65ms) with online players and recent console logs, plus one-click Spark profiler actions and clickable spark.lucko.me links. Upgrade Minecraft versions in 3 guided steps with Java checks, compatibility breakdowns, and rollbackable content updates.</p>
+            </div>
+          </details>
+
+          <details class="ledger-item">
+            <summary>
+              <span class="ledger-num mono">06</span>
+              <span class="ledger-head" data-i18n="cap.6.title">Personal Themes, Custom Wallpapers &amp; No-Port-Forward Tunnels</span>
+              <span class="ledger-chev" aria-hidden="true">+</span>
+            </summary>
+            <div class="ledger-body">
+              <p data-i18n="cap.6.body">Customize the app with 5 surface themes (Obsidian, Carbon, Midnight, OLED, Soft Light), OKLCH dynamic accent colors, and local custom wallpapers with frosted glass panels. Share Java or Bedrock servers with zero port forwarding via Quick Share (Pinggy TCP/UDP, no account) or Playit.gg hybrid runner, and tune memory with the interactive RAM/JVM Studio.</p>
             </div>
           </details>
         </div>
@@ -240,7 +252,7 @@
       <div class="wrap">
         <div class="engines-head">
           <h2 data-i18n="eng.title">11 server engines. Desktop, CLI, Docker, and local MCP.</h2>
-          <p data-i18n="eng.sub">Pick the software your world needs. Java runtimes (Adoptium Temurin 8, 17, 21, 25) install automatically per Minecraft version, while Pumpkin runs natively in Rust with zero JVM.</p>
+          <p data-i18n="eng.sub">Pick the software your world needs. Adoptium Temurin JREs (Java 8, 11, 17, 21, 25) install automatically per Minecraft version (Spigot BuildTools requires a full JDK + Git), while Pumpkin runs natively in Rust with zero JVM.</p>
         </div>
 
         <ul class="engine-grid" aria-label="Supported Minecraft server engines">
@@ -293,7 +305,7 @@
         </div>
         <div class="note-block">
           <h3 data-i18n="note.2.t">No router port forwarding needed</h3>
-          <p data-i18n="note.2.b">If your ISP uses CGNAT or you do not want to open ports on your router, turn on the built-in Playit.gg tunnel (Java) or Pinggy UDP tunnel (Bedrock via Geyser) directly from Overview.</p>
+          <p data-i18n="note.2.b">If your ISP uses CGNAT or you do not want to open ports on your router, use built-in Quick Share (Pinggy TCP/UDP, zero account) or Playit.gg directly from Overview.</p>
         </div>
         <div class="note-block">
           <h3 data-i18n="note.3.t">Local files, zero telemetry</h3>
@@ -329,6 +341,6 @@
     </div>
   </dialog>
 
-  <script src="app.js?v=13.1.2" defer></script>
+  <script src="app.js?v=13.2.0" defer></script>
 </body>
 </html>

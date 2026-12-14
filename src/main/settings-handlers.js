@@ -95,6 +95,30 @@ function registerSettings(ipcMain, ctx) {
   ipcMain.handle('dialog:playit-file', () => pickExecutable('Select the Playit agent executable'));
   ipcMain.handle('dialog:ssh-file', () => pickExecutable('Select the SSH executable'));
 
+  // v13.2.0: Personal Theme custom wallpaper IPCs (safe local copy into dataDir)
+  const themeWp = require('./theme-wallpaper.js');
+  ipcMain.handle('theme:wallpaper-pick', async () => {
+    try {
+      const r = await dialog.showOpenDialog(ctx.win, {
+        title: 'Choose background wallpaper',
+        properties: ['openFile'],
+        filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
+      });
+      if (r.canceled || !r.filePaths || !r.filePaths[0]) return { ok: false, canceled: true };
+      return themeWp.saveWallpaperFromFile(r.filePaths[0]);
+    } catch (e) { return { ok: false, error: e?.message || 'Could not load wallpaper image.' }; }
+  });
+  ipcMain.handle('theme:wallpaper-get', async () => {
+    try {
+      const s = loadSettings();
+      return themeWp.readWallpaperDataUri(s.themeWallpaper || '');
+    } catch { return { ok: true, fileName: '', dataUri: '' }; }
+  });
+  ipcMain.handle('theme:wallpaper-clear', async () => {
+    try { return themeWp.clearWallpaper(); }
+    catch (e) { return { ok: false, error: e?.message || 'Could not clear wallpaper.' }; }
+  });
+
   ipcMain.handle('settings:save', async (_, settings) => {
     const prev = loadSettings();
     const incoming = { ...(settings || {}) };
@@ -102,6 +126,7 @@ function registerSettings(ipcMain, ctx) {
     delete incoming.remoteToken;
     delete incoming.rconPassword;
     delete incoming.hasRemoteToken;
+    themeWp.sanitizeThemeSettings(incoming);
     const merged = { ...prev, ...incoming };
     const rotateRemoteToken = !!(settings && settings.rotateRemoteToken === true);
     delete merged.rotateRemoteToken;

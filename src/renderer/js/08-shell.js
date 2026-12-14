@@ -573,6 +573,68 @@ function validateMemJvm(next){
   if(state.java?.arch==='32-bit' && next.memoryMax>2) return t('set.errJava32');
   return null;
 }
+function syncRamVisuals(syncArgs){
+  const minEl=$('#memoryMinInput'), maxEl=$('#memoryMaxInput'), slider=$('#ramSlider'), lock=$('#ramLockSame'), jvmEl=$('#jvmArgsInput');
+  const min=Number(minEl?.value)||2;
+  const max=Number(maxEl?.value)||6;
+  const sys=Number(state.systemMemoryGB)||0;
+  if(slider){
+    const sliderMax=sys>0?Math.max(4,Math.min(64,Math.floor(sys))):16;
+    slider.max=String(sliderMax);
+    slider.value=String(Math.min(sliderMax,Math.max(1,max)));
+  }
+  if(syncArgs&&jvmEl&&jvmEl.value.trim()){
+    const nextArgs=syncXmsXmxInArgs(jvmEl.value,min,max);
+    if(nextArgs!==jvmEl.value) jvmEl.value=nextArgs;
+  }
+  const args=String(jvmEl?.value||'').trim();
+  const jv=typeof detectedJavaMajorForPresets==='function'?detectedJavaMajorForPresets():0;
+  const info=analyzeJvmConfig({minGB:min,maxGB:max,sysGB:sys,javaVersion:jv,jvmArgs:args});
+  const fill=$('#ramMeterFill'), mTxt=$('#ramMeterText'), mWarn=$('#ramMeterWarn');
+  if(fill&&mTxt){
+    const pct=sys>0?Math.min(100,Math.round((max/sys)*100)):Math.min(100,Math.round((max/16)*100));
+    fill.style.width=pct+'%';
+    fill.className='ram-meter-fill '+(info.level==='bad'?'bad':info.level==='warn'?'warn':'');
+    mTxt.textContent=sys>0?t('ram.meter',{m:max,s:sys,p:pct}):`${min}–${max} GB`;
+  }
+  if(mWarn){
+    const warnKey=info.warnings.includes('ram_crit')?'ram.warnCrit':info.warnings.includes('ram_tight')?'ram.warnTight':'';
+    mWarn.hidden=!warnKey;
+    mWarn.textContent=warnKey?t(warnKey):'';
+    mWarn.className='ram-meter-warn'+(warnKey==='ram.warnCrit'?' bad':'');
+  }
+  $$('#ramPresets .ram-preset').forEach(b=>{
+    const gb=Number(b.dataset.ram)||0;
+    b.disabled=sys>0&&gb>sys;
+    b.classList.toggle('active',min===gb&&max===gb);
+  });
+  $$('#jvmPresetRow [data-jvm-preset]').forEach(b=>{
+    b.classList.toggle('active',!!info.activePreset&&b.dataset.jvmPreset===info.activePreset);
+  });
+  const hBar=$('#jvmHealthBar');
+  if(hBar){
+    const flagWarnKeys={
+      min_gt_max:'ram.flagWarn.min_gt_max',
+      bad_chars:'ram.flagWarn.bad_chars',
+      zgc_java:'ram.flagWarn.zgc_java',
+      coh_java:'ram.flagWarn.coh_java',
+      dup_xmx:'ram.flagWarn.dup_xmx',
+    };
+    const flagWarns=info.warnings.map(w=>flagWarnKeys[w]).filter(Boolean);
+    if(flagWarns.length){
+      hBar.hidden=false;
+      hBar.className='jvm-health-bar '+(info.level==='bad'?'bad':'warn');
+      hBar.textContent=flagWarns.map(k=>t(k)).join(' · ');
+    }else{
+      hBar.hidden=true;
+      hBar.textContent='';
+    }
+  }
+  if(lock&&document.activeElement!==lock&&!lock.dataset.userTouched){
+    lock.checked=(min===max);
+  }
+}
+window.syncRamVisuals=syncRamVisuals;
 function syncRamOverviewDirty(){
   const btn=$('#saveRamOverview'); if(!btn) return;
   const s=state.settings||{};
@@ -581,11 +643,42 @@ function syncRamOverviewDirty(){
   const jvm=String($('#jvmArgsInput')?.value||'').trim();
   const dirty=(min!==(s.memoryMin??2))||(max!==(s.memoryMax??6))||(jvm!==String(s.jvmArgs||'').trim());
   btn.classList.toggle('dirty',dirty);
+  syncRamVisuals(false);
 }
-['#memoryMinInput','#memoryMaxInput','#jvmArgsInput'].forEach(sel=>{
-  $(sel)?.addEventListener('input',syncRamOverviewDirty);
-  $(sel)?.addEventListener('change',syncRamOverviewDirty);
+$('#memoryMinInput')?.addEventListener('input',()=>{
+  const lock=$('#ramLockSame');
+  if(lock&&lock.checked&&$('#memoryMaxInput')) $('#memoryMaxInput').value=$('#memoryMinInput').value;
+  syncRamVisuals(true);
+  try{renderJvmPreview();}catch{}
+  syncRamOverviewDirty();
 });
+$('#memoryMaxInput')?.addEventListener('input',()=>{
+  const lock=$('#ramLockSame');
+  if(lock&&lock.checked&&$('#memoryMinInput')) $('#memoryMinInput').value=$('#memoryMaxInput').value;
+  syncRamVisuals(true);
+  try{renderJvmPreview();}catch{}
+  syncRamOverviewDirty();
+});
+$('#ramSlider')?.addEventListener('input',e=>{
+  const gb=Number(e.target.value)||4;
+  if($('#memoryMaxInput')) $('#memoryMaxInput').value=gb;
+  if($('#ramLockSame')?.checked&&$('#memoryMinInput')) $('#memoryMinInput').value=gb;
+  else if($('#memoryMinInput')&&Number($('#memoryMinInput').value)>gb) $('#memoryMinInput').value=gb;
+  syncRamVisuals(true);
+  try{renderJvmPreview();}catch{}
+  syncRamOverviewDirty();
+});
+$('#ramLockSame')?.addEventListener('change',e=>{
+  e.target.dataset.userTouched='1';
+  if(e.target.checked&&$('#memoryMinInput')&&$('#memoryMaxInput')){
+    $('#memoryMinInput').value=$('#memoryMaxInput').value;
+    syncRamVisuals(true);
+    try{renderJvmPreview();}catch{}
+    syncRamOverviewDirty();
+  }
+});
+$('#jvmArgsInput')?.addEventListener('input',()=>{try{renderJvmPreview();}catch{} syncRamOverviewDirty();});
+$('#jvmArgsInput')?.addEventListener('change',syncRamOverviewDirty);
 // v6.0.0 G1: RAM presets. A click sets min=max=preset and marks the buttons active; the user still
 // presses Apply (we do not auto-save). A preset above the system RAM is disabled (cannot allocate it).
 $('#ramPresets')?.addEventListener('click',e=>{
@@ -594,7 +687,7 @@ $('#ramPresets')?.addEventListener('click',e=>{
   if(!Number.isFinite(gb)||gb<1) return;
   if($('#memoryMinInput'))$('#memoryMinInput').value=gb;
   if($('#memoryMaxInput'))$('#memoryMaxInput').value=gb;
-  $$('#ramPresets .ram-preset').forEach(x=>x.classList.toggle('active',Number(x.dataset.ram)===gb));
+  syncRamVisuals(true);
   try{ renderJvmPreview(); }catch{}
   syncRamOverviewDirty();
 });
@@ -859,7 +952,161 @@ $('#jvmPresetHelp')?.addEventListener('click',()=>{
   setTimeout(()=>toast(t('set.presetHelp.g1')),7500);
 });
 $('#applyAikarFlags').onclick=()=>{applyJvmPreset('aikar');toast(t('set.aikarFilled'))};
+$('#clearJvmArgs')?.addEventListener('click',()=>{
+  const el=$('#jvmArgsInput');
+  if(!el)return;
+  el.value='';
+  try{renderJvmPreview();}catch{}
+  syncRamOverviewDirty();
+  toast(t('ram.clearedFlags'));
+});
 $('#showWelcomeAgain').onclick=()=>showOnboarding();
+
+// ============ v13.2.0 PERSONAL THEME ADJUSTMENT (Live OKLCH + View Transitions + Wallpaper) ============
+const THEME_BASE_TOKENS={
+  obsidian:{bg:'#0C0D0F',surface:'#15171B',border:'#242830'},
+  carbon:{bg:'#121110',surface:'#1D1B18',border:'#2D2924'},
+  midnight:{bg:'#090D16',surface:'#131B2D',border:'#1F2B44'},
+  oled:{bg:'#000000',surface:'#0A0B0D',border:'#1E2128'},
+  light:{bg:'#F5F4EF',surface:'#FFFFFF',border:'#DDDAD0'},
+};
+let _themeWpDataUri='';
+let _themeSaveTimer=null;
+function contrastInkForHex(hex){
+  const m=String(hex||'').trim().match(/^#?([0-9a-f]{6})$/i);
+  if(!m)return '#04160A';
+  const n=parseInt(m[1],16);
+  const toLin=c=>{const v=c/255;return v<=0.03928?v/12.92:Math.pow((v+0.055)/1.055,2.4);};
+  const lum=0.2126*toLin((n>>16)&255)+0.7152*toLin((n>>8)&255)+0.0722*toLin(n&255);
+  return lum>0.36?'#0B0E11':'#FFFFFF';
+}
+function applyPersonalTheme(cfg,opts={}){
+  const s=cfg||{};
+  const preset=THEME_BASE_TOKENS[s.themePreset]?s.themePreset:'obsidian';
+  const accent=/^#[0-9a-f]{6}$/i.test(String(s.themeAccent||''))?String(s.themeAccent):'';
+  const tint=!!s.themeTint;
+  const blur=Math.max(0,Math.min(24,Number(s.themeWallpaperBlur??8)));
+  const dim=Math.max(30,Math.min(92,Number(s.themeWallpaperDim??72)));
+  const root=document.documentElement;
+  const runApply=()=>{
+    if(preset==='obsidian') root.removeAttribute('data-theme');
+    else root.setAttribute('data-theme',preset);
+    const base=THEME_BASE_TOKENS[preset];
+    root.style.setProperty('--bg-base',base.bg);
+    root.style.setProperty('--surface-base',base.surface);
+    root.style.setProperty('--border-base',base.border);
+    if(accent){
+      root.setAttribute('data-accent-custom','1');
+      root.style.setProperty('--brand',accent);
+      root.style.setProperty('--brand-ink',contrastInkForHex(accent));
+    }else{
+      root.removeAttribute('data-accent-custom');
+      root.style.removeProperty('--brand');
+      root.style.removeProperty('--brand-ink');
+    }
+    if(tint) root.setAttribute('data-theme-tint','1');
+    else root.removeAttribute('data-theme-tint');
+    root.style.setProperty('--wp-blur',blur+'px');
+    root.style.setProperty('--wp-dim',(dim/100).toFixed(2));
+    const wpLayer=$('#appWallpaperLayer');
+    const safeWpUri=/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(_themeWpDataUri||'')?_themeWpDataUri:'';
+    const hasWp=!!(safeWpUri&&s.themeWallpaper);
+    if(hasWp){
+      root.setAttribute('data-has-wallpaper','1');
+      if(wpLayer) wpLayer.style.backgroundImage=`url("${safeWpUri}")`;
+    }else{
+      root.removeAttribute('data-has-wallpaper');
+      if(wpLayer) wpLayer.style.backgroundImage='';
+    }
+  };
+  const canVt=opts.animate&&typeof document.startViewTransition==='function'&&!root.classList.contains('motion-lite')&&!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  if(canVt){ try{ document.startViewTransition(runApply); }catch{ runApply(); } }
+  else runApply();
+  // Sync controls
+  $$('#themePresetGrid [data-theme-preset]').forEach(b=>{
+    const on=b.dataset.themePreset===preset;
+    b.classList.toggle('active',on);
+    b.setAttribute('aria-checked',on?'true':'false');
+  });
+  $$('#themeAccentRow .theme-swatch').forEach(b=>{
+    b.classList.toggle('active',String(b.dataset.accent||'').toLowerCase()===accent.toLowerCase());
+  });
+  const pk=$('#themeAccentPicker'); if(pk&&document.activeElement!==pk) pk.value=accent||'#22C55E';
+  const ti=$('#themeTintInput'); if(ti) ti.checked=tint;
+  const wb=$('#themeWpBlur'); if(wb&&document.activeElement!==wb) wb.value=String(blur);
+  const wd=$('#themeWpDim'); if(wd&&document.activeElement!==wd) wd.value=String(dim);
+  const wCtrl=$('#themeWpControls'), wClr=$('#themeWpClearBtn');
+  const wpOn=!!s.themeWallpaper;
+  if(wCtrl) wCtrl.hidden=!wpOn;
+  if(wClr) wClr.hidden=!wpOn;
+}
+window.applyPersonalTheme=applyPersonalTheme;
+function persistThemePatch(patch,{animate=false,debounce=false}={}){
+  if(!state.settings) state.settings={};
+  Object.assign(state.settings,patch);
+  applyPersonalTheme(state.settings,{animate});
+  const doSave=async()=>{
+    try{
+      const saved=await window.observer.saveSettings({...getSettings(),...patch});
+      if(saved&&saved.ok&&saved.settings) state.settings=saved.settings;
+    }catch{}
+  };
+  if(debounce){ clearTimeout(_themeSaveTimer); _themeSaveTimer=setTimeout(doSave,260); }
+  else doSave();
+}
+$('#themePresetGrid')?.addEventListener('click',e=>{
+  const b=e.target.closest('[data-theme-preset]'); if(!b) return;
+  persistThemePatch({themePreset:b.dataset.themePreset},{animate:true});
+});
+$('#themeAccentRow')?.addEventListener('click',e=>{
+  const b=e.target.closest('.theme-swatch'); if(!b) return;
+  persistThemePatch({themeAccent:b.dataset.accent||''});
+});
+$('#themeAccentPicker')?.addEventListener('input',e=>{
+  persistThemePatch({themeAccent:e.target.value},{debounce:true});
+});
+$('#themeTintInput')?.addEventListener('change',e=>{
+  persistThemePatch({themeTint:!!e.target.checked});
+});
+$('#themeWpBlur')?.addEventListener('input',e=>{
+  persistThemePatch({themeWallpaperBlur:Number(e.target.value)||0},{debounce:true});
+});
+$('#themeWpDim')?.addEventListener('input',e=>{
+  persistThemePatch({themeWallpaperDim:Number(e.target.value)||72},{debounce:true});
+});
+$('#themeWpPickBtn')?.addEventListener('click',()=>withBusy($('#themeWpPickBtn'),async()=>{
+  if(!window.observer.themePickWallpaper)return;
+  const r=await window.observer.themePickWallpaper();
+  if(!r||r.canceled)return;
+  if(!r.ok)return toast(r.error||t('thm.wpFail'),'error');
+  _themeWpDataUri=r.dataUri||'';
+  if(!state.settings) state.settings={};
+  state.settings.themeWallpaper=r.fileName||'';
+  applyPersonalTheme(state.settings,{animate:true});
+  toast(t('thm.wpSaved'),'success');
+}));
+$('#themeWpClearBtn')?.addEventListener('click',()=>withBusy($('#themeWpClearBtn'),async()=>{
+  if(!window.observer.themeClearWallpaper)return;
+  await window.observer.themeClearWallpaper();
+  _themeWpDataUri='';
+  if(state.settings) state.settings.themeWallpaper='';
+  applyPersonalTheme(state.settings||{},{animate:true});
+  toast(t('thm.wpCleared'),'success');
+}));
+$('#themeResetBtn')?.addEventListener('click',()=>withBusy($('#themeResetBtn'),async()=>{
+  if(window.observer.themeClearWallpaper) try{ await window.observer.themeClearWallpaper(); }catch{}
+  _themeWpDataUri='';
+  persistThemePatch({themePreset:'obsidian',themeAccent:'',themeTint:false,themeWallpaper:'',themeWallpaperBlur:8,themeWallpaperDim:72},{animate:true});
+  toast(t('thm.resetDone'),'success');
+}));
+if(window.observer&&window.observer.themeGetWallpaper){
+  window.observer.themeGetWallpaper().then(r=>{
+    if(r&&r.ok&&r.dataUri){
+      _themeWpDataUri=r.dataUri;
+      if(state.settings) applyPersonalTheme({...state.settings,themeWallpaper:r.fileName||state.settings.themeWallpaper},{animate:false});
+    }
+  }).catch(()=>{});
+}
 
 // FEATURE: "How friends can join" — surfaces the LAN address (instant, no network call) and lets the
 // user look up their public IP on demand. Both are just the IP; the port is read from server.properties
@@ -874,9 +1121,10 @@ function updateBeginnerShareCard(){
   const sub=$('#beginnerShareSub');
   const copyBtn=$('#bShareCopyBtn');
   const tunVal=(($('#tunnelManual')?.value)||'').trim();
-  const pinggyVal=(($('#pinggyAddr')?.value)||'').trim();
-  const actTun=tunVal||pinggyVal||lastTunAddr;
-  const isTunnelLive=$('#tunnelPill')?.classList.contains('running')||$('#pinggyPill')?.classList.contains('running');
+  const pinggyTcpVal=(($('#pinggyTcpAddr')?.value)||'').trim();
+  const pinggyUdpVal=(($('#pinggyAddr')?.value)||'').trim();
+  const actTun=pinggyTcpVal||tunVal||pinggyUdpVal||lastTunAddr;
+  const isTunnelLive=$('#tunnelPill')?.classList.contains('running')||$('#pinggyTcpPill')?.classList.contains('running')||$('#pinggyPill')?.classList.contains('running');
   const hasTunAddr=!!(actTun&&actTun!=='—');
 
   const tabs=$('#beginnerShareTabs');
@@ -964,23 +1212,90 @@ async function loadConnectInfo(){
   const fw=$('#allowFirewall'); if(fw){ fw.textContent = launcherPlatform==='linux' ? t('conn.copyFwCmd') : t('conn.firewall'); }
 }
 
-$('#tunnelStart').onclick=()=>withBusy($('#tunnelStart'),async()=>{if(!await confirmDialog({title:t('tun.start'),body:t('tun.confirm'),ok:t('tun.start'),danger:true}))return;const r=await window.observer.tunnelStart('playit');if(!r.ok)return toast(r.error,'error');toast(t('tun.started'),'success')});
+let lastPlayitClaimUrl='';
+let lastPinggyState={status:'stopped',address:'',copyAddress:'',host:'',port:0,expiresAt:0,proto:null};
+function setTunnelModeTab(mode){
+  const m=mode==='playit'?'playit':'quick';
+  $$('.tun-mode-btn').forEach(b=>{const on=b.dataset.tunMode===m;b.classList.toggle('active',on);b.setAttribute('aria-selected',on?'true':'false')});
+  const qPane=$('#tunPaneQuick'), pPane=$('#tunPanePlayit');
+  if(qPane) qPane.hidden=(m!=='quick');
+  if(pPane) pPane.hidden=(m!=='playit');
+}
+$$('.tun-mode-btn').forEach(b=>b.addEventListener('click',()=>setTunnelModeTab(b.dataset.tunMode)));
+if(state.settings?.tunnelAddress) setTunnelModeTab('playit');
+
+$('#tunnelStart').onclick=()=>withBusy($('#tunnelStart'),async()=>{if(!await confirmDialog({title:t('tun.start'),body:t('tun.confirm'),ok:t('tun.start'),danger:true}))return;const r=await window.observer.tunnelStart('playit');if(!r.ok)return toast(r.error,'error');toast(t('tun.started'),'success');refreshTunnelUI()});
+$('#tunnelStop')?.addEventListener('click',()=>withBusy($('#tunnelStop'),async()=>{const r=await window.observer.tunnelStop();if(!r||!r.ok)return toast((r&&r.error)||t('tun.stopFail'),'error');toast(t('tun.stopped'),'success');refreshTunnelUI()}));
+$('#tunnelClaimBtn')?.addEventListener('click',()=>{if(lastPlayitClaimUrl)window.observer.tunnelOpenUrl(lastPlayitClaimUrl)});
 $('#tunnelDashboard').onclick=()=>window.observer.tunnelOpenUrl('https://playit.gg/account/tunnels');
 // v5.7.0 GEYSER: run Geyser's own connectiontest and show the reply.
 $('#geyserTestBtn')?.addEventListener('click',async()=>{const b=$('#geyserTestBtn'),m=$('#geyserTestMsg');b.disabled=true;if(m){m.hidden=false;m.textContent=t('geyser.testing')}try{const r=await window.observer.geyserTest();if(m){m.textContent=(r&&r.ok)?(r.reply||t('geyser.testOk')):((r&&r.error)||t('geyser.testFail'))}}catch(e){if(m)m.textContent=e?.message||t('geyser.testFail')}finally{b.disabled=false}});
 // A1 (v6.0.0): repair the safe Geyser config problems in one click. Confirm first (it edits a file
 // the user owns), then re-fetch state so the panel reflects the repaired config.
 $('#geyserFixBtn')?.addEventListener('click',()=>withBusy($('#geyserFixBtn'),async()=>{if(!await confirmDialog({title:t('geyser.fix'),body:t('geyser.fixConfirm'),ok:t('geyser.fix')}))return;const safe=await window.observer.geyserApplyFix({});if(!safe||!safe.ok)return toast((safe&&safe.error)||t('geyser.fixFail'),'error');let changed=(safe.changed||[]).slice(),backup=safe.backup;const portIssue=!!(state.geyser&&state.geyser.issues&&state.geyser.issues.some(it=>it.key==='bedrock.port'));if(portIssue&&await confirmDialog({title:t('geyser.fixPort'),body:t('geyser.fixPortConfirm'),ok:t('geyser.fixPort')})){const pr=await window.observer.geyserApplyFix({includeBedrockPort:true});if(!pr||!pr.ok)toast((pr&&pr.error)||t('geyser.fixFail'),'error');else{changed=changed.concat(pr.changed||[]);backup=pr.backup||backup}}if(!changed.length)return toast(t('geyser.fixNone'),'success');toast(t('geyser.fixDone',{n:changed.length}),'success');if(backup)toast(t('geyser.fixBackup',{p:backup}),'success');try{const s=await window.observer.getState();state={...state,...s};refreshUI()}catch{}}));
-// v6.0.0 A2.5: Pinggy Bedrock UDP tunnel controls.
-function applyPinggyStatus(s){s=s||{};const pill=$('#pinggyPill'),start=$('#pinggyStartBtn'),stop=$('#pinggyStopBtn'),copy=$('#pinggyCopyBtn'),row=$('#pinggyAddrRow'),addr=$('#pinggyAddr'),hint=$('#pinggyHint'),msg=$('#pinggyMsg');const st=s.status||'stopped';
+function formatPinggyRemaining(expiresAt){
+  if(!expiresAt) return '';
+  const mins=Math.max(1,Math.ceil((expiresAt-Date.now())/60000));
+  return t('pg.expiresIn',{m:mins});
+}
+function syncPinggyTimers(){
+  const txt=(lastPinggyState.status==='running'&&lastPinggyState.expiresAt)?formatPinggyRemaining(lastPinggyState.expiresAt):'';
+  const tcpT=$('#pinggyTcpTimer'), udpT=$('#pinggyUdpTimer');
+  if(tcpT){ tcpT.textContent=txt; tcpT.hidden=!(txt&&lastPinggyState.proto==='tcp'); }
+  if(udpT){ udpT.textContent=txt; udpT.hidden=!(txt&&lastPinggyState.proto==='udp'); }
+}
+setInterval(syncPinggyTimers, 30000);
+function applyPinggyGroup(ids, st, displayAddr, errMsg){
+  const pill=$(ids.pill),start=$(ids.start),stop=$(ids.stop),copy=$(ids.copy),row=$(ids.row),addr=$(ids.addr),msg=$(ids.msg);
   if(pill){pill.textContent=st==='running'?t('pg.running'):st==='starting'?t('pg.starting'):st==='error'?t('pg.error'):t('pg.off');pill.className='tunnel-pill '+(st==='running'?'running':st==='error'?'error':'')}
   if(start){start.hidden=st==='running'||st==='starting';start.disabled=st==='starting'}
-  if(stop)stop.hidden=!(st==='running'||st==='starting')
-  if(s.address){if(addr)addr.value=s.address;if(row)row.hidden=false;if(copy)copy.hidden=false;if(hint)hint.textContent=t('pg.shareHint');lastTunAddr=s.address;}else{if(row)row.hidden=true;if(copy)copy.hidden=true}
-  updateBeginnerShareCard();
-  if(msg){if(st==='error'){msg.hidden=false;msg.textContent=s.error||t('pg.startFail')}else{msg.hidden=true;msg.textContent=''}}
+  if(stop)stop.hidden=!(st==='running'||st==='starting');
+  if(displayAddr&&st==='running'){if(addr)addr.value=displayAddr;if(row)row.hidden=false;if(copy)copy.hidden=false;}
+  else{if(addr)addr.value='';if(row)row.hidden=true;if(copy)copy.hidden=true;}
+  if(msg){if(st==='error'){msg.hidden=false;msg.textContent=errMsg||t('pg.startFail')}else{msg.hidden=true;msg.textContent=''}}
 }
-$('#pinggyStartBtn')?.addEventListener('click',()=>withBusy($('#pinggyStartBtn'),async()=>{const r=await window.observer.pinggyStart('udp');if(!r||!r.ok)return toast((r&&r.error)||t('pg.startFail'),'error');toast(t('pg.started'),'success');applyPinggyStatus({status:'running',address:r.address})}));
+// v13.2.0: Unified Pinggy status handler for both Java TCP (Quick Share) and Bedrock UDP (Geyser).
+function applyPinggyStatus(s){
+  s=s||{};
+  const st=s.status||'stopped';
+  const proto=s.proto||lastPinggyState.proto||'udp';
+  const displayAddr=s.copyAddress||String(s.address||'').replace(/^(?:tcp|udp):\/\//i,'');
+  const prevAddr=lastPinggyState.copyAddress||lastPinggyState.address;
+  lastPinggyState={status:st,address:s.address||'',copyAddress:displayAddr,host:s.host||'',port:s.port||0,expiresAt:s.expiresAt||0,proto:st==='stopped'?null:proto};
+  const isTcp=(proto==='tcp'&&st!=='stopped');
+  const isUdp=(proto==='udp'&&st!=='stopped');
+  applyPinggyGroup({pill:'#pinggyTcpPill',start:'#pinggyTcpStartBtn',stop:'#pinggyTcpStopBtn',copy:'#pinggyTcpCopyBtn',row:'#pinggyTcpAddrRow',addr:'#pinggyTcpAddr',msg:'#pinggyTcpMsg'}, isTcp?st:'stopped', isTcp?displayAddr:'', s.error);
+  applyPinggyGroup({pill:'#pinggyPill',start:'#pinggyStartBtn',stop:'#pinggyStopBtn',copy:'#pinggyCopyBtn',row:'#pinggyAddrRow',addr:'#pinggyAddr',msg:'#pinggyMsg'}, isUdp?st:'stopped', isUdp?displayAddr:'', s.error);
+  const hint=$('#pinggyHint'); if(hint) hint.textContent=(isUdp&&st==='running')?t('pg.shareHint'):'';
+  const split=$('#pinggyBedrockSplit');
+  if(split){
+    const showSplit=!!(isUdp&&st==='running'&&s.host&&s.port);
+    split.hidden=!showSplit;
+    if(showSplit){
+      const hEl=$('#pinggyBedrockHost'), pEl=$('#pinggyBedrockPort');
+      if(hEl) hEl.value=s.host;
+      if(pEl) pEl.value=String(s.port);
+    }
+  }
+  if(st==='running'&&displayAddr){ lastTunAddr=displayAddr; }
+  else if(!displayAddr&&(lastTunAddr===prevAddr||/pinggy-free\.link/i.test(lastTunAddr))){ lastTunAddr=(($('#tunnelManual')?.value)||'').trim(); }
+  syncPinggyTimers();
+  updateTunnelSummaryPill();
+  updateBeginnerShareCard();
+}
+function updateTunnelSummaryPill(){
+  const pill=$('#tunnelPill'); if(!pill) return;
+  const playitOn=pill.dataset.playitStatus==='running';
+  const pinggyTcpOn=lastPinggyState.status==='running'&&lastPinggyState.proto==='tcp';
+  if(playitOn||pinggyTcpOn){ pill.textContent=t('tun.live'); pill.className='tunnel-pill running'; return; }
+  const st=pill.dataset.playitStatus||'stopped';
+  pill.textContent=st==='installing'?t('tun.installing'):st==='starting'?t('tun.starting'):st==='error'?t('tun.error'):t('tun.off');
+  pill.className='tunnel-pill '+st;
+}
+$('#pinggyTcpStartBtn')?.addEventListener('click',()=>withBusy($('#pinggyTcpStartBtn'),async()=>{const r=await window.observer.pinggyStart('tcp');if(!r||!r.ok)return toast((r&&r.error)||t('pg.startFail'),'error');toast(t('pg.javaStarted'),'success');applyPinggyStatus({status:'running',proto:'tcp',address:r.address,copyAddress:r.copyAddress,host:r.host,port:r.port,expiresAt:r.expiresAt})}));
+$('#pinggyTcpStopBtn')?.addEventListener('click',()=>withBusy($('#pinggyTcpStopBtn'),async()=>{const r=await window.observer.pinggyStop();if(r&&r.ok){toast(t('pg.stopped'),'success');applyPinggyStatus({status:'stopped'})}else toast((r&&r.error)||t('pg.stopFail'),'error')}));
+$('#pinggyTcpCopyBtn')?.addEventListener('click',async()=>{const v=$('#pinggyTcpAddr')?.value;if(!v)return;try{await navigator.clipboard.writeText(v);toast(t('toast.copied'),'success')}catch{toast(t('toast.copyFailed'),'error')}});
+$('#pinggyStartBtn')?.addEventListener('click',()=>withBusy($('#pinggyStartBtn'),async()=>{const r=await window.observer.pinggyStart('udp');if(!r||!r.ok)return toast((r&&r.error)||t('pg.startFail'),'error');toast(t('pg.started'),'success');applyPinggyStatus({status:'running',proto:'udp',address:r.address,copyAddress:r.copyAddress,host:r.host,port:r.port,expiresAt:r.expiresAt})}));
 $('#pinggyStopBtn')?.addEventListener('click',()=>withBusy($('#pinggyStopBtn'),async()=>{const r=await window.observer.pinggyStop();if(r&&r.ok){toast(t('pg.stopped'),'success');applyPinggyStatus({status:'stopped'})}else toast((r&&r.error)||t('pg.stopFail'),'error')}));
 $('#pinggyCopyBtn')?.addEventListener('click',async()=>{const v=$('#pinggyAddr')?.value;if(!v)return;try{await navigator.clipboard.writeText(v);toast(t('toast.copied'),'success')}catch{toast(t('toast.copyFailed'),'error')}});
 if(window.observer.onPinggyStatus)window.observer.onPinggyStatus(applyPinggyStatus);
@@ -1011,13 +1326,23 @@ $('#crashFixJavaBtn')?.addEventListener('click',()=>{
 $('#crashClose')?.addEventListener('click',()=>{const p=$('#crashPanel');if(p)p.hidden=true});
 try{window.observer.pinggyGet().then(applyPinggyStatus).catch(()=>{})}catch{}
 $('#autoTunnelQuick')?.addEventListener('change',async()=>{const next={...getSettings(),autoTunnel:$('#autoTunnelQuick').checked};const r=await window.observer.saveSettings(next);if(!r.ok){toast(r.error,'error');return}state={...state,settings:next,java:r.java};if($('#autoTunnelInput'))$('#autoTunnelInput').checked=next.autoTunnel;toast(next.autoTunnel?t('tun.autoOnToast'):t('tun.autoOffToast'),'success')});
-const tunnelManual=$('#tunnelManual');if(tunnelManual){tunnelManual.value=state.settings?.tunnelAddress||'';tunnelManual.addEventListener('change',()=>{const addr=tunnelManual.value.trim();if(state.settings)state.settings.tunnelAddress=addr;window.observer.saveManualTunnel(addr);if(typeof renderTunnelOverview==='function')renderTunnelOverview()})}
+const tunnelManual=$('#tunnelManual');if(tunnelManual){tunnelManual.value=state.settings?.tunnelAddress||'';tunnelManual.addEventListener('change',async()=>{const addr=tunnelManual.value.trim();const r=await window.observer.saveManualTunnel(addr);if(!r||!r.ok){toast((r&&r.error)||t('tun.invalidAddr'),'error');return}const saved=r.address||'';tunnelManual.value=saved;if(state.settings)state.settings.tunnelAddress=saved;lastTunAddr=saved;updateBeginnerShareCard();if(typeof renderTunnelOverview==='function')renderTunnelOverview()})}
 async function refreshTunnelUI(){try{const s=await window.observer.tunnelGet();applyTunnelStatus(s)}catch{}}
-function applyTunnelStatus(s){const pill=$('#tunnelPill'),startBtn=$('#tunnelStart'),msg=$('#tunnelMsg');if(!pill)return;
-  const st=s?.status||'stopped';pill.textContent=st==='running'?t('tun.live'):st==='installing'?t('tun.installing'):st==='starting'?t('tun.starting'):st==='error'?t('tun.error'):t('tun.off');pill.className='tunnel-pill '+st;
-  if(startBtn)startBtn.disabled=st==='installing'||st==='starting';
+function applyTunnelStatus(s){const pill=$('#tunnelPill'),startBtn=$('#tunnelStart'),stopBtn=$('#tunnelStop'),claimBanner=$('#tunnelClaimBanner'),msg=$('#tunnelMsg');if(!pill)return;
+  const st=s?.status||'stopped';
+  pill.dataset.playitStatus=st;
+  updateTunnelSummaryPill();
+  if(startBtn){startBtn.disabled=st==='installing'||st==='starting';startBtn.hidden=(st==='running'&&!!s?.canStop);}
+  if(stopBtn){stopBtn.hidden=!(st==='running'&&!!s?.canStop);}
+  lastPlayitClaimUrl=s?.claimUrl||'';
+  if(claimBanner){claimBanner.hidden=!lastPlayitClaimUrl;}
   if(msg){if(st==='installing'){msg.hidden=false;msg.textContent=t('tun.downloading')}else if(st==='error'){msg.hidden=false;msg.textContent=t('tun.serviceError')}else{msg.hidden=true;msg.textContent=''}}
-  if(s?.address)lastTunAddr=s.address;
+  if(s?.address){
+    lastTunAddr=s.address;
+    const inp=$('#tunnelManual');
+    if(inp && document.activeElement!==inp && inp.value!==s.address) inp.value=s.address;
+    if(state.settings) state.settings.tunnelAddress=s.address;
+  }
   updateBeginnerShareCard();}
 window.observer.onTunnelStatus(applyTunnelStatus);
 refreshTunnelUI();

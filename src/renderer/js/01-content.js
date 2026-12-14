@@ -566,6 +566,50 @@ function filterContentList() {
   }
 }
 
+const _contentIcons = new Map();
+const _contentIconInFlight = new Set();
+const SAFE_ICON_DATA_URI = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+function contentIconKey(kind, fileName) {
+  const srv = (state.settings && state.settings.serverPath) || state.activeInstanceId || 'default';
+  return `${srv}|${kind}|${fileName}`;
+}
+function applyIconToRow(node, fileName, uri) {
+  if (!node || !uri || !SAFE_ICON_DATA_URI.test(uri)) return;
+  const rows = node.querySelectorAll('li.content-row');
+  for (const li of rows) {
+    if (li.dataset.name !== fileName) continue;
+    const g = li.querySelector('.cr-glyph');
+    if (!g || g.classList.contains('has-icon')) continue;
+    g.classList.add('has-icon');
+    g.removeAttribute('style');
+    g.innerHTML = `<img class="cr-icon-img" src="${uri}" alt="">`;
+  }
+}
+function hydrateContentIcons(node, kind, files) {
+  if (!window.observer || !window.observer.contentIcons || !files || !files.length) return;
+  const missing = [];
+  for (const f of files) {
+    const k = contentIconKey(kind, f);
+    if (!_contentIcons.has(k) && !_contentIconInFlight.has(k)) {
+      missing.push(f);
+      _contentIconInFlight.add(k);
+    }
+  }
+  if (!missing.length) return;
+  window.observer.contentIcons({ kind, files: missing }).then(r => {
+    const map = (r && r.ok && r.icons) || {};
+    for (const f of missing) {
+      const k = contentIconKey(kind, f);
+      _contentIconInFlight.delete(k);
+      const raw = typeof map[f] === 'string' && SAFE_ICON_DATA_URI.test(map[f]) ? map[f] : '';
+      _contentIcons.set(k, raw);
+      if (raw) applyIconToRow(node, f, raw);
+    }
+  }).catch(() => {
+    for (const f of missing) _contentIconInFlight.delete(contentIconKey(kind, f));
+  });
+}
+
 function renderFiles(id, files, kind) {
   const node = $(id);
   if (!node) return;
@@ -642,9 +686,14 @@ function renderFiles(id, files, kind) {
       if (/\.zip$/i.test(x)) dpBtns += '<button class="text-btn sm" data-extract-dp="' + esc(x) + '">' + esc(t('cnt.extract')) + '</button>';
     }
 
+    const cachedIcon = _contentIcons.get(contentIconKey(kind, x)) || '';
+    const glyphHtml = cachedIcon
+      ? `<div class="cr-glyph has-icon" aria-hidden="true"><img class="cr-icon-img" src="${cachedIcon}" alt=""></div>`
+      : `<div class="cr-glyph" style="background:${glyph.bg};border:1px solid ${glyph.border};color:${glyph.color};" aria-hidden="true">${glyph.text}</div>`;
+
     return `<li data-name="${esc(x)}" data-title="${esc(cleanTitle)}" data-off="${off ? '1' : '0'}" data-has-update="${hasUpdate ? '1' : '0'}" data-has-issue="${fileIssues.length ? '1' : '0'}" class="content-row ${off ? 'is-disabled' : ''}" title="${esc(x)}">
       <div class="cr-left">
-        <div class="cr-glyph" style="background:${glyph.bg};border:1px solid ${glyph.border};color:${glyph.color};" aria-hidden="true">${glyph.text}</div>
+        ${glyphHtml}
         <div class="cr-info">
           <div class="cr-title-row">
             <span class="cr-title">${esc(cleanTitle)}</span>
@@ -676,12 +725,14 @@ function renderFiles(id, files, kind) {
   }).join('');
 
   if (node._renderedHtml === html) {
+    hydrateContentIcons(node, kind, files);
     updateContentToolbarState();
     filterContentList();
     return;
   }
   node._renderedHtml = html;
   node.innerHTML = html;
+  hydrateContentIcons(node, kind, files);
 
   if (kind === 'datapack') { try { renderDatapackOrder(); } catch {} }
 

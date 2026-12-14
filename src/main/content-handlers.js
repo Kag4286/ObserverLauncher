@@ -166,7 +166,13 @@ function registerContent(ipcMain, ctx) {
         name ? String(name) : undefined
       );
       if (modSkin && modSkin.ok) return modSkin;
-      return await require('./skins.js').getSkin(String(input || ''));
+      const skins = require('./skins.js');
+      const rawInput = String(input || '').trim();
+      const rawName = name ? String(name).trim() : '';
+      // On offline-mode servers the UUID is version-3 (never on Mojang); try the username instead
+      // so legitimate Mojang accounts still get their real head/3D skin before falling back to Steve.
+      const lookupTarget = (rawName && (!rawInput || skins.isOfflineUuid(rawInput))) ? rawName : rawInput;
+      return await skins.getSkin(lookupTarget);
     }
     catch (e) { return { ok: false, error: e?.message || String(e) }; }
   });
@@ -623,6 +629,18 @@ function registerContent(ipcMain, ctx) {
     } catch (e) {
       return { ok: false, error: e?.message || 'Could not build server resource pack.' };
     }
+  });
+
+  // v13.2.0: Offline embedded icons for mods, plugins, and datapacks in Content Manager
+  ipcMain.handle('content:icons', async (_, payload) => {
+    if (!ctx.currentServerPath) return { ok: true, icons: {} };
+    try {
+      const kind = String((payload && payload.kind) || '').trim();
+      const files = Array.isArray(payload && payload.files) ? payload.files : [];
+      if (!['plugin', 'mod', 'datapack'].includes(kind) || !files.length) return { ok: true, icons: {} };
+      const icons = require('./content-icons.js').getContentIcons(ctx.currentServerPath, kind, files);
+      return { ok: true, icons };
+    } catch { return { ok: true, icons: {} }; }
   });
 }
 

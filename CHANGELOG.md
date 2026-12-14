@@ -5,6 +5,46 @@ Each version section is written as plain-English release notes and automatically
 
 Older history (v0.1.0 to v11.0.1) is archived in [docs/CHANGELOG-archive.md](docs/CHANGELOG-archive.md).
 
+## [13.2.0] - 2026-12-14
+
+### What's New: Personal Theme Adjustment & Native Motion 2.5
+- **Personal Theme Customization (Settings -> Personal):**
+  - Added 5 curated surface themes (**Obsidian Dark**, **Warm Carbon**, **Midnight Blue**, **OLED Black**, and **Soft Light** with high-contrast SVG icon inversion) with instant live preview and View Transitions cross-fade.
+  - Added custom **Accent Color** swatches + architectural color picker powered by Chromium 152 OKLCH relative color derivation (`oklch(from ...)` & `color-mix(in oklch, ...)`) with automatic WCAG contrast ink calculation and optional **Subtle surface tint**.
+  - Added local **Custom Background Wallpaper** support (PNG/JPG/WebP magic-byte validated, safely copied into app data, strict data-URI & main-process sanitization) with custom-styled **Blur** and **Overlay dim** sliders, frosted padded panels across all 10 tabs, and 1-click **Reset theme**.
+- **Native Motion 2.5 & GUI Polish (0 kB dependencies):** Enabled `interpolate-size: allow-keywords` for smooth native `<details>` accordions, `document.startViewTransition()` theme cross-fades, precomputed `linear()` spring easing, and refined tactile press feedback (all respecting `Lite` mode and `prefers-reduced-motion`).
+- **Offline Mod, Plugin & Datapack Icons in Content Manager:** Automatically extracts embedded icons directly from Fabric (`fabric.mod.json`), Quilt (`quilt.mod.json`), Forge/NeoForge (`mods.toml` / `neoforge.mods.toml`), plugin jars (`icon.png`/`logo.png`), and datapack folders/zips (`pack.png`) with magic-byte verification and LRU caching, zero network calls.
+
+### What's New: No-Port-Forward & Tunnel Overhaul (Pinggy TCP/UDP + Playit.gg)
+- **Instant Java Quick Share (Pinggy TCP, Zero Account):** Exposed ObserverLauncher's built-in Pinggy TCP tunnel directly in Overview -> **Play over the internet (No port forwarding)** with a 2-tab provider switcher (**Quick Share** vs **Permanent Address**). Generates a clean `host:port` Java address (no `tcp://` prefix) in seconds using the OS OpenSSH client, with a live 60-minute expiry countdown and automatic cleanup when the server stops.
+- **Playit.gg Portable + Service Hybrid Runner:**
+  - Replaced blocking `spawnSync` calls with async execution and added a managed foreground runner for portable Playit binaries downloaded from GitHub (while remaining 100% compatible with existing Playit system services).
+  - Automatically parses `https://playit.gg/claim/...` links (surfacing a 1-click **Claim Playit agent** banner) and allocated public tunnel domains (`*.gl.joinmc.link`, `*.gl.at.ply.gg`, `*.tun.ply.gg`, `*.playit.gg`) directly into the share box.
+  - Added the missing **Stop Playit** button, fixed silent validation errors on manual address entry (now normalizes accidental `tcp://` prefixes and shows clear toasts), and updated Bedrock Pinggy UDP with separate **Copy Host** and **Copy Port** controls.
+
+- **Memory & JVM UX Overhaul:**
+  - Added an interactive RAM slider, a live color-coded **System RAM Headroom Meter** (green / amber / red with OS-headroom warnings), a **Match Min = Max** lock toggle, and expanded quick presets (`2`, `4`, `6`, `8`, `12`, `16 GB`).
+  - Upgraded the JVM arguments input to a resizable multi-line monospace editor with a **Clear** button, automatic `-Xms`/`-Xmx` syncing when RAM changes, active preset highlighting, and real-time flag compatibility checks (ZGC Java 21+, `UseCompactObjectHeaders` Java 25+, duplicate `-Xmx`, invalid characters).
+- **CLI & Headless Mode Fixes and New Commands:**
+  - Fixed a bug in `src/headless.js` where `stopAllPinggy()` was called without `ctx` (leaking Pinggy `ssh` processes on shutdown) and added complete teardown of background timers and file watchers on exit.
+  - Added `observer props`, `observer content`, `observer updates`, `observer tunnel`, and `observer headless` commands, plus richer human-readable output for `players` and `doctor`.
+- **Server Version Upgrade Bugfixes:**
+  - Fixed stale preflight state when switching target versions in the Upgrade modal (now resets preflight and requires re-check), fixed the in-modal **Install Java** button to install the target version's required Java major (e.g. Java 21 / 25) instead of the old jar's Java requirement, blocked closing the modal mid-upgrade, surfaced partial mod/plugin update errors with a warning toast, and localized all remaining Upgrade report headings across all 7 locales.
+- **Third-Party Attribution:** Updated `NOTICE` to document all v12+ runtime and build dependencies (`skinview3d`, `three`, `smol-toml`, `yaml`, `yauzl`, `yazl`, `esbuild`) and third-party platforms.
+
+### Fixes: Player List Integrity & Player Inspector Stability
+- **Accurate Online / Offline Player Tracking:**
+  - Removed the `window.wm.players` fallback injection in `buildPlayerRows()` that accidentally marked offline World Map `.dat` players as **Online** whenever the server was running.
+  - Hardened `/list` and join/leave console parsing in `parseServerLine()`: strips rank/status tags (e.g. `[Admin]`, `(AFK)`), prevents wrapped/empty `/list` responses with `count > 0` from wiping online players, ignores chat-line join spoofing, handles `(formerly known as ...)` joins, and deduplicates join/leave case-insensitively.
+- **No More Wrong Names, Split Rows, or Uninspectable Players:**
+  - Cross-resolves `.dat` UUIDs against `ops.json`, `whitelist.json`, and `banned-players.json` before falling back to 8-character hex stubs, and deduplicates `usercache.json` entries by newest `expiresOn` timestamp.
+  - Merges roster rows by **both UUID and lowercase username** (always preferring real usernames over 8-char hex stubs) and resolves missing UUIDs automatically before calling `player:read`.
+- **Reliable Player Head Avatars & Skin Loading:**
+  - `getHeadAvatarHtml()` and Inspector header skin lookup now pass `(uuid || name, name)` so FabricTailor, SkinsRestorer, and offline-mode Mojang username fallback work consistently in the roster as well as the 3D stage.
+  - Added `onerror` recovery in `cropPlayerHead()` so failed loads never wedge `pendingHeadFetches`, and replaced cache-size checks with `headAvatarEpoch` so refreshed skins always re-render immediately.
+- **Smoother Player Inspector UX:**
+  - Guarded `renderPlayers()` against clearing `selectedPlayer` mid-load, kept the Inspector form visible with a subtle loading state while switching players, added an `equipGen` race guard in `stage3d.entry.js`, and updated held items in place without tearing down WebGL.
+
 ## [13.1.2] - 2026-12-12
 
 ### What's New: Player Inspector 3.3

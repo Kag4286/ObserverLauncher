@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' tex: https: data:; connect-src 'self' https://api.ipify.org https://api.modrinth.com https://hangar.papermc.io https://api.spiget.org https://market.pumpkinmc.org https://piston-meta.mojang.com https://piston-data.mojang.com https://fill.papermc.io https://api.purpurmc.org https://api.leafmc.one https://meta.fabricmc.net https://maven.minecraftforge.net https://maven.neoforged.net https://hub.spigotmc.org https://api.adoptium.net; object-src 'none'; base-uri 'self';"><title>ObserverLauncher</title><link rel="stylesheet" href="assets/fonts/fonts.css"><link rel="stylesheet" href="css/01-tokens.css"><link rel="stylesheet" href="css/02-shell.css"><link rel="stylesheet" href="css/03-overview.css"><link rel="stylesheet" href="css/04-players.css"><link rel="stylesheet" href="css/05-market.css"><link rel="stylesheet" href="css/06-modals.css"><link rel="stylesheet" href="css/08-motion.css"><link rel="stylesheet" href="css/10-dropdown.css"></head>
 <body>
+<div id="appWallpaperLayer" class="app-wallpaper-layer" aria-hidden="true"></div>
 <!-- BOOT SEQUENCE (1.3.0): a ~1.1s 'signal acquisition' on launch — hairline draws, rail items
      slide in, one ping, gone. Click anywhere to skip. Never blocks interaction after it ends. -->
 <div id="bootSeq" class="boot-seq" aria-hidden="true">
@@ -187,20 +188,47 @@
         <details class="tunnel-box" id="tunnelBox">
           <summary class="tunnel-head"><b data-i18n="tun.title">Play over the internet — no port forwarding</b><span class="tunnel-pill" id="tunnelPill">OFF</span><span class="tunnel-chevron">▸</span></summary>
           <div class="tunnel-body">
-          <p class="text-muted" data-i18n="tun.subShort">Give your server a public address with Playit.gg — anyone with it can join.</p>
-          <div class="tunnel-actions"><button class="btn primary sm" id="tunnelStart" data-i18n="tun.start">Set up Playit</button><button class="btn secondary sm" id="tunnelDashboard" data-i18n="tun.dashboard">Open Playit dashboard</button><details class="tunnel-help"><summary data-i18n="tun.how">How?</summary>
-            <ol class="tunnel-steps">
-              <li data-i18n-html="tun.step1">Click <b>Set up Playit</b> above — the app installs the agent and starts its background service.</li>
-              <li data-i18n-html="tun.step2">Open the <b>Playit dashboard</b> and sign in (free account).</li>
-              <li data-i18n-html="tun.step3">Create a <b>Minecraft Java</b> tunnel pointing at <code>127.0.0.1</code> on your server port (default <code>25565</code>).</li>
-              <li data-i18n-html="tun.step4">Copy the public address it gives you and paste it below.</li>
-            </ol>
-          </details></div>
-          <p class="text-muted tunnel-msg" id="tunnelMsg" hidden></p>
-          <div class="set-toggle tunnel-auto"><div class="set-toggle-info"><b data-i18n="tun.autoOn">Keep it on automatically</b><small data-i18n="tun.autoSub">Start the Playit service whenever the server runs, and stop it when the server stops.</small></div><label class="switch"><input type="checkbox" id="autoTunnelQuick" aria-label="Keep tunnel on automatically"><span class="slider"></span></label></div>
-          <div class="tunnel-manual">
-            <label class="text-muted" data-i18n="tun.manualLabel">Paste your Playit public address here (create it on the dashboard):</label>
-            <div class="tunnel-addr"><input id="tunnelManual" placeholder="name.tun.ply.gg" spellcheck="false" aria-label="Manual tunnel address"><button class="btn secondary sm" data-copy="#tunnelManual" data-i18n="conn.copy">Copy</button></div>
+          <div class="tun-mode-tabs" role="tablist" aria-label="Tunnel provider">
+            <button type="button" class="tun-mode-btn active" data-tun-mode="quick" role="tab" aria-selected="true" data-i18n="tun.modeQuick">Quick Share (Pinggy · No account)</button>
+            <button type="button" class="tun-mode-btn" data-tun-mode="playit" role="tab" aria-selected="false" data-i18n="tun.modePlayit">Permanent Address (Playit.gg)</button>
+          </div>
+          <div class="tun-mode-pane" id="tunPaneQuick">
+            <div class="pinggy-head"><b data-i18n="pg.javaTitle">Instant Java tunnel (Pinggy TCP)</b><span class="tunnel-pill" id="pinggyTcpPill">OFF</span></div>
+            <p class="text-muted" data-i18n="pg.javaSub">Open a public Java server address in seconds with zero account setup. Free tunnels last 60 minutes and auto-renew.</p>
+            <div class="tunnel-actions">
+              <button class="btn primary sm" id="pinggyTcpStartBtn" data-i18n="pg.javaStart">Start Quick Tunnel</button>
+              <button class="btn secondary sm" id="pinggyTcpStopBtn" hidden data-i18n="pg.stop">Stop tunnel</button>
+              <button class="btn secondary sm" id="pinggyTcpCopyBtn" hidden data-i18n="conn.copy">Copy</button>
+              <span class="pg-timer-badge" id="pinggyTcpTimer" hidden></span>
+            </div>
+            <div class="tunnel-addr" id="pinggyTcpAddrRow" hidden><input id="pinggyTcpAddr" readonly spellcheck="false" aria-label="Pinggy Java tunnel address"></div>
+            <p class="text-muted tunnel-msg" id="pinggyTcpMsg" hidden></p>
+          </div>
+          <div class="tun-mode-pane" id="tunPanePlayit" hidden>
+            <p class="text-muted" data-i18n="tun.subShort">Give your server a permanent public address with Playit.gg (free account).</p>
+            <div class="tunnel-actions">
+              <button class="btn primary sm" id="tunnelStart" data-i18n="tun.start">Set up Playit</button>
+              <button class="btn secondary sm" id="tunnelStop" hidden data-i18n="tun.stop">Stop Playit</button>
+              <button class="btn secondary sm" id="tunnelDashboard" data-i18n="tun.dashboard">Open Playit dashboard</button>
+              <details class="tunnel-help"><summary data-i18n="tun.how">How?</summary>
+                <ol class="tunnel-steps">
+                  <li data-i18n-html="tun.step1">Click <b>Set up Playit</b> above: the app installs the agent and starts it.</li>
+                  <li data-i18n-html="tun.step2">Click <b>Claim Playit agent</b> (or open the <b>Playit dashboard</b>) and sign in (free account).</li>
+                  <li data-i18n-html="tun.step3">Create a <b>Minecraft Java</b> tunnel pointing at <code>127.0.0.1</code> on your server port (default <code>25565</code>).</li>
+                  <li data-i18n-html="tun.step4">Your public address fills in automatically, or paste it below.</li>
+                </ol>
+              </details>
+            </div>
+            <div class="tun-claim-banner" id="tunnelClaimBanner" hidden>
+              <span data-i18n="tun.claimHint">Playit agent is waiting to be linked to your account.</span>
+              <button type="button" class="btn primary sm" id="tunnelClaimBtn" data-i18n="tun.claimBtn">Claim Playit agent</button>
+            </div>
+            <p class="text-muted tunnel-msg" id="tunnelMsg" hidden></p>
+            <div class="set-toggle tunnel-auto"><div class="set-toggle-info"><b data-i18n="tun.autoOn">Keep it on automatically</b><small data-i18n="tun.autoSub">Start Playit whenever the server runs, and stop it when the server stops.</small></div><label class="switch"><input type="checkbox" id="autoTunnelQuick" aria-label="Keep tunnel on automatically"><span class="slider"></span></label></div>
+            <div class="tunnel-manual">
+              <label class="text-muted" data-i18n="tun.manualLabel">Playit public address (auto-detected or paste from dashboard):</label>
+              <div class="tunnel-addr"><input id="tunnelManual" placeholder="name.gl.joinmc.link" spellcheck="false" aria-label="Manual tunnel address"><button class="btn secondary sm" data-copy="#tunnelManual" data-i18n="conn.copy">Copy</button></div>
+            </div>
           </div>
           </div>
         </details>
@@ -221,8 +249,13 @@
                 <button class="btn primary sm" id="pinggyStartBtn" data-i18n="pg.start">Start Bedrock tunnel</button>
                 <button class="btn secondary sm" id="pinggyStopBtn" hidden data-i18n="pg.stop">Stop tunnel</button>
                 <button class="btn secondary sm" id="pinggyCopyBtn" hidden data-i18n="conn.copy">Copy</button>
+                <span class="pg-timer-badge" id="pinggyUdpTimer" hidden></span>
               </div>
               <div class="tunnel-addr" id="pinggyAddrRow" hidden><input id="pinggyAddr" readonly spellcheck="false" aria-label="Pinggy Bedrock tunnel address"><span class="text-muted" id="pinggyHint"></span></div>
+              <div class="pg-bedrock-split" id="pinggyBedrockSplit" hidden>
+                <div class="tunnel-addr"><input id="pinggyBedrockHost" readonly spellcheck="false" aria-label="Bedrock host"><button class="btn secondary sm" data-copy="#pinggyBedrockHost" data-i18n="pg.copyHost">Copy Host</button></div>
+                <div class="tunnel-addr"><input id="pinggyBedrockPort" readonly spellcheck="false" aria-label="Bedrock port"><button class="btn secondary sm" data-copy="#pinggyBedrockPort" data-i18n="pg.copyPort">Copy Port</button></div>
+              </div>
               <p class="text-muted tunnel-msg" id="pinggyMsg" hidden></p>
             </div>
             <details class="tunnel-help"><summary data-i18n="geyser.techT">Set up the Bedrock tunnel (technical)</summary>
@@ -237,7 +270,7 @@
         </details>
         </div>
       </details>
-      <!-- v4.0.0: RAM + JVM back on Overview (launch-critical, discoverable) as a collapsing panel. -->
+      <!-- v4.0.0 + v13.2.0: RAM Slider + Visual Headroom Meter + Multi-line JVM Editor -->
       <details class="panel glass ov-adv" id="ovAdvanced">
         <summary class="ov-adv-summary"><span data-i18n="set.memJvmT">Memory &amp; JVM</span><span class="ov-adv-chevron" aria-hidden="true">▸</span></summary>
         <div class="ov-adv-body">
@@ -245,15 +278,31 @@
             <div class="ov-ram-info"><b data-i18n="ov.limit">ALLOCATE RAM (GB)</b><small data-i18n="ov.limitHint">Restart the server to apply a new allocation</small></div>
             <div class="ov-ram-controls">
               <input id="memoryMinInput" type="number" min="1" title="Minimum memory" aria-label="Minimum memory (GB)" value="2"><span class="ram-allocate-sep">–</span><input id="memoryMaxInput" type="number" min="1" title="Maximum memory" aria-label="Maximum memory (GB)" value="6"><button class="btn primary sm" id="saveRamOverview" title="Apply" data-i18n="ov.apply">Apply</button>
-              <!-- v6.0.0 G1: one-click RAM presets set max (= min). -->
-              <span class="ram-presets" id="ramPresets"><button type="button" class="filter-chip ram-preset" data-ram="2">2 GB</button><button type="button" class="filter-chip ram-preset" data-ram="4">4 GB</button><button type="button" class="filter-chip ram-preset" data-ram="6">6 GB</button><button type="button" class="filter-chip ram-preset" data-ram="8">8 GB</button></span>
+              <span class="ram-presets" id="ramPresets"><button type="button" class="filter-chip ram-preset" data-ram="2">2 GB</button><button type="button" class="filter-chip ram-preset" data-ram="4">4 GB</button><button type="button" class="filter-chip ram-preset" data-ram="6">6 GB</button><button type="button" class="filter-chip ram-preset" data-ram="8">8 GB</button><button type="button" class="filter-chip ram-preset" data-ram="12">12 GB</button><button type="button" class="filter-chip ram-preset" data-ram="16">16 GB</button></span>
+            </div>
+          </div>
+          <div class="ram-ux-strip">
+            <div class="ram-slider-row">
+              <input id="ramSlider" type="range" min="1" max="16" step="1" value="6" aria-label="Maximum memory slider">
+              <label class="ram-lock-label"><input type="checkbox" id="ramLockSame" checked><span data-i18n="ram.lockSame">Match Min = Max (recommended)</span></label>
+            </div>
+            <div class="ram-meter-wrap" id="ramMeterWrap">
+              <div class="ram-meter-bar"><div class="ram-meter-fill" id="ramMeterFill" style="width:0%"></div></div>
+              <div class="ram-meter-meta"><span id="ramMeterText"></span><span id="ramMeterWarn" class="ram-meter-warn" hidden></span></div>
             </div>
           </div>
           <details class="set-fold">
             <summary><span data-i18n="set.advT">Advanced — JVM arguments</span><span class="set-chevron">▸</span></summary>
-            <div class="set-row-input mono"><input id="jvmArgsInput" spellcheck="false" placeholder="-Xms4G -Xmx6G -XX:+UseG1GC ..." aria-label="Custom JVM arguments"><button type="button" class="btn secondary" id="applyAikarFlags" data-i18n="set.aikar">Use Aikar's flags</button></div>
+            <div class="jvm-editor-wrap">
+              <textarea id="jvmArgsInput" class="jvm-textarea" rows="3" spellcheck="false" placeholder="-Xms4G -Xmx6G -XX:+UseG1GC ..." aria-label="Custom JVM arguments"></textarea>
+              <div class="jvm-editor-actions">
+                <button type="button" class="btn secondary sm" id="applyAikarFlags" data-i18n="set.aikar">Use Aikar's flags</button>
+                <button type="button" class="btn secondary sm" id="clearJvmArgs" data-i18n="ram.clearFlags">Clear</button>
+              </div>
+            </div>
             <!-- v6.0.0 G3: JVM preset library (fills the field from current min/max memory). -->
             <div class="jvm-presets" id="jvmPresetRow"><span class="field-hint" data-i18n="set.presetLabel">Presets:</span><button type="button" class="filter-chip" data-jvm-preset="aikar" data-i18n="set.preset.aikar">Aikar's</button><button type="button" class="filter-chip" data-jvm-preset="g1" data-i18n="set.preset.g1">G1 tuned</button><button type="button" class="filter-chip" data-jvm-preset="zgc" data-i18n="set.preset.zgc">ZGC</button><button type="button" class="filter-chip" data-jvm-preset="shenandoah" data-i18n="set.preset.shenandoah">Shenandoah</button><button type="button" class="filter-chip highlight" id="smartJvmBtn" data-i18n="set.presetSmart">Auto pick</button><button type="button" class="jvm-preset-help" id="jvmPresetHelp" title="Explain presets" aria-label="Explain presets">?</button></div>
+            <div class="jvm-health-bar" id="jvmHealthBar" hidden></div>
             <div class="jvm-preview" id="jvmPreview" hidden></div>
             <small id="systemRamHint" class="field-hint" data-i18n="set.advHint">When set, this overrides the two memory fields. Use it for any allocation and Java flags.</small>
           </details>
@@ -1298,6 +1347,78 @@
                   </div>
                   <div class="sir-control">
                     <button type="button" class="btn secondary sm" id="showWelcomeAgain" data-i18n="set.guideBtn">Show guide</button>
+                  </div>
+                </div>
+              </div>
+              <!-- Topic 1b: Personal Theme Adjustment (v13.2.0) -->
+              <div class="set-topic" id="personalThemeSection">
+                <div class="set-topic-head">
+                  <div class="sth-icon"><img src="./assets/icons/ui/grid.svg" alt=""></div>
+                  <div class="sth-text">
+                    <h3 data-i18n="thm.title">Personal theme</h3>
+                    <small data-i18n="thm.sub">Customize colors, surface theme, and background wallpaper live</small>
+                  </div>
+                  <button type="button" class="btn secondary sm" id="themeResetBtn" data-i18n="thm.reset" style="margin-left:auto">Reset theme</button>
+                </div>
+                <div class="set-item-row" style="flex-direction:column;align-items:stretch;gap:6px">
+                  <div class="sir-info">
+                    <div class="sir-title" data-i18n="thm.surface">Surface theme</div>
+                  </div>
+                  <div class="theme-preset-grid" id="themePresetGrid" role="radiogroup" aria-label="Surface theme">
+                    <button type="button" class="theme-preset-card active" data-theme-preset="obsidian" role="radio" aria-checked="true"><div class="theme-preset-dots"><i style="background:#0C0D0F"></i><i style="background:#15171B"></i><i style="background:#22C55E"></i></div><span data-i18n="thm.p.obsidian">Obsidian Dark</span></button>
+                    <button type="button" class="theme-preset-card" data-theme-preset="carbon" role="radio" aria-checked="false"><div class="theme-preset-dots"><i style="background:#121110"></i><i style="background:#1D1B18"></i><i style="background:#FFB86B"></i></div><span data-i18n="thm.p.carbon">Warm Carbon</span></button>
+                    <button type="button" class="theme-preset-card" data-theme-preset="midnight" role="radio" aria-checked="false"><div class="theme-preset-dots"><i style="background:#090D16"></i><i style="background:#131B2D"></i><i style="background:#6EA8FE"></i></div><span data-i18n="thm.p.midnight">Midnight Blue</span></button>
+                    <button type="button" class="theme-preset-card" data-theme-preset="oled" role="radio" aria-checked="false"><div class="theme-preset-dots"><i style="background:#000000"></i><i style="background:#0A0B0D"></i><i style="background:#22C55E"></i></div><span data-i18n="thm.p.oled">OLED Black</span></button>
+                    <button type="button" class="theme-preset-card" data-theme-preset="light" role="radio" aria-checked="false"><div class="theme-preset-dots"><i style="background:#F5F4EF"></i><i style="background:#FFFFFF"></i><i style="background:#16A34A"></i></div><span data-i18n="thm.p.light">Soft Light</span></button>
+                  </div>
+                </div>
+                <div class="set-item-row">
+                  <div class="sir-info">
+                    <div class="sir-title" data-i18n="thm.accent">Accent color</div>
+                    <div class="sir-desc" data-i18n="thm.accentSub">Automatically adjusts button contrast for readability.</div>
+                  </div>
+                  <div class="sir-control">
+                    <div class="theme-accent-row" id="themeAccentRow">
+                      <button type="button" class="theme-swatch active" data-accent="" style="background:#22C55E" title="Emerald"></button>
+                      <button type="button" class="theme-swatch" data-accent="#38BDF8" style="background:#38BDF8" title="Sky"></button>
+                      <button type="button" class="theme-swatch" data-accent="#A78BFA" style="background:#A78BFA" title="Violet"></button>
+                      <button type="button" class="theme-swatch" data-accent="#FB7185" style="background:#FB7185" title="Rose"></button>
+                      <button type="button" class="theme-swatch" data-accent="#F59E0B" style="background:#F59E0B" title="Amber"></button>
+                      <button type="button" class="theme-swatch" data-accent="#2DD4BF" style="background:#2DD4BF" title="Teal"></button>
+                      <button type="button" class="theme-swatch" data-accent="#818CF8" style="background:#818CF8" title="Indigo"></button>
+                      <button type="button" class="theme-swatch" data-accent="#FB923C" style="background:#FB923C" title="Coral"></button>
+                      <input type="color" id="themeAccentPicker" class="theme-color-picker" value="#22C55E" aria-label="Custom accent color">
+                    </div>
+                  </div>
+                </div>
+                <div class="set-item-row">
+                  <div class="sir-info">
+                    <div class="sir-title" data-i18n="thm.tint">Subtle surface tint</div>
+                    <div class="sir-desc" data-i18n="thm.tintSub">Blend a touch of your accent color into panels and borders.</div>
+                  </div>
+                  <div class="sir-control">
+                    <label class="switch">
+                      <input type="checkbox" id="themeTintInput" aria-label="Subtle surface tint">
+                      <span class="slider"></span>
+                    </label>
+                  </div>
+                </div>
+                <div class="set-item-row" style="flex-direction:column;align-items:stretch;gap:8px">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+                    <div class="sir-info">
+                      <div class="sir-title" data-i18n="thm.wp">Background wallpaper</div>
+                      <div class="sir-desc" data-i18n="thm.wpSub">Copied into app data so it stays intact even if you move the original image.</div>
+                    </div>
+                    <div class="sir-control" style="display:flex;gap:8px">
+                      <button type="button" class="btn secondary sm" id="themeWpPickBtn" data-i18n="thm.wpPick">Choose image</button>
+                      <button type="button" class="btn danger-ghost sm" id="themeWpClearBtn" data-i18n="thm.wpClear" hidden>Clear</button>
+                    </div>
+                  </div>
+                  <div class="theme-wp-controls" id="themeWpControls" hidden>
+                    <div class="theme-wp-sliders">
+                      <label class="theme-wp-slider"><span data-i18n="thm.wpBlur">Blur</span><input type="range" id="themeWpBlur" min="0" max="24" step="1" value="8" aria-label="Wallpaper blur"></label>
+                      <label class="theme-wp-slider"><span data-i18n="thm.wpDim">Overlay dim</span><input type="range" id="themeWpDim" min="30" max="92" step="2" value="72" aria-label="Wallpaper overlay dim"></label>
+                    </div>
                   </div>
                 </div>
               </div>

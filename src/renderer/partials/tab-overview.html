@@ -101,20 +101,47 @@
         <details class="tunnel-box" id="tunnelBox">
           <summary class="tunnel-head"><b data-i18n="tun.title">Play over the internet — no port forwarding</b><span class="tunnel-pill" id="tunnelPill">OFF</span><span class="tunnel-chevron">▸</span></summary>
           <div class="tunnel-body">
-          <p class="text-muted" data-i18n="tun.subShort">Give your server a public address with Playit.gg — anyone with it can join.</p>
-          <div class="tunnel-actions"><button class="btn primary sm" id="tunnelStart" data-i18n="tun.start">Set up Playit</button><button class="btn secondary sm" id="tunnelDashboard" data-i18n="tun.dashboard">Open Playit dashboard</button><details class="tunnel-help"><summary data-i18n="tun.how">How?</summary>
-            <ol class="tunnel-steps">
-              <li data-i18n-html="tun.step1">Click <b>Set up Playit</b> above — the app installs the agent and starts its background service.</li>
-              <li data-i18n-html="tun.step2">Open the <b>Playit dashboard</b> and sign in (free account).</li>
-              <li data-i18n-html="tun.step3">Create a <b>Minecraft Java</b> tunnel pointing at <code>127.0.0.1</code> on your server port (default <code>25565</code>).</li>
-              <li data-i18n-html="tun.step4">Copy the public address it gives you and paste it below.</li>
-            </ol>
-          </details></div>
-          <p class="text-muted tunnel-msg" id="tunnelMsg" hidden></p>
-          <div class="set-toggle tunnel-auto"><div class="set-toggle-info"><b data-i18n="tun.autoOn">Keep it on automatically</b><small data-i18n="tun.autoSub">Start the Playit service whenever the server runs, and stop it when the server stops.</small></div><label class="switch"><input type="checkbox" id="autoTunnelQuick" aria-label="Keep tunnel on automatically"><span class="slider"></span></label></div>
-          <div class="tunnel-manual">
-            <label class="text-muted" data-i18n="tun.manualLabel">Paste your Playit public address here (create it on the dashboard):</label>
-            <div class="tunnel-addr"><input id="tunnelManual" placeholder="name.tun.ply.gg" spellcheck="false" aria-label="Manual tunnel address"><button class="btn secondary sm" data-copy="#tunnelManual" data-i18n="conn.copy">Copy</button></div>
+          <div class="tun-mode-tabs" role="tablist" aria-label="Tunnel provider">
+            <button type="button" class="tun-mode-btn active" data-tun-mode="quick" role="tab" aria-selected="true" data-i18n="tun.modeQuick">Quick Share (Pinggy · No account)</button>
+            <button type="button" class="tun-mode-btn" data-tun-mode="playit" role="tab" aria-selected="false" data-i18n="tun.modePlayit">Permanent Address (Playit.gg)</button>
+          </div>
+          <div class="tun-mode-pane" id="tunPaneQuick">
+            <div class="pinggy-head"><b data-i18n="pg.javaTitle">Instant Java tunnel (Pinggy TCP)</b><span class="tunnel-pill" id="pinggyTcpPill">OFF</span></div>
+            <p class="text-muted" data-i18n="pg.javaSub">Open a public Java server address in seconds with zero account setup. Free tunnels last 60 minutes and auto-renew.</p>
+            <div class="tunnel-actions">
+              <button class="btn primary sm" id="pinggyTcpStartBtn" data-i18n="pg.javaStart">Start Quick Tunnel</button>
+              <button class="btn secondary sm" id="pinggyTcpStopBtn" hidden data-i18n="pg.stop">Stop tunnel</button>
+              <button class="btn secondary sm" id="pinggyTcpCopyBtn" hidden data-i18n="conn.copy">Copy</button>
+              <span class="pg-timer-badge" id="pinggyTcpTimer" hidden></span>
+            </div>
+            <div class="tunnel-addr" id="pinggyTcpAddrRow" hidden><input id="pinggyTcpAddr" readonly spellcheck="false" aria-label="Pinggy Java tunnel address"></div>
+            <p class="text-muted tunnel-msg" id="pinggyTcpMsg" hidden></p>
+          </div>
+          <div class="tun-mode-pane" id="tunPanePlayit" hidden>
+            <p class="text-muted" data-i18n="tun.subShort">Give your server a permanent public address with Playit.gg (free account).</p>
+            <div class="tunnel-actions">
+              <button class="btn primary sm" id="tunnelStart" data-i18n="tun.start">Set up Playit</button>
+              <button class="btn secondary sm" id="tunnelStop" hidden data-i18n="tun.stop">Stop Playit</button>
+              <button class="btn secondary sm" id="tunnelDashboard" data-i18n="tun.dashboard">Open Playit dashboard</button>
+              <details class="tunnel-help"><summary data-i18n="tun.how">How?</summary>
+                <ol class="tunnel-steps">
+                  <li data-i18n-html="tun.step1">Click <b>Set up Playit</b> above: the app installs the agent and starts it.</li>
+                  <li data-i18n-html="tun.step2">Click <b>Claim Playit agent</b> (or open the <b>Playit dashboard</b>) and sign in (free account).</li>
+                  <li data-i18n-html="tun.step3">Create a <b>Minecraft Java</b> tunnel pointing at <code>127.0.0.1</code> on your server port (default <code>25565</code>).</li>
+                  <li data-i18n-html="tun.step4">Your public address fills in automatically, or paste it below.</li>
+                </ol>
+              </details>
+            </div>
+            <div class="tun-claim-banner" id="tunnelClaimBanner" hidden>
+              <span data-i18n="tun.claimHint">Playit agent is waiting to be linked to your account.</span>
+              <button type="button" class="btn primary sm" id="tunnelClaimBtn" data-i18n="tun.claimBtn">Claim Playit agent</button>
+            </div>
+            <p class="text-muted tunnel-msg" id="tunnelMsg" hidden></p>
+            <div class="set-toggle tunnel-auto"><div class="set-toggle-info"><b data-i18n="tun.autoOn">Keep it on automatically</b><small data-i18n="tun.autoSub">Start Playit whenever the server runs, and stop it when the server stops.</small></div><label class="switch"><input type="checkbox" id="autoTunnelQuick" aria-label="Keep tunnel on automatically"><span class="slider"></span></label></div>
+            <div class="tunnel-manual">
+              <label class="text-muted" data-i18n="tun.manualLabel">Playit public address (auto-detected or paste from dashboard):</label>
+              <div class="tunnel-addr"><input id="tunnelManual" placeholder="name.gl.joinmc.link" spellcheck="false" aria-label="Manual tunnel address"><button class="btn secondary sm" data-copy="#tunnelManual" data-i18n="conn.copy">Copy</button></div>
+            </div>
           </div>
           </div>
         </details>
@@ -135,8 +162,13 @@
                 <button class="btn primary sm" id="pinggyStartBtn" data-i18n="pg.start">Start Bedrock tunnel</button>
                 <button class="btn secondary sm" id="pinggyStopBtn" hidden data-i18n="pg.stop">Stop tunnel</button>
                 <button class="btn secondary sm" id="pinggyCopyBtn" hidden data-i18n="conn.copy">Copy</button>
+                <span class="pg-timer-badge" id="pinggyUdpTimer" hidden></span>
               </div>
               <div class="tunnel-addr" id="pinggyAddrRow" hidden><input id="pinggyAddr" readonly spellcheck="false" aria-label="Pinggy Bedrock tunnel address"><span class="text-muted" id="pinggyHint"></span></div>
+              <div class="pg-bedrock-split" id="pinggyBedrockSplit" hidden>
+                <div class="tunnel-addr"><input id="pinggyBedrockHost" readonly spellcheck="false" aria-label="Bedrock host"><button class="btn secondary sm" data-copy="#pinggyBedrockHost" data-i18n="pg.copyHost">Copy Host</button></div>
+                <div class="tunnel-addr"><input id="pinggyBedrockPort" readonly spellcheck="false" aria-label="Bedrock port"><button class="btn secondary sm" data-copy="#pinggyBedrockPort" data-i18n="pg.copyPort">Copy Port</button></div>
+              </div>
               <p class="text-muted tunnel-msg" id="pinggyMsg" hidden></p>
             </div>
             <details class="tunnel-help"><summary data-i18n="geyser.techT">Set up the Bedrock tunnel (technical)</summary>
@@ -151,7 +183,7 @@
         </details>
         </div>
       </details>
-      <!-- v4.0.0: RAM + JVM back on Overview (launch-critical, discoverable) as a collapsing panel. -->
+      <!-- v4.0.0 + v13.2.0: RAM Slider + Visual Headroom Meter + Multi-line JVM Editor -->
       <details class="panel glass ov-adv" id="ovAdvanced">
         <summary class="ov-adv-summary"><span data-i18n="set.memJvmT">Memory &amp; JVM</span><span class="ov-adv-chevron" aria-hidden="true">▸</span></summary>
         <div class="ov-adv-body">
@@ -159,15 +191,31 @@
             <div class="ov-ram-info"><b data-i18n="ov.limit">ALLOCATE RAM (GB)</b><small data-i18n="ov.limitHint">Restart the server to apply a new allocation</small></div>
             <div class="ov-ram-controls">
               <input id="memoryMinInput" type="number" min="1" title="Minimum memory" aria-label="Minimum memory (GB)" value="2"><span class="ram-allocate-sep">–</span><input id="memoryMaxInput" type="number" min="1" title="Maximum memory" aria-label="Maximum memory (GB)" value="6"><button class="btn primary sm" id="saveRamOverview" title="Apply" data-i18n="ov.apply">Apply</button>
-              <!-- v6.0.0 G1: one-click RAM presets set max (= min). -->
-              <span class="ram-presets" id="ramPresets"><button type="button" class="filter-chip ram-preset" data-ram="2">2 GB</button><button type="button" class="filter-chip ram-preset" data-ram="4">4 GB</button><button type="button" class="filter-chip ram-preset" data-ram="6">6 GB</button><button type="button" class="filter-chip ram-preset" data-ram="8">8 GB</button></span>
+              <span class="ram-presets" id="ramPresets"><button type="button" class="filter-chip ram-preset" data-ram="2">2 GB</button><button type="button" class="filter-chip ram-preset" data-ram="4">4 GB</button><button type="button" class="filter-chip ram-preset" data-ram="6">6 GB</button><button type="button" class="filter-chip ram-preset" data-ram="8">8 GB</button><button type="button" class="filter-chip ram-preset" data-ram="12">12 GB</button><button type="button" class="filter-chip ram-preset" data-ram="16">16 GB</button></span>
+            </div>
+          </div>
+          <div class="ram-ux-strip">
+            <div class="ram-slider-row">
+              <input id="ramSlider" type="range" min="1" max="16" step="1" value="6" aria-label="Maximum memory slider">
+              <label class="ram-lock-label"><input type="checkbox" id="ramLockSame" checked><span data-i18n="ram.lockSame">Match Min = Max (recommended)</span></label>
+            </div>
+            <div class="ram-meter-wrap" id="ramMeterWrap">
+              <div class="ram-meter-bar"><div class="ram-meter-fill" id="ramMeterFill" style="width:0%"></div></div>
+              <div class="ram-meter-meta"><span id="ramMeterText"></span><span id="ramMeterWarn" class="ram-meter-warn" hidden></span></div>
             </div>
           </div>
           <details class="set-fold">
             <summary><span data-i18n="set.advT">Advanced — JVM arguments</span><span class="set-chevron">▸</span></summary>
-            <div class="set-row-input mono"><input id="jvmArgsInput" spellcheck="false" placeholder="-Xms4G -Xmx6G -XX:+UseG1GC ..." aria-label="Custom JVM arguments"><button type="button" class="btn secondary" id="applyAikarFlags" data-i18n="set.aikar">Use Aikar's flags</button></div>
+            <div class="jvm-editor-wrap">
+              <textarea id="jvmArgsInput" class="jvm-textarea" rows="3" spellcheck="false" placeholder="-Xms4G -Xmx6G -XX:+UseG1GC ..." aria-label="Custom JVM arguments"></textarea>
+              <div class="jvm-editor-actions">
+                <button type="button" class="btn secondary sm" id="applyAikarFlags" data-i18n="set.aikar">Use Aikar's flags</button>
+                <button type="button" class="btn secondary sm" id="clearJvmArgs" data-i18n="ram.clearFlags">Clear</button>
+              </div>
+            </div>
             <!-- v6.0.0 G3: JVM preset library (fills the field from current min/max memory). -->
             <div class="jvm-presets" id="jvmPresetRow"><span class="field-hint" data-i18n="set.presetLabel">Presets:</span><button type="button" class="filter-chip" data-jvm-preset="aikar" data-i18n="set.preset.aikar">Aikar's</button><button type="button" class="filter-chip" data-jvm-preset="g1" data-i18n="set.preset.g1">G1 tuned</button><button type="button" class="filter-chip" data-jvm-preset="zgc" data-i18n="set.preset.zgc">ZGC</button><button type="button" class="filter-chip" data-jvm-preset="shenandoah" data-i18n="set.preset.shenandoah">Shenandoah</button><button type="button" class="filter-chip highlight" id="smartJvmBtn" data-i18n="set.presetSmart">Auto pick</button><button type="button" class="jvm-preset-help" id="jvmPresetHelp" title="Explain presets" aria-label="Explain presets">?</button></div>
+            <div class="jvm-health-bar" id="jvmHealthBar" hidden></div>
             <div class="jvm-preview" id="jvmPreview" hidden></div>
             <small id="systemRamHint" class="field-hint" data-i18n="set.advHint">When set, this overrides the two memory fields. Use it for any allocation and Java flags.</small>
           </details>

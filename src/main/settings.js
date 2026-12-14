@@ -64,6 +64,9 @@ function defaultGlobal() {
     // default (empty allow = any). remoteToken is a secret (see secrets.js GLOBAL_SECRET_KEYS).
     remoteEnabled: false, remoteReadOnly: true, remoteAllow: '', remoteAllowedHosts: '', remotePort: 0, remoteBind: '',
     playitPath: '', pinggyPath: '', motionLevel: 'full', curseforgeApiKey: '',
+    // v13.2.0: Personal Theme adjustment (global across the app).
+    themePreset: 'obsidian', themeAccent: '', themeTint: false,
+    themeWallpaper: '', themeWallpaperBlur: 8, themeWallpaperDim: 72,
     // v6.0.0 F1 / v9.0.2: webhook notifications + rich embeds. Empty URL = off.
     webhookUrl: '', webhookEvents: ['start', 'stop', 'crash'], webhookFormat: 'discord',
     webhookUsername: '', webhookCrashMention: '', webhookPlayerAvatars: true,

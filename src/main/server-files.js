@@ -132,14 +132,48 @@ function serverFiles(root) {
       }
     } catch {}
   }
+  // FEATURE: read whitelist/banned-players/ops BEFORE scanning playerdata so any .dat UUID
+  // missing from usercache.json still resolves to its real username instead of an 8-char hex stub.
+  const whitelist = readJsonList(root, 'whitelist.json');
+  const banned = readJsonList(root, 'banned-players.json');
+  const ops = readJsonList(root, 'ops.json');
+  const uuidNameHint = new Map();
+  for (const srcList of [ops, whitelist, banned]) {
+    for (const entry of srcList) {
+      if (entry && entry.uuid && entry.name && typeof entry.name === 'string') {
+        const uKey = String(entry.uuid).toLowerCase();
+        if (!uuidNameHint.has(uKey)) uuidNameHint.set(uKey, entry.name.trim());
+      }
+    }
+  }
   let knownPlayers = [];
   try {
     const cache = readJsonList(root, 'usercache.json');
-    knownPlayers = cache.map(x => ({ name: x.name, uuid: x.uuid, hasData: !!findPlayerDataFile(root, properties, x.uuid, x.name) })).filter(x => x.name);
+    // Deduplicate usercache entries by UUID (preferring the most recent expiresOn timestamp)
+    const byUuid = new Map();
+    const noUuid = [];
+    for (const x of cache) {
+      if (!x || !x.name || typeof x.name !== 'string') continue;
+      const cleanName = x.name.trim();
+      if (!cleanName) continue;
+      if (x.uuid) {
+        const uKey = String(x.uuid).toLowerCase();
+        const exp = x.expiresOn ? Date.parse(String(x.expiresOn)) || 0 : 0;
+        const prev = byUuid.get(uKey);
+        if (!prev || exp >= prev._exp) {
+          byUuid.set(uKey, { name: cleanName, uuid: String(x.uuid), _exp: exp });
+        }
+      } else {
+        noUuid.push({ name: cleanName, uuid: null });
+      }
+    }
+    for (const entry of [...byUuid.values(), ...noUuid]) {
+      knownPlayers.push({ name: entry.name, uuid: entry.uuid, hasData: !!findPlayerDataFile(root, properties, entry.uuid, entry.name) });
+    }
   } catch {}
   // Fallback: if usercache is missing or incomplete, scan playerdata folders so offline players always show up
   try {
-    const knownUuids = new Set(knownPlayers.map(p => String(p.uuid).toLowerCase()));
+    const knownUuids = new Set(knownPlayers.filter(p => p.uuid).map(p => String(p.uuid).toLowerCase()));
     const lvl = properties['level-name'] || 'world';
     const scanDirs = [
       path.join(root, lvl, 'players', 'data'),
@@ -153,9 +187,11 @@ function serverFiles(root) {
         for (const f of fs.readdirSync(dir)) {
           if (f.endsWith('.dat')) {
             const u = path.basename(f, '.dat');
-            if (u && !knownUuids.has(u.toLowerCase())) {
-              knownUuids.add(u.toLowerCase());
-              knownPlayers.push({ name: u.slice(0, 8), uuid: u, hasData: true });
+            const uLow = u.toLowerCase();
+            if (u && !knownUuids.has(uLow)) {
+              knownUuids.add(uLow);
+              const resolvedName = uuidNameHint.get(uLow) || u.slice(0, 8);
+              knownPlayers.push({ name: resolvedName, uuid: u, hasData: true });
             }
           }
         }
@@ -163,10 +199,6 @@ function serverFiles(root) {
     }
   } catch {}
   const hasSpigotConfig = fs.existsSync(path.join(root, 'spigot.yml')) || fs.existsSync(path.join(root, 'bukkit.yml'));
-  // FEATURE: read whitelist/banned-players/ops so the Players tab can categorize Online/Offline/Whitelisted/Banned.
-  const whitelist = readJsonList(root, 'whitelist.json');
-  const banned = readJsonList(root, 'banned-players.json');
-  const ops = readJsonList(root, 'ops.json');
   const levelName = properties['level-name'] || 'world';
   const allDirs = dirNames('');
   // BUGFIX: previously only recognized a world folder named exactly "world" (or *_nether/*_the_end),
@@ -778,14 +810,78 @@ async function readPlayerData(root, uuid, name) {
   const gameType = simple.playerGameType ?? simple.PlayerGameType ?? simple.player_game_type ?? simple.gameType ?? 0;
   return { file, parsed, type: parsed.type, data: { fileUuid: statId, health, food, saturation, xpLevel, xpTotal, gameType, dimension: dim, pos: simple.Pos || simple.pos || [], spawnPoint, lastDeathLocation, inventory: mainInventory, armor, offhand, selectedItemSlot: simple.SelectedItemSlot ?? simple.selectedItemSlot ?? 0, enderChest, effects, stats, advancements } };
 }
+// Normalize a player name token emitted by `/list` (strips rank prefixes like `[Admin] `,
+// `<Owner> `, trailing `(AFK)` / `[AFK]`, and validates Java/Bedrock username shape).
+function cleanPlayerToken(raw) {
+  let s = String(raw || '').trim();
+  if (!s) return null;
+  // Strip repeated leading bracketed tags: [Admin] [VIP] <Owner> (Helper)
+  let prev;
+  do {
+    prev = s;
+    s = s.replace(/^(?:\[[^\]]*\]|\([^)]*\)|<[^>]*>)\s*/, '').trim();
+  } while (s !== prev);
+  // Strip trailing status tags like (AFK), [AFK], (uuid)
+  s = s.replace(/\s*(?:\[[^\]]*\]|\([^)]*\))\s*$/g, '').trim();
+  // If a prefix like "Admin | Steve" or "VIP Steve" remains, take the last valid username token
+  if (s.includes(' ')) {
+    const parts = s.split(/\s+/).filter(Boolean);
+    for (let i = parts.length - 1; i >= 0; i--) {
+      if (/^[A-Za-z0-9_.-]{1,16}$/.test(parts[i])) { s = parts[i]; break; }
+    }
+  }
+  return /^[A-Za-z0-9_.-]{1,16}$/.test(s) ? s : null;
+}
+
 function parseServerLine(text, live, send) {
   // Strip Minecraft color codes (§a) AND ANSI escape codes (\u001b[31m etc.) that servers/plugins inject.
   const clean = String(text).replace(/§./g, '').replace(/\u001b\[[0-9;]*m/g, '');
+  // Strip Log4j/Fabric/Paper/Spark prefixes: [HH:MM:SS], [Thread/INFO], (Minecraft), [⚡], ⚡, :
+  const body = clean.replace(/^(?:(?:\[[^\]]*\]|\([^)]*\)|⚡|[:>])\s*)+/, '').trim();
   let changed = false;
   const list = clean.match(/There are (\d+) of a max of \d+ players online(?::\s*(.*))?/i);
-  if (list) { live.players = list[2] ? list[2].split(',').map(x => x.trim()).filter(Boolean) : []; changed = true; }
-  const joined = clean.match(/(?:^|[:\]\s])\s*([\w.-]{1,16})\s+joined the game/i); if (joined && !live.players.includes(joined[1])) { live.players.push(joined[1]); changed = true; }
-  const left = clean.match(/(?:^|[:\]\s])\s*([\w.-]{1,16})\s+left the game/i); if (left) { const before = live.players.length; live.players = live.players.filter(x => x !== left[1]); if (live.players.length !== before) changed = true; }
+  if (list) {
+    const reportedCount = Number(list[1]);
+    const rawNames = (list[2] || '').trim();
+    if (reportedCount === 0) {
+      if (!Array.isArray(live.players) || live.players.length !== 0) { live.players = []; changed = true; }
+    } else if (rawNames) {
+      const seen = new Set();
+      const parsed = [];
+      for (const tok of rawNames.split(',')) {
+        const nm = cleanPlayerToken(tok);
+        if (nm && !seen.has(nm.toLowerCase())) {
+          seen.add(nm.toLowerCase());
+          parsed.push(nm);
+        }
+      }
+      if (parsed.length > 0) {
+        live.players = parsed;
+        changed = true;
+      }
+    }
+    // NOTE: if reportedCount > 0 but rawNames is empty (e.g. plugin wrapped the names onto a
+    // following line), preserve existing live.players instead of falsely marking everyone offline.
+  }
+  // Ignore player chat lines (`<Player> Steve joined the game` or `[Not Secure] <Player> ...`)
+  const isChatLine = /^(?:\[Not Secure\]\s*)?<[^>]+>/.test(body);
+  if (!isChatLine) {
+    const joined = body.match(/^([A-Za-z0-9_.-]{1,16})(?:\s+\(formerly known as [^)]+\))?\s+joined the game\b/i);
+    if (joined) {
+      const nm = joined[1];
+      if (!live.players.some(x => String(x).toLowerCase() === nm.toLowerCase())) {
+        live.players.push(nm);
+        changed = true;
+      }
+    }
+    const left = body.match(/^([A-Za-z0-9_.-]{1,16})\s+left the game\b/i);
+    if (left) {
+      const nmLow = left[1].toLowerCase();
+      const before = live.players.length;
+      live.players = live.players.filter(x => String(x).toLowerCase() !== nmLow);
+      if (live.players.length !== before) changed = true;
+    }
+  }
   // --- spark (`spark tps`) splits a HEADER and its VALUES across two lines: ---
   //   [..] TPS from last 5s, 10s, 1m, 5m, 15m:
   //   [..] 20.0, *20.0, *20.0, *20.0, *20.0
@@ -795,8 +891,6 @@ function parseServerLine(text, live, send) {
   // line. State is keyed per `live` (WeakMap) so multiple instances never cross-contaminate.
   const pend = _sparkPending.get(live) || {};
   const now = Date.now();
-  // Strip Log4j/Fabric/Paper/Spark prefixes: [HH:MM:SS], [Thread/INFO], (Minecraft), [⚡], ⚡, :
-  const body = clean.replace(/^(?:(?:\[[^\]]*\]|\([^)]*\)|⚡|[:>])\s*)+/, '').trim();
   if (pend.tps && (now - (pend.tpsAt || 0)) < 4000) {
     if (/^\*?\d+(?:\.\d+)?(?:\s*,\s*\*?\d+(?:\.\d+)?)+/.test(body)) {
       const nums = body.match(/\d+(?:\.\d+)?/g);
@@ -883,4 +977,4 @@ function parseServerLine(text, live, send) {
   }
   if (changed && typeof send === 'function') send('server:live', live);
 }
-module.exports = { serverFiles, emptyServerFiles, detectSoftware, readEula, writeEula, buildPropertiesContent, findPlayerDataFile, readPlayerData, readPlayerAdvancements, extractSpawnPoint, extractLastDeath, normalizeDimension, parseServerLine, stackOf, maxDamageFor, decodePropertiesValue, encodePropertiesValue, offlineUUID };
+module.exports = { serverFiles, emptyServerFiles, detectSoftware, readEula, writeEula, buildPropertiesContent, findPlayerDataFile, readPlayerData, readPlayerAdvancements, extractSpawnPoint, extractLastDeath, normalizeDimension, parseServerLine, cleanPlayerToken, stackOf, maxDamageFor, decodePropertiesValue, encodePropertiesValue, offlineUUID };

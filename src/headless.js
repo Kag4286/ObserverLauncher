@@ -154,10 +154,26 @@ async function stop(ctx) {
     }
   } catch {}
   try { stopTunnel(ctx); } catch {}
-  try { const { stopAllPinggy } = require('./main/pinggy-tunnel.js'); stopAllPinggy(); } catch {}
+  try { const { stopAllPinggy } = require('./main/pinggy-tunnel.js'); stopAllPinggy(ctx); } catch {}
   try { if (typeof ctx.stopMcpServer === 'function') ctx.stopMcpServer(); } catch {}
   try { if (typeof ctx.stopRemoteServer === 'function') ctx.stopRemoteServer(); } catch {}
   try { if (typeof ctx.stopPrometheus === 'function') ctx.stopPrometheus(); } catch {}
+  // Clear background timers and file watchers so short-lived CLI commands and headless shutdowns
+  // exit cleanly with zero leaked handles.
+  const clearInstHandles = () => {
+    for (const k of ['sampleTimer', 'autoPollTimer', 'autoBackupTimer', 'schedulerTimer', 'restartTimer', 'shutdownTimer', 'adoptWatchTimer', 'stabilityTimer']) {
+      if (ctx[k]) { try { clearInterval(ctx[k]); clearTimeout(ctx[k]); } catch {} ctx[k] = null; }
+    }
+    for (const wk of ['contentWatcher', 'edWatcher']) {
+      if (ctx[wk] && typeof ctx[wk].close === 'function') { try { ctx[wk].close(); } catch {} ctx[wk] = null; }
+    }
+  };
+  try {
+    for (const id of [...ctx.instances.keys()]) {
+      try { ctx.runInInstance(id, clearInstHandles); } catch {}
+    }
+  } catch {}
+  try { clearInstHandles(); } catch {}
 }
 
 // Only auto-boot when run as a program (`node src/headless.js`), NOT when required by a test.
