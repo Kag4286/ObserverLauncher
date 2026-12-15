@@ -98,11 +98,8 @@
       panel.hidden = true;
       btn.setAttribute('aria-expanded', 'false');
       wrap.classList.remove('open');
-      // Return portalled panel back to its wrapper (or remove if wrapper was unmounted) so body never leaks DOM nodes.
-      if (panel.parentNode === document.body) {
-        if (wrap.isConnected) wrap.appendChild(panel);
-        else panel.remove();
-      }
+      // Remove portalled panel if its owner wrapper was unmounted by re-render so body never leaks DOM nodes.
+      if (panel.parentNode === document.body && !wrap.isConnected) panel.remove();
       if (restoreFocus && btn.focus) try { btn.focus(); } catch {}
     }
     function toggle() { panel.hidden ? open(false) : close(false); }
