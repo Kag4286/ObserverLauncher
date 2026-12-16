@@ -59,14 +59,15 @@ ck('always exactly 2 candidates', c('1.21.4', false).length === 2 && c('1.20.1',
 // change between patches, so fall back to the NEAREST version the mirror actually has. ---
 const mv = textures.mirrorVersion;
 ck('exact mirror version is kept', mv('26.1') === '26.1');
-ck('26.3 falls back to 26.1', mv('26.3') === '26.1');
-ck('26.2 falls back to 26.1', mv('26.2') === '26.1');
+ck('26.4 kept directly', mv('26.4') === '26.4');
+ck('26.3 kept directly', mv('26.3') === '26.3');
+ck('26.5 falls back to 26.4', mv('26.5') === '26.4');
 ck('1.21.12 falls back to 1.21.11', mv('1.21.12') === '1.21.11');
 ck('1.21.4 kept exactly', mv('1.21.4') === '1.21.4');
 ck('1.21.2 prefers same-line 1.21.1', mv('1.21.2') === '1.21.1');
 ck('1.20.1 prefers same-line 1.20.2', mv('1.20.1') === '1.20.2');
-ck('unparseable falls back to default', mv('custom-build') === '26.1');
-ck('empty falls back to default', mv('') === '26.1');
+ck('unparseable falls back to default', mv('custom-build') === textures.MIRROR_VERSIONS[0]);
+ck('empty falls back to default', mv('') === textures.MIRROR_VERSIONS[0]);
 // The fallback must be a version the mirror ACTUALLY has (verified against the live repo).
 ck('fallback target is in the mirror list', textures.MIRROR_VERSIONS.includes(mv('26.3')));
 ck('every listed version is 26.x or 1.21.x or 1.20.x',

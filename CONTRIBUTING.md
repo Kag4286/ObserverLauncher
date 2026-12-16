@@ -4,10 +4,12 @@ Thanks for taking a look. This project is small, so the process is intentionally
 
 ## Before you start
 
-- For a bug fix or small change, just open a pull request.
-- For a new feature or anything that touches the app's architecture (process launching, metrics
-  sampling, IPC channels, MCP tools), open an issue first so we can agree on the approach before you spend time
-  on it.
+ObserverLauncher (v14.x) is in **Stability & Maintenance Mode**, maintained solo with focus on bugfixes, security, and Minecraft/Java compatibility:
+
+- **Tier 1 (Primary):** Paper, Purpur, Fabric, NeoForge, Forge, Vanilla.
+- **Tier 2 (Best-effort):** Leaf, Folia, Velocity, Spigot BuildTools, Pumpkin (Rust), plus optional power-user modules (MCP Server, Remote Web Dashboard, Prometheus).
+- For a bug fix, security patch, or compatibility update, open a pull request directly.
+- For a large new feature or anything that touches core architecture (process launching, metrics sampling, IPC channels, MCP tools), open an issue first. Large feature proposals may be declined to keep the app lean and maintainable.
 
 ## Development setup
 
@@ -15,7 +17,7 @@ Thanks for taking a look. This project is small, so the process is intentionally
 npm install
 npm run build:ui # assemble src/renderer/index.html + bundle 3D player stage (runs automatically in prestart/pretest)
 npm start        # launch the app in development mode
-npm test         # unit/regression suite (node tests/run.js - 205 test files)
+npm test         # unit/regression suite (node tests/run.js - 206 test files)
 npm run test:e2e # Playwright smoke tests against the real Electron app
 ```
 

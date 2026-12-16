@@ -74,6 +74,25 @@ jobs:
       - name: Boot a real Paper server headless
         run: node scripts/linux-full-boot.js
 
+  adapter-contracts:
+    # Nightly live upstream API contract check (PaperMC, Mojang, Purpur, Fabric, Modrinth, plus
+    # best-effort Tier 2 probes for Leaf and Pumpkin). Runs on schedule + manual dispatch only so
+    # PR/push CI stays 100% offline and deterministic.
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Verify live upstream adapter API contracts
+        run: node scripts/check-adapters-live.js
+
   e2e:
     # Electron E2E: launches the real app and drives the renderer. On Linux this needs a
     # virtual display (xvfb-run); on Windows the GUI session is available directly.

@@ -92,23 +92,25 @@ Host Java or Rust servers on your own PC, share with friends without router port
 
 ## Supported Server Software
 
-| Software | Runtime (by MC version) | Ecosystem |
-|---|---|---|
-| **Paper / Purpur** | Java 8 to 25 | Bukkit, Spigot, Paper plugins |
-| **Leaf / Folia** | Java 17 to 25 | High-performance / region-threaded plugins |
-| **Fabric** | Java 8 to 25 | Fabric mods (existing Quilt folders also detected) |
-| **NeoForge** | Java 17 to 25 | Modern NeoForge mods (MC 1.20.1+) |
-| **Forge** | Java 8 to 25 | Classic and modern Forge mods |
-| **Spigot** | Full JDK 8 to 25 + Git | Compiles from source via BuildTools |
-| **Vanilla** | Java 8 to 25 | Official Mojang server |
-| **Velocity** | Java 17 to 25 | Multi-server proxy |
-| **Pumpkin** | Rust Native (no JVM) | WASM (`.wasm`) plugins, Java/Bedrock |
+| Software | Support Tier | Runtime (by MC version) | Ecosystem |
+|---|---|---|---|
+| **Paper / Purpur** | **Tier 1 (Primary)** | Java 8 to 25 | Bukkit, Spigot, Paper plugins |
+| **Fabric** | **Tier 1 (Primary)** | Java 8 to 25 | Fabric mods (existing Quilt folders also detected) |
+| **NeoForge** | **Tier 1 (Primary)** | Java 17 to 25 | Modern NeoForge mods (MC 1.20.1+) |
+| **Forge** | **Tier 1 (Primary)** | Java 8 to 25 | Classic and modern Forge mods |
+| **Vanilla** | **Tier 1 (Primary)** | Java 8 to 25 | Official Mojang server |
+| **Leaf / Folia** | **Tier 2 (Best-effort)** | Java 17 to 25 | High-performance / region-threaded plugins |
+| **Velocity** | **Tier 2 (Best-effort)** | Java 17 to 25 | Multi-server proxy |
+| **Spigot** | **Tier 2 (Best-effort)** | Full JDK 8 to 25 + Git | Compiles from source via BuildTools |
+| **Pumpkin** | **Tier 2 (Best-effort)** | Rust Native (no JVM) | WASM (`.wasm`) plugins, Java/Bedrock (upstream is experimental) |
+
+> **Project Status (v14.x - Stability & Maintenance Mode):** ObserverLauncher is maintained solo with a focus on reliability, security fixes, and new Minecraft/Java compatibility. **Tier 1** engines receive priority fixes; **Tier 2** engines and optional power-user modules (MCP Server, Remote Web Dashboard, Prometheus) are supported on a best-effort basis. Major new feature requests may be declined to keep the app lean and stable.
 
 ---
 
 ## Power-User & Developer Tools
 
-All backend modules also run headless (`src/headless.js`) without an Electron window.
+All backend modules also run headless (`src/headless.js`) without an Electron window. MCP Server, Remote Web Dashboard, and Prometheus are **optional (disabled by default)** and supported on a best-effort basis for power users.
 
 - **Headless CLI (`observer`):** Manage servers, logs, properties (`props`), mods/plugins (`content`, `updates`), tunnels (`tunnel`), metrics, players, backups, modpacks, diagnostics, Docker exports, and daemon mode (`headless`) from your terminal. Run `observer --help` for all commands (`--json`, `--instance <id>`).
 - **Remote Web Dashboard & Prometheus:** Optional loopback HTTP/SSE dashboard with Bearer token auth, IP allowlist, rate limiting, and Read-Only mode, plus optional `/metrics` for Grafana. See [docs/remote.md](docs/remote.md).

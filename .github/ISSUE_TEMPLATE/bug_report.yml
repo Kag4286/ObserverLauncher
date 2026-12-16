@@ -5,55 +5,37 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report a bug. The more detail you give, the faster it can be fixed.
-        For a security problem, do NOT open a public issue. Use the private report link instead.
+        Thanks for reporting a bug. ObserverLauncher (v13.x) is maintained solo in **Stability & Maintenance Mode**:
+        - **Tier 1 (Primary):** Paper, Purpur, Fabric, NeoForge, Forge, Vanilla
+        - **Tier 2 (Best-effort):** Leaf, Folia, Velocity, Spigot BuildTools, Pumpkin (Rust), and optional power-user tools (MCP / Remote Web / CLI)
+        - For a **security vulnerability**, do NOT open a public issue. Use GitHub's private vulnerability reporting instead.
 
-  - type: textarea
-    id: what-happened
+  - type: dropdown
+    id: engine-tier
     attributes:
-      label: What happened
-      description: What you did, what you expected, and what actually happened.
-      placeholder: I clicked Start and the server never came up. I expected it to boot in a few seconds.
+      label: Server Engine / Area
+      description: Select the engine or subsystem involved in this issue.
+      options:
+        - "Tier 1: Paper / Purpur"
+        - "Tier 1: Fabric"
+        - "Tier 1: NeoForge / Forge"
+        - "Tier 1: Vanilla"
+        - "Tier 2 (Best-effort): Leaf / Folia / Velocity"
+        - "Tier 2 (Best-effort): Spigot (BuildTools)"
+        - "Tier 2 (Best-effort): Pumpkin (Rust)"
+        - "Optional Power-User (Best-effort): MCP / Remote Web / CLI"
+        - "General App / UI"
     validations:
       required: true
-
-  - type: textarea
-    id: steps
-    attributes:
-      label: Steps to reproduce
-      placeholder: |
-        1. Open the app
-        2. ...
-        3. See the error
-    validations:
-      required: false
-
-  - type: textarea
-    id: console
-    attributes:
-      label: Console output
-      description: The launcher's Console tab, or the server's logs/latest.log if the server process itself failed.
-      render: text
-    validations:
-      required: false
 
   - type: input
     id: version
     attributes:
-      label: App version
-      description: From the release you downloaded, or package.json.
-      placeholder: 5.3.0
+      label: ObserverLauncher version
+      description: From the release you downloaded, or Settings -> About.
+      placeholder: 13.2.1
     validations:
       required: true
-
-  - type: input
-    id: server-software
-    attributes:
-      label: Server software and version
-      description: If the bug is about a specific server.
-      placeholder: Paper 1.21.4 / NeoForge 21.1
-    validations:
-      required: false
 
   - type: input
     id: os
@@ -62,3 +44,50 @@ body:
       placeholder: Windows 11 24H2 / Ubuntu 24.04
     validations:
       required: true
+
+  - type: input
+    id: server-software
+    attributes:
+      label: Exact Minecraft & Java version
+      description: Example - Fabric 1.21.4 + Java 21, or Paper 26.3 + Java 25.
+      placeholder: Paper 1.21.4 / Java 21
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Describe what you did, what you expected, and what actually happened.
+      placeholder: I clicked Start and the server failed with exit code 1.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ObserverLauncher
+        2. ...
+        3. See the error
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: launcher.log / Console output (Required)
+      description: |
+        Paste the relevant lines from `launcher.log` (Settings -> Open data folder -> `launcher.log`; tokens and secrets are scrubbed automatically) or the server's `logs/latest.log`.
+      render: text
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Pre-submission check
+      options:
+        - label: I tested on the latest release and attached relevant logs (reports without logs or reproduction steps may be closed).
+          required: true

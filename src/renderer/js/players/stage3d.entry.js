@@ -417,8 +417,8 @@ function buildExtrudedItemMesh(img, material, size) {
   return new THREE.Mesh(buildExtrudedItemGeometry(img, size), material);
 }
 
-// Generate pixel-art vanilla Minecraft Shield canvas texture (12x22 oak planks + iron border).
-function createVanillaShieldTexture() {
+// Generate pixel-art vanilla Minecraft Shield canvas texture (12x22 oak planks + iron border; back has dark straps).
+function createVanillaShieldTexture(isBack = false) {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
   c.width = 12;
@@ -426,42 +426,43 @@ function createVanillaShieldTexture() {
   const g = c.getContext('2d');
   if (!g) return null;
 
-  const plankCols = ['#a88250', '#967142', '#b38c58', '#8c683b', '#a47d4b', '#936e40', '#ad8653', '#8f6b3d'];
+  const plankCols = isBack
+    ? ['#7e5e36', '#72532e', '#86653b', '#6b4d2a']
+    : ['#a88250', '#967142', '#b38c58', '#8c683b', '#a47d4b', '#936e40', '#ad8653', '#8f6b3d'];
+  const seamColor = isBack ? '#533b1f' : '#6c4f2b';
   for (let x = 1; x < 11; x++) {
     g.fillStyle = plankCols[(x - 1) % plankCols.length];
     g.fillRect(x, 1, 1, 20);
     if (x === 4 || x === 8) {
-      g.fillStyle = '#6c4f2b';
+      g.fillStyle = seamColor;
       g.fillRect(x, 1, 1, 20);
     }
-    for (let y = 2; y < 20; y++) {
-      const hash = (x * 37 + y * 17) % 11;
-      if (hash === 0) {
-        g.fillStyle = 'rgba(72, 48, 22, 0.35)';
-        g.fillRect(x, y, 1, 1);
-      } else if (hash === 5) {
-        g.fillStyle = 'rgba(210, 175, 118, 0.28)';
-        g.fillRect(x, y, 1, 1);
+    if (!isBack) {
+      for (let y = 2; y < 20; y++) {
+        const hash = (x * 37 + y * 17) % 11;
+        if (hash === 0) { g.fillStyle = 'rgba(72, 48, 22, 0.35)'; g.fillRect(x, y, 1, 1); }
+        else if (hash === 5) { g.fillStyle = 'rgba(210, 175, 118, 0.28)'; g.fillRect(x, y, 1, 1); }
       }
     }
   }
 
-  g.fillStyle = '#9aa3ad';
-  g.fillRect(0, 0, 12, 1);
-  g.fillRect(0, 21, 12, 1);
-  g.fillRect(0, 0, 1, 22);
-  g.fillRect(11, 0, 1, 22);
+  g.fillStyle = isBack ? '#6f7782' : '#9aa3ad';
+  g.fillRect(0, 0, 12, 1); g.fillRect(0, 21, 12, 1);
+  g.fillRect(0, 0, 1, 22); g.fillRect(11, 0, 1, 22);
 
-  g.fillStyle = '#cfd6de';
-  g.fillRect(1, 1, 10, 1);
-  g.fillRect(1, 1, 1, 20);
-  g.fillStyle = '#68717a';
-  g.fillRect(1, 20, 10, 1);
-  g.fillRect(10, 1, 1, 20);
-
-  g.fillStyle = '#dce2e8';
-  for (const [rx, ry] of [[1, 1], [10, 1], [1, 20], [10, 20], [5, 10], [6, 10], [5, 11], [6, 11]]) {
-    g.fillRect(rx, ry, 1, 1);
+  if (isBack) {
+    g.fillStyle = '#5a616b';
+    g.fillRect(1, 5, 10, 2);
+    g.fillRect(1, 15, 10, 2);
+  } else {
+    g.fillStyle = '#cfd6de';
+    g.fillRect(1, 1, 10, 1); g.fillRect(1, 1, 1, 20);
+    g.fillStyle = '#68717a';
+    g.fillRect(1, 20, 10, 1); g.fillRect(10, 1, 1, 20);
+    g.fillStyle = '#dce2e8';
+    for (const [rx, ry] of [[1, 1], [10, 1], [1, 20], [10, 20], [5, 10], [6, 10], [5, 11], [6, 11]]) {
+      g.fillRect(rx, ry, 1, 1);
+    }
   }
   return makeNearestTex(new THREE.CanvasTexture(c));
 }
@@ -495,22 +496,32 @@ function buildTridentGroup(enchanted, glintTex) {
 
 function buildShieldGroup(enchanted, glintTex, createdTextures) {
   const group = new THREE.Group();
-  const faceTex = createVanillaShieldTexture();
+  const faceTex = createVanillaShieldTexture(false);
+  const backTex = createVanillaShieldTexture(true);
   if (faceTex) createdTextures.push(faceTex);
+  if (backTex) createdTextures.push(backTex);
 
   const faceMat = new THREE.MeshStandardMaterial({
     map: faceTex || null,
     color: faceTex ? 0xffffff : 0x9c7646,
-    roughness: 0.95,
+    roughness: 0.92,
+    metalness: 0.0,
+  });
+  const backMat = new THREE.MeshStandardMaterial({
+    map: backTex || null,
+    color: backTex ? 0xffffff : 0x7a5b34,
+    roughness: 0.96,
     metalness: 0.0,
   });
   const rimMat = new THREE.MeshStandardMaterial({ color: 0x8d96a0, roughness: 0.85, metalness: 0.0 });
   const handleMat = new THREE.MeshStandardMaterial({ color: 0x6f502d, roughness: 1.0, metalness: 0.0 });
 
-  const plateGeo = new THREE.BoxGeometry(6.6, 12.1, 0.8);
-  const plate = new THREE.Mesh(plateGeo, [rimMat, rimMat, rimMat, rimMat, faceMat, faceMat]);
-  const handle = new THREE.Mesh(new THREE.BoxGeometry(1.4, 4.4, 2.2), handleMat);
-  handle.position.set(0, 0, -1.4);
+  // Vanilla Shield third-person proportion (12x22x1 scaled ~0.62 -> 7.4 x 13.6 x 0.72)
+  // Face indices in Three.js BoxGeometry: [+X, -X, +Y, -Y, +Z (front), -Z (back)]
+  const plateGeo = new THREE.BoxGeometry(7.4, 13.6, 0.72);
+  const plate = new THREE.Mesh(plateGeo, [rimMat, rimMat, rimMat, rimMat, faceMat, backMat]);
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(1.4, 4.4, 1.8), handleMat);
+  handle.position.set(0, 0.2, -1.25);
   group.add(plate, handle);
 
   if (enchanted && glintTex) {
@@ -521,6 +532,8 @@ function buildShieldGroup(enchanted, glintTex, createdTextures) {
   return { group };
 }
 
+// Vanilla-accurate Elytra wing silhouette (transparent corners!) mapped to skinview3d ElytraObject UV:
+// setCapeUVs(box, u=22, v=0, w=10, h=20, d=2) -> front (24..34, 2..22), back (36..46, 2..22), sides (22..24 & 34..36).
 function makeDefaultElytraDataUri() {
   if (typeof document === 'undefined') return null;
   const c = document.createElement('canvas');
@@ -528,13 +541,47 @@ function makeDefaultElytraDataUri() {
   c.height = 32;
   const g = c.getContext('2d');
   if (!g) return null;
-  g.fillStyle = '#8b8e99';
-  g.fillRect(0, 0, 64, 32);
-  g.fillStyle = '#6f727d';
-  g.fillRect(22, 0, 24, 22);
-  g.strokeStyle = '#4e515c';
-  g.lineWidth = 2;
-  g.strokeRect(23, 1, 22, 20);
+  g.clearRect(0, 0, 64, 32);
+
+  // Paint one 10x20 curved elytra wing face with transparent cutouts at outer-top and bottom-inner tips
+  const drawWingFace = (ox, oy, darker) => {
+    const base = darker ? '#6b6f7b' : '#8b909e';
+    const mid = darker ? '#5c606c' : '#7b808e';
+    const hi = darker ? '#7e8391' : '#a8adbc';
+    const edge = darker ? '#3e414b' : '#4d505c';
+    for (let y = 0; y < 20; y++) {
+      // Curved silhouette matching vanilla entity/equipment/wings/elytra.png
+      let xMin = 0;
+      let xMax = 10;
+      if (y === 0) { xMin = 2; xMax = 9; }
+      else if (y === 1) { xMin = 1; xMax = 10; }
+      else if (y === 16) { xMin = 0; xMax = 9; }
+      else if (y === 17) { xMin = 0; xMax = 8; }
+      else if (y === 18) { xMin = 1; xMax = 7; }
+      else if (y === 19) { xMin = 2; xMax = 5; }
+      for (let x = xMin; x < xMax; x++) {
+        const isBorder = (x === xMin || x === xMax - 1 || y === 0 || y === 19 || (y >= 16 && x === xMax - 1));
+        if (isBorder) {
+          g.fillStyle = edge;
+        } else if (x === xMin + 1 || (y >= 2 && y <= 5 && x < xMax - 2)) {
+          g.fillStyle = hi;
+        } else if ((x + y) % 4 === 0 || y > 12) {
+          g.fillStyle = mid;
+        } else {
+          g.fillStyle = base;
+        }
+        g.fillRect(ox + x, oy + y, 1, 1);
+      }
+    }
+  };
+
+  drawWingFace(24, 2, false); // Front wing face
+  drawWingFace(36, 2, true);  // Back wing face
+  // Thin wing edges (left/right sides of the 2px-thick wing, keeping curved top/bottom clear)
+  g.fillStyle = '#4a4d58';
+  g.fillRect(22, 4, 2, 14);
+  g.fillRect(34, 4, 2, 13);
+  g.fillRect(26, 0, 6, 2);
   return c.toDataURL('image/png');
 }
 
@@ -794,6 +841,13 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
     if (!hasElytra && opts.capeUrl && !disposed) {
       capeMode = 'cape';
       try { await viewer.loadCape(opts.capeUrl, { backEquipment: 'cape' }); } catch {}
+    } else if (!hasElytra && !disposed) {
+      // Clear any previous player's Elytra or Cape cleanly when switching players / unequipping
+      capeMode = 'none';
+      try { viewer.resetCape(); } catch {}
+    }
+    if (hasElytra && viewer.playerObject && viewer.playerObject.elytra) {
+      viewer.playerObject.elytra.visible = showArmor;
     }
 
     // 3. Leggings (inner armor deformation +0.5: sits inside chestplate/boots, outside skin outer layer 4.5)
@@ -829,8 +883,10 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
       if (shortName === 'shield' || shortName.endsWith('_shield')) {
         const gt = enchanted ? ensureGlintTex() : null;
         const { group } = buildShieldGroup(enchanted, gt, createdTextures);
-        group.position.set(isLeft ? (armOffsetX + 2.3) : -(armOffsetX + 2.3), -8.2, 1.2);
-        group.rotation.set(0.08, isLeft ? (Math.PI / 2 - 0.25) : -(Math.PI / 2 - 0.25), 0);
+        // Position shield cleanly outside the forearm at wrist height, angled slightly forward (never clipping arm)
+        group.position.set(isLeft ? (armOffsetX + 2.65) : -(armOffsetX + 2.65), -8.8, 1.7);
+        group.rotation.order = 'YXZ';
+        group.rotation.set(0.06, isLeft ? (Math.PI / 2 - 0.35) : -(Math.PI / 2 - 0.35), isLeft ? 0.08 : -0.08);
         attach(handGroup, group, slotKey);
         return;
       }
@@ -969,6 +1025,9 @@ export function createStage3D(canvas, skinUrl, isSlim, equipment = {}, opts = {}
       showArmor = val !== undefined ? Boolean(val) : !showArmor;
       for (const k of ['Helmet', 'Chestplate', 'Leggings', 'Boots']) {
         for (const m of slotMeshes[k]) m.visible = showArmor;
+      }
+      if (capeMode === 'elytra' && viewer.playerObject && viewer.playerObject.elytra) {
+        viewer.playerObject.elytra.visible = showArmor;
       }
       return showArmor;
     },

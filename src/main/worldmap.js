@@ -69,7 +69,10 @@ async function readLevel(root, levelName) {
   try { parsed = await nbt.parse(buf); } catch { return { ok: false, error: 'corrupt' }; }
   const D = nbt.simplify(parsed.parsed).Data || {};
   const seedBig = longToBigInt(D.WorldGenSettings?.seed ?? D.RandomSeed ?? 0);
-  const spawn = { x: D.SpawnX | 0, y: D.SpawnY | 0, z: D.SpawnZ | 0 };
+  const spawnPos = Array.isArray(D.spawn?.pos) && D.spawn.pos.length >= 3 ? D.spawn.pos : null;
+  const spawn = spawnPos
+    ? { x: spawnPos[0] | 0, y: spawnPos[1] | 0, z: spawnPos[2] | 0 }
+    : { x: D.SpawnX | 0, y: D.SpawnY | 0, z: D.SpawnZ | 0 };
   return {
     ok: true,
     source: src,
@@ -260,7 +263,8 @@ function scanExploredChunks(root, levelName, dim) {
       fd = fs.openSync(fp, 'r');
       for (const [cx, cz, , off] of items) {
         const nbtData = readChunkNbtSyncFd(fd, off);
-        const st = nbtData && nbtData.Status ? String(nbtData.Status).replace(/^minecraft:/, '') : null;
+        const rawSt = nbtData && (nbtData.Status || nbtData.status);
+        const st = rawSt ? String(rawSt).replace(/^minecraft:/, '') : null;
         const isFinished = isNativeWorldLayout
           ? (VALID_GENERATED_STATUSES.has(st) || st === null)
           : (st === 'full' || st === 'postprocessed' || st === null);
@@ -379,7 +383,7 @@ function readChunkNbtSyncFd(fd, sectorOff) {
   const s = nbt.simplify(parsed);
   if (!s) return null;
   const L = s.Level;
-  let status = s.Status || (L && L.Status) || null;
+  let status = s.Status || s.status || (L && (L.Status || L.status)) || null;
   if (!status && L) {
     if (L.TerrainPopulated !== undefined) {
       status = (L.TerrainPopulated === 1 || L.TerrainPopulated === true) ? 'full' : 'unpopulated';
@@ -492,35 +496,64 @@ function downsampleHeights(motion, ocean, RES = 4) {
   }
   return { heights, water };
 }
+function unpackPaletteAt(longs, bits, idx) {
+  const perLong = Math.floor(64 / bits);
+  const li = Math.floor(idx / perLong);
+  if (li >= longs.length) return 0;
+  const mask = (1n << BigInt(bits)) - 1n;
+  return Number((toBigLong(longs[li]) >> BigInt((idx % perLong) * bits)) & mask);
+}
+function isPerBlockBiomes(data, bits) {
+  return data.length > Math.ceil(64 / Math.floor(64 / bits));
+}
 function sectionBiome(sec) {
   const b = sec && sec.biomes;
   if (!b || !Array.isArray(b.palette) || !b.palette.length) return null;
   if (!b.data || !b.data.length) return b.palette[0] || null; // single-biome section
   const bits = Math.max(1, Math.ceil(Math.log2(b.palette.length)));
-  const cells = unpackPalette(b.data, bits, 64);
   const count = {};
-  for (const c of cells) count[c] = (count[c] || 0) + 1;
+  if (isPerBlockBiomes(b.data, bits)) {
+    // MC 26.4+ (DataVersion 5119+): 16x16x16 per-block biomes (4096 entries, y-major)
+    for (let y = 2; y < 16; y += 4) {
+      for (let z = 2; z < 16; z += 4) {
+        for (let x = 2; x < 16; x += 4) {
+          const c = unpackPaletteAt(b.data, bits, y * 256 + z * 16 + x);
+          count[c] = (count[c] || 0) + 1;
+        }
+      }
+    }
+  } else {
+    const cells = unpackPalette(b.data, bits, 64);
+    for (const c of cells) count[c] = (count[c] || 0) + 1;
+  }
   let best = 0, bestN = -1;
   for (const k in count) if (count[k] > bestN) { bestN = count[k]; best = Number(k); }
   return b.palette[best] || b.palette[0] || null;
 }
-// BIOME GRID (1.2.0): a section's biome container is 4x4x4 (64 cells). sectionBiome() collapses it
-// to ONE biome for the whole chunk, so coastlines / biome edges looked like a single flat colour.
-// This keeps a 4x4 grid — one biome per surface column — so the renderer can paint real biome
-// boundaries inside a chunk. For each column we take the MAJORITY biome across its 4 vertical
-// cells (order-independent: robust to the y/z/x packing order). Pure, so it is unit-tested.
+// BIOME GRID (1.2.0): a section's biome container is 4x4x4 (64 cells, 1.18-26.3) or 16x16x16
+// (4096 cells, 26.4+). Keeps a 4x4 grid — one biome per surface column — so the renderer can
+// paint real biome boundaries inside a chunk. Pure, so it is unit-tested.
 function biomeGridFromSection(sec) {
   const b = sec && sec.biomes;
   if (!b || !Array.isArray(b.palette) || !b.palette.length) return null;
   const pal = b.palette;
   if (!b.data || !b.data.length) return new Array(16).fill(pal[0] || null); // single-biome section
   const bits = Math.max(1, Math.ceil(Math.log2(pal.length)));
-  const cells = unpackPalette(b.data, bits, 64);
+  const perBlock = isPerBlockBiomes(b.data, bits);
+  const cells = perBlock ? null : unpackPalette(b.data, bits, 64);
   const grid = new Array(16);
   for (let oz = 0; oz < 4; oz++) {
     for (let ox = 0; ox < 4; ox++) {
       const count = {};
-      for (let y = 0; y < 4; y++) { const c = cells[ox + oz * 4 + y * 16] | 0; count[c] = (count[c] || 0) + 1; }
+      if (perBlock) {
+        const bx = ox * 4 + 2, bz = oz * 4 + 2;
+        for (let y = 2; y < 16; y += 4) {
+          const c = unpackPaletteAt(b.data, bits, y * 256 + bz * 16 + bx);
+          count[c] = (count[c] || 0) + 1;
+        }
+      } else {
+        for (let y = 0; y < 4; y++) { const c = cells[ox + oz * 4 + y * 16] | 0; count[c] = (count[c] || 0) + 1; }
+      }
       let best = 0, bestN = -1;
       for (const k in count) if (count[k] > bestN) { bestN = count[k]; best = Number(k); }
       grid[oz * 4 + ox] = pal[best] || pal[0] || null;
@@ -808,7 +841,13 @@ function surfaceBlocksFromChunk(nbtData, motion, ocean, RES = 4, relief = null, 
   const sections = getChunkSections(nbtData);
   if (!sections.length) return null;
   const secByY = new Map();
-  for (const s of sections) secByY.set(s.Y | 0, s);
+  let minSectionY = -4;
+  for (const s of sections) {
+    const sy = s.Y | 0;
+    secByY.set(sy, s);
+    if (sy < minSectionY) minSectionY = sy;
+  }
+  const minScanY = Math.min(-64, minSectionY * 16, typeof nbtData.yPos === 'number' ? nbtData.yPos * 16 : -64);
   const step = 16 / RES;
   const out = new Array(RES * RES).fill(null);
   const hasSlice = (sliceY !== null && sliceY !== undefined && Number.isFinite(sliceY));
@@ -823,9 +862,9 @@ function surfaceBlocksFromChunk(nbtData, motion, ocean, RES = 4, relief = null, 
           const x = ox * step + dx, z = oz * step + dz, i = z * 16 + x;
           const solidY = hasSlice ? Math.min(ocean[i] | 0, sliceY | 0) : (ocean[i] | 0);
           let name = null;
-          // Scan down to find solid surface / slice block (supports 1.18+ to 1.21.x negative coordinates down to Y=-64)
+          // Scan down to find solid surface / slice block (supports 1.18+ -64 and modded deeper worlds)
           let depth = 0;
-          for (let y = solidY; y >= -64 && depth < (hasSlice ? 64 : 20); y--, depth++) {
+          for (let y = solidY; y >= minScanY && depth < (hasSlice ? 64 : 20); y--, depth++) {
             const sy = Math.floor(y / 16);
             const nm = blockAt(secByY.get(sy), x, y - sy * 16, z);
             if (nm && !AIR_BLOCK.test(nm)) {
@@ -879,7 +918,7 @@ function biomeFromChunk(nbtData, customMap = null, sliceY = null, fastLod = fals
   if (!nbtData) return { biome, biomeGrid, relief, surface };
 
   const L = nbtData.Level;
-  let rawStatus = nbtData.Status || (L && L.Status) || '';
+  let rawStatus = nbtData.Status || nbtData.status || (L && (L.Status || L.status)) || '';
   if (!rawStatus && L) {
     if (L.TerrainPopulated !== undefined) {
       rawStatus = (L.TerrainPopulated === 1 || L.TerrainPopulated === true) ? 'full' : 'unpopulated';

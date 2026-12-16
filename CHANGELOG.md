@@ -5,6 +5,22 @@ Each version section is written as plain-English release notes and automatically
 
 Older history (v0.1.0 to v11.0.1) is archived in [docs/CHANGELOG-archive.md](docs/CHANGELOG-archive.md).
 
+## [14.0.0] - 2026-12-16
+
+### Minecraft 26.4 & Modded Worldgen Compatibility
+- **World Map MC 26.4 Support (`worldmap.js`):** Added support for Minecraft 26.4's lowercase `status` chunk tag, 16x16x16 per-block biome palettes (4,096 entries per section, auto-detected without breaking 4x4x4 saves from 1.18-26.3), and the new `Data.spawn.pos` spawn format.
+- **Deeper Modded Worldgen Support (`worldmap.js`):** Replaced the hardcoded `y >= -64` surface scan floor with dynamic `minY` computed from chunk `yPos` and lowest section `Y`, supporting modded worldgen datapacks/mods that extend below `Y = -64`.
+- **Player Inspector Texture Mirror (`textures.js`):** Added `26.4`, `26.3`, and `26.2` directly to `MIRROR_VERSIONS` so newly introduced items and assets resolve cleanly.
+
+### Player Inspector 3D Model Fixes
+- **Curved Vanilla Elytra & Clean Switching (`stage3d.entry.js`):** Rebuilt the default Elytra texture with a transparent curved silhouette matching `skinview3d.ElytraObject` UVs, fixed Elytra/Cape persistence when switching players (`viewer.resetCape()`), and wired **Toggle Armor** to hide/show Elytra.
+- **Shield Scale & Positioning (`stage3d.entry.js`):** Unified front/back vanilla shield textures and adjusted shield size and forearm placement so shields sit cleanly outside the arm without clipping.
+
+### Packaging, CI & Maintenance Hardening
+- **Pure-JS `.mrpack` Export (`modpacks.js`):** Replaced the final external `zip` archive call with pure-JS `yazl` (`writeMrpackArchive`), eliminating Linux `zip` CLI dependency and `.tar.gz` fallback edge cases.
+- **Nightly Upstream Adapter Contract Tests (`scripts/check-adapters-live.js`, `.github/workflows/test.yml`):** Added automated live contract checks across Mojang, Paper, Purpur, Fabric, Adoptium, Modrinth, Pumpkin, and Leaf so upstream API changes are caught automatically on schedule.
+- **Clear Support Tiers & Issue Triage (`README.md`, `CONTRIBUTING.md`, `.github/ISSUE_TEMPLATE/bug_report.yml`):** Documented Tier 1 vs Tier 2 engine support tiers, v14.x Stability & Maintenance Mode, and required `launcher.log` + engine tier fields in bug reports.
+
 ## [13.2.1] - 2026-12-14
 
 ### Bugfixes

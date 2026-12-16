@@ -3,6 +3,7 @@
 // Progress events go through ctx.send; renderer wiring untouched.
 const fs = require('fs');
 const path = require('path');
+const yazl = require('yazl');
 // B1 (v3.0.0): no top-level electron require (throws in plain Node). tempDir() covers staging
 // paths; `dialog` is required lazily inside the GUI-only import/export handlers below.
 const { tempDir } = require('./data-dir.js');
@@ -418,6 +419,22 @@ async function importModpackFromPath(ctx, modpackPath, onInfo, source = 'local')
   finally { try { if (tempZip) fs.rmSync(tempZip, { force: true }); if (extractDir) fs.rmSync(extractDir, { recursive: true, force: true }); } catch {} }
 }
 
+function writeMrpackArchive(destPath, indexObj, sanitizedProps) {
+  return new Promise((resolve, reject) => {
+    const zip = new yazl.ZipFile();
+    zip.addBuffer(Buffer.from(JSON.stringify(indexObj, null, 2), 'utf8'), 'modrinth.index.json');
+    if (typeof sanitizedProps === 'string' && sanitizedProps.length > 0) {
+      zip.addBuffer(Buffer.from(sanitizedProps, 'utf8'), 'overrides/server.properties');
+    }
+    const out = fs.createWriteStream(destPath);
+    out.on('close', () => resolve({ ok: true, path: destPath }));
+    out.on('error', reject);
+    zip.outputStream.on('error', reject);
+    zip.outputStream.pipe(out);
+    zip.end();
+  });
+}
+
 function registerModpacks(ipcMain, ctx) {
   const { dialog } = require('electron'); // GUI-only: the file-open dialog below
   ipcMain.handle('modpack:install-from-market', async (_, { id, source = 'modrinth', version, versionId, loader }) => {
@@ -524,18 +541,14 @@ function registerModpacks(ipcMain, ctx) {
       const index = { formatVersion: 1, game: 'minecraft', versionId: `${folderName}-${Date.now()}`, name: folderName, summary: `Exported from ObserverLauncher — ${files.length} item(s).`, files, dependencies };
       const saveDialog = await dialog.showSaveDialog(ctx.win, { title: 'Export modpack', defaultPath: `${folderName}.mrpack`, filters: [{ name: 'Modrinth modpack', extensions: ['mrpack'] }] });
       if (saveDialog.canceled || !saveDialog.filePath) return { ok: false, cancelled: true };
-      stagingDir = path.join(tempDir(), `observerlauncher-export-${Date.now()}`);
-      fs.mkdirSync(path.join(stagingDir, 'overrides'), { recursive: true });
-      fs.writeFileSync(path.join(stagingDir, 'modrinth.index.json'), JSON.stringify(index, null, 2));
+      let sanitizedProps = '';
       try {
         const rawProps = fs.readFileSync(path.join(ctx.currentServerPath, 'server.properties'), 'utf8');
-        fs.writeFileSync(path.join(stagingDir, 'overrides', 'server.properties'), sanitizePropertiesForExport(rawProps));
+        sanitizedProps = sanitizePropertiesForExport(rawProps);
       } catch {}
-      const r = await platform.createArchive(stagingDir, saveDialog.filePath);
-      if (!r.ok) throw new Error(r.error || 'Could not create the .mrpack archive.');
+      await writeMrpackArchive(saveDialog.filePath, index, sanitizedProps);
       return { ok: true, count: files.length, path: saveDialog.filePath };
     } catch (error) { return marketplaceError(error); }
-    finally { try { if (stagingDir) fs.rmSync(stagingDir, { recursive: true, force: true }); } catch {} }
   });
 
   // v13.0.0 Pillar 1: 1-Click Client .mrpack Sync preview & export
@@ -578,4 +591,4 @@ function registerModpacks(ipcMain, ctx) {
   });
 }
 
-module.exports = { importMrpackFromPath, importCfModpack, importModpackFromPath, registerModpacks, mrpackCompat, detectServerCompat, mcFromJar, buildMrpackEntries, dependenciesFor, isBlockedModpackFile, sanitizePropertiesForExport };
+module.exports = { importMrpackFromPath, importCfModpack, importModpackFromPath, registerModpacks, writeMrpackArchive, mrpackCompat, detectServerCompat, mcFromJar, buildMrpackEntries, dependenciesFor, isBlockedModpackFile, sanitizePropertiesForExport };

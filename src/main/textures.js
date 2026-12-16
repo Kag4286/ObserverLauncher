@@ -231,7 +231,7 @@ function itemAliasOf(file) {
 const KINDS = ['item', 'block', 'rawitem', 'rawblock', 'armor', 'armorlegs', 'trim', 'trimlegs', 'itemmod', 'armormod', 'armormodlegs', 'pack'];
 
 // Modern list kept strictly 26.x/1.21.x/1.20.x for test assertion contract.
-const MIRROR_VERSIONS = ['26.1', '1.21.11', '1.21.10', '1.21.9', '1.21.8', '1.21.7', '1.21.6', '1.21.5', '1.21.4', '1.21.1', '1.20.2'];
+const MIRROR_VERSIONS = ['26.4', '26.3', '26.2', '26.1', '1.21.11', '1.21.10', '1.21.9', '1.21.8', '1.21.7', '1.21.6', '1.21.5', '1.21.4', '1.21.1', '1.20.2'];
 // Full version list covering all Minecraft releases down to 1.8.8.
 const ALL_MIRROR_VERSIONS = [
   ...MIRROR_VERSIONS,

@@ -1,8 +1,8 @@
-// ObserverLauncher Website Controller (v13.2.0)
+// ObserverLauncher Website Controller (v14.0.0)
 // Lean, zero-dependency vanilla JS: live GitHub release resolver, desktop showcase switcher,
 // accessible lightbox dialog, Dark/Light theme toggle, EN/VI i18n, and CLI copy.
 (() => {
-  const FALLBACK_VERSION = 'v13.2.1';
+  const FALLBACK_VERSION = 'v14.0.0';
   const REPO_API = 'https://api.github.com/repos/Kag4286/ObserverLauncher/releases/latest';
   const RELEASES_URL = 'https://github.com/Kag4286/ObserverLauncher/releases/latest';
 
@@ -35,7 +35,7 @@
     });
   }
 
-  const ASSET_VER = '13.2.1';
+  const ASSET_VER = '14.0.0';
   const SUPPORTED_LANGS = ['en', 'vi', 'es', 'pt-BR', 'de', 'ru', 'zh-CN'];
   const localeCache = {};
   let currentLang = (() => {
