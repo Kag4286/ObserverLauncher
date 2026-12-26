@@ -1,6 +1,6 @@
 {
   "name": "observerlauncher",
-  "version": "14.0.0",
+  "version": "15.0.0",
   "description": "A beginner-friendly and advanced-capable desktop launcher for hosting local Minecraft servers on Windows and Linux.",
   "license": "Apache-2.0",
   "author": "ObserverLauncher contributors",
@@ -85,13 +85,13 @@
     }
   },
   "devDependencies": {
-    "@playwright/test": "^1.64.1",
-    "electron": "^44.9.3",
-    "electron-builder": "^26.0.12",
+    "@playwright/test": "^1.66.1",
+    "electron": "^44.13.3",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.28.2"
   },
   "dependencies": {
-    "electron-updater": "^6.3.9",
+    "electron-updater": "^6.8.11",
     "prismarine-nbt": "^2.8.0",
     "skinview3d": "^3.4.2",
     "smol-toml": "^1.9.1",

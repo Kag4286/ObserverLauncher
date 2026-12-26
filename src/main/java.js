@@ -62,7 +62,7 @@ function javaBinName(osName = javaRuntimeOs()) { return osName === 'windows' ? '
 function validateStart(settings, javaInfo, serverFilesFn, requiredJavaFn) {
   if (!settings.serverPath || !require('fs').existsSync(settings.serverPath)) return 'Choose a valid server folder first.';
   const info = serverFilesFn(settings.serverPath);
-  if (info.engineType === 'native' || info.nativeBinary || (info.hasPumpkinConfig && !info.jar && !info.launchScript)) {
+  if (info.engineType === 'native' || info.nativeBinary || ((info.hasPumpkinConfig || info.hasHorizonConfig) && !info.jar && !info.launchScript)) {
     if (info.nativeBinary && !require('fs').existsSync(require('path').join(settings.serverPath, info.nativeBinary))) {
       return `Native executable "${info.nativeBinary}" not found in server folder.`;
     }
@@ -90,8 +90,12 @@ function validateStart(settings, javaInfo, serverFilesFn, requiredJavaFn) {
   // JVM error that doesn't explain WHY. Custom JVM args are checked for an explicit -Xmx; otherwise the
   // Maximum memory (GB) field is used, matching what startServerInternal actually launches with.
   if (javaInfo.arch === '32-bit') {
-    const xmxMatch = customArgs.match(/-Xmx(\d+)([mMgG])/);
-    const requestedGB = xmxMatch ? (Number(xmxMatch[1]) / (xmxMatch[2].toLowerCase() === 'g' ? 1 : 1024)) : Number(settings.memoryMax || 6);
+    const xmxMatch = customArgs.match(/-Xmx(\d+(?:\.\d+)?)([kKmMgGtT])/);
+    const unit = xmxMatch ? xmxMatch[2].toLowerCase() : 'g';
+    const xmxNum = xmxMatch ? Number(xmxMatch[1]) : 0;
+    const requestedGB = xmxMatch
+      ? (unit === 't' ? xmxNum * 1024 : unit === 'g' ? xmxNum : unit === 'm' ? xmxNum / 1024 : xmxNum / (1024 * 1024))
+      : Number(settings.memoryMax || 6);
     if (requestedGB > 2) return `Detected 32-bit Java, which cannot reliably allocate more than ~2GB of RAM (requested ${requestedGB}GB). Install 64-bit Java, or lower Maximum memory / your -Xmx to 2GB or less.`;
     if (customArgs && /-XX:\+UseZGC\b/i.test(customArgs)) return "ZGC requires 64-bit Java. Switch to Aikar's flags or install 64-bit Java in Settings.";
   }

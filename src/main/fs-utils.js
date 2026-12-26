@@ -207,4 +207,17 @@ function hasFileMagic(filePath, expected) {
   finally { if (fd !== undefined) try { fs.closeSync(fd); } catch {} }
 }
 
-module.exports = { writeFileAtomic, resolveJsonPath, readJsonList, writeJsonList, fileHashes, verifyFileHash, hasFileMagic, findFileRecursive, safeTarget, recordManifestEntry, cleanOrphanTmp, FileTransaction };
+function deletePathNoSymlink(target) {
+  if (!target || !fs.existsSync(target)) return { ok: false, error: 'File not found.' };
+  let lst;
+  try { lst = fs.lstatSync(target); } catch { return { ok: false, error: 'File not found.' }; }
+  if (lst.isSymbolicLink()) return { ok: false, error: 'Refused: target is a symbolic link.' };
+  try {
+    lst.isDirectory() ? fs.rmSync(target, { recursive: true, force: true }) : fs.unlinkSync(target);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, code: e?.code || 'ERR', error: e?.message || String(e) };
+  }
+}
+
+module.exports = { writeFileAtomic, resolveJsonPath, readJsonList, writeJsonList, fileHashes, verifyFileHash, hasFileMagic, findFileRecursive, safeTarget, recordManifestEntry, cleanOrphanTmp, FileTransaction, deletePathNoSymlink };

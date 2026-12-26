@@ -209,9 +209,11 @@ async function rollbackLastContentUpdate(sessionId){
 }
 function contentEngineFlags(){
   const f=((typeof state!=='undefined'?state:window.state)?.files)||{};
-  const isPumpkin=(f.target&&f.target.software==='pumpkin')||(f.nativeBinary&&/pumpkin/i.test(f.nativeBinary))||!!f.hasPumpkinConfig;
-  const isNat=f.engineType==='native'||!!f.nativeBinary||isPumpkin;
-  return {f,isNat,isPumpkin};
+  const sw=f.target&&f.target.software;
+  const isHorizon=sw==='horizon'||(f.nativeBinary&&/horizon/i.test(f.nativeBinary))||!!f.hasHorizonConfig;
+  const isPumpkin=!isHorizon&&(sw==='pumpkin'||(f.nativeBinary&&/pumpkin/i.test(f.nativeBinary))||!!f.hasPumpkinConfig);
+  const isNat=f.engineType==='native'||!!f.nativeBinary||isPumpkin||isHorizon;
+  return {f,isNat,isPumpkin,isHorizon};
 }
 function syncContentImportButtons(kind){
   const {isPumpkin}=contentEngineFlags();
@@ -256,7 +258,8 @@ function setContentKind(kind){
   // with the mod/plugin lists.
   const dpBox=$('#dpOrderBox'); if(dpBox) dpBox.hidden=kind!=='datapack';
   if(kind==='datapack') renderDatapackOrder();
-  renderConflictBanner();
+  renderContentConflicts();
+  updateContentToolbarState();
   filterContentList();
 }
 // v6.0.0 C5c: read the enabled datapack list from level.dat (readDatapackOrder) and paint it with
@@ -454,8 +457,11 @@ function updateContentToolbarState() {
   const upd = (state.contentUpdates && state.contentUpdates.byFile) || {};
   const updates = files.filter(x => upd[x] && upd[x].status === 'update' && !/\.(disabled|deactivated)$/i.test(x)).length;
 
-  const conflictList = (state.contentConflicts && state.contentConflicts.issues) || [];
-  const issues = files.filter(x => conflictList.some(iss => String(iss.fileName || iss.neededBy).toLowerCase() === String(x).toLowerCase())).length;
+  const conflictList = ((state.contentConflicts && state.contentConflicts.issues) || []).filter(iss => {
+    const ik = iss.kind || (iss.type === 'duplicate-datapack' ? 'datapack' : 'mod');
+    return ik === kind;
+  });
+  const issues = files.filter(x => !/\.(disabled|deactivated)$/i.test(x) && conflictList.some(iss => issueAppliesToFile(iss, x))).length;
 
   const chipAll = $('#chipAllCount'); if (chipAll) chipAll.textContent = String(total);
   const chipEn = $('#chipEnabledCount'); if (chipEn) chipEn.textContent = String(enabled);
@@ -689,7 +695,7 @@ function renderFiles(id, files, kind) {
     const cachedIcon = _contentIcons.get(contentIconKey(kind, x)) || '';
     const glyphHtml = cachedIcon
       ? `<div class="cr-glyph has-icon" aria-hidden="true"><img class="cr-icon-img" src="${cachedIcon}" alt=""></div>`
-      : `<div class="cr-glyph" style="background:${glyph.bg};border:1px solid ${glyph.border};color:${glyph.color};" aria-hidden="true">${glyph.text}</div>`;
+      : `<div class="cr-glyph" style="background:${glyph.bg};border:1px solid ${glyph.border};color:${glyph.color};" aria-hidden="true">${esc(glyph.text)}</div>`;
 
     return `<li data-name="${esc(x)}" data-title="${esc(cleanTitle)}" data-off="${off ? '1' : '0'}" data-has-update="${hasUpdate ? '1' : '0'}" data-has-issue="${fileIssues.length ? '1' : '0'}" class="content-row ${off ? 'is-disabled' : ''}" title="${esc(x)}">
       <div class="cr-left">
@@ -816,10 +822,14 @@ async function confirmAndRollbackLastUpdate(){
 }
 $('#contentRollbackUpdate')?.addEventListener('click',()=>{confirmAndRollbackLastUpdate();});
 
-// v13.0.0: Content Updates Review Modal (Plugins / Mods / Datapacks)
+// v13.0.0 + v15.0.0: Content Updates Review Modal with embedded icons, kind filters, search & per-row update
 let _cuSelected=new Set();
 let _cuBusy=false;
-function inferContentItemKind(fileName){
+let _cuKindFilter='all';
+let _cuSearchQuery='';
+function inferContentItemKind(fileName, explicitKind){
+  if(explicitKind==='plugin'||explicitKind==='mod'||explicitKind==='datapack')return explicitKind;
+  if(['fabric','quilt','forge','neoforge'].includes(explicitKind))return 'mod';
   const f=state.files||{};
   if((f.plugins||[]).includes(fileName))return 'plugin';
   if((f.mods||[]).includes(fileName))return 'mod';
@@ -833,6 +843,44 @@ function syncCuApplyBtn(){
   btn.disabled=_cuBusy||n===0;
   btn.textContent=`Update Selected (${n})`;
 }
+function hydrateUpdateModalIcons(listEl, grouped){
+  if(!listEl||!window.observer||!window.observer.contentIcons)return;
+  for(const k of ['plugin','mod','datapack']){
+    const arr=grouped[k]||[];
+    if(!arr.length)continue;
+    const files=arr.map(u=>u.fileName);
+    const missing=[];
+    for(const fn of files){
+      const key=contentIconKey(k,fn);
+      if(!_contentIcons.has(key)&&!_contentIconInFlight.has(key)){
+        missing.push(fn);
+        _contentIconInFlight.add(key);
+      }
+    }
+    if(!missing.length)continue;
+    window.observer.contentIcons({kind:k,files:missing}).then(r=>{
+      const map=(r&&r.ok&&r.icons)||{};
+      for(const fn of missing){
+        const key=contentIconKey(k,fn);
+        _contentIconInFlight.delete(key);
+        const raw=typeof map[fn]==='string'&&SAFE_ICON_DATA_URI.test(map[fn])?map[fn]:'';
+        _contentIcons.set(key,raw);
+        if(raw){
+          listEl.querySelectorAll('.cu-row[data-cu-name]').forEach(row=>{
+            if(row.dataset.cuName!==fn)return;
+            const g=row.querySelector('.cu-icon');
+            if(!g||g.classList.contains('has-icon'))return;
+            g.classList.add('has-icon');
+            g.removeAttribute('style');
+            g.innerHTML=`<img src="${raw}" alt="">`;
+          });
+        }
+      }
+    }).catch(()=>{
+      for(const fn of missing)_contentIconInFlight.delete(contentIconKey(k,fn));
+    });
+  }
+}
 function renderContentUpdatesModal(){
   const list=$('#cuList'),sum=$('#cuSummary'),rb=$('#cuRollbackBtn');
   if(!list)return;
@@ -845,20 +893,49 @@ function renderContentUpdatesModal(){
   if(sum){
     sum.textContent=`${updates.length} update(s) available · ${current.length} up to date · ${manual.length} manual/untracked`;
   }
+  const counts={all:updates.length,plugin:0,mod:0,datapack:0};
+  for(const u of updates){
+    const k=inferContentItemKind(u.fileName,u.kind);
+    counts[k]=(counts[k]||0)+1;
+  }
+  const setCnt=(id,n)=>{const e=$(id);if(e)e.textContent=String(n);};
+  setCnt('#cuCntAll',counts.all);
+  setCnt('#cuCntPlugin',counts.plugin);
+  setCnt('#cuCntMod',counts.mod);
+  setCnt('#cuCntDatapack',counts.datapack);
+  $$('#cuFilters [data-cu-kind]').forEach(b=>b.classList.toggle('active',b.dataset.cuKind===_cuKindFilter));
+
+  const validFiles=new Set(updates.map(u=>u.fileName));
+  _cuSelected=new Set([..._cuSelected].filter(f=>validFiles.has(f)));
+  if(!_cuSelected.size&&!_cuBusy&&updates.length){
+    for(const u of updates)_cuSelected.add(u.fileName);
+  }
+
+  const q=_cuSearchQuery.trim().toLowerCase();
+  const filteredUpdates=updates.filter(u=>{
+    const k=inferContentItemKind(u.fileName,u.kind);
+    if(_cuKindFilter!=='all'&&k!==_cuKindFilter)return false;
+    if(q){
+      const title=cleanModTitle(u.fileName).toLowerCase();
+      if(!title.includes(q)&&!String(u.fileName).toLowerCase().includes(q))return false;
+    }
+    return true;
+  });
+
   if(!updates.length){
     _cuSelected=new Set();
-    list.innerHTML=`<div class="cu-empty">All tracked plugins, mods, and datapacks are up to date.${manual.length?` (${manual.length} manually installed files are not tracked.)`:''}</div>`;
+    let emptyHtml=`<div class="cu-empty">All tracked plugins, mods, and datapacks are up to date.${manual.length?` (${manual.length} manually installed files are not tracked.)`:''}</div>`;
+    if(current.length||manual.length){
+      emptyHtml+=`<details class="cu-extra"><summary>Up to date (${current.length}) &amp; Manual/Untracked (${manual.length})</summary><ul class="cu-extra-list">${[...current,...manual].slice(0,80).map(x=>`<li><span class="mono">${esc(x.fileName)}</span><small>${esc(x.status==='current'?(x.version||'up to date'):(x.reason||x.status))}</small></li>`).join('')}</ul></details>`;
+    }
+    list.innerHTML=emptyHtml;
     syncCuApplyBtn();
     return;
   }
-  const validFiles=new Set(updates.map(u=>u.fileName));
-  _cuSelected=new Set([..._cuSelected].filter(f=>validFiles.has(f)));
-  if(!_cuSelected.size&&!_cuBusy){
-    for(const u of updates)_cuSelected.add(u.fileName);
-  }
+
   const grouped={plugin:[],mod:[],datapack:[]};
-  for(const u of updates){
-    const k=inferContentItemKind(u.fileName);
+  for(const u of filteredUpdates){
+    const k=inferContentItemKind(u.fileName,u.kind);
     (grouped[k]||grouped.mod).push(u);
   }
   const labels={plugin:'Plugins',mod:'Mods',datapack:'Datapacks'};
@@ -872,13 +949,30 @@ function renderContentUpdatesModal(){
       const curV=u.version||u.current||'current';
       const nextV=u.latestNumber||u.latestFileName||u.latest||'latest';
       const checked=_cuSelected.has(u.fileName);
+      const cachedIcon=_contentIcons.get(contentIconKey(k,u.fileName))||'';
+      const glyph=glyphProps(title);
+      const iconHtml=(cachedIcon&&SAFE_ICON_DATA_URI.test(cachedIcon))
+        ? `<span class="cu-icon has-icon"><img src="${cachedIcon}" alt=""></span>`
+        : `<span class="cu-icon" style="--g-bg:${glyph.bg};--g-fg:${glyph.color}">${esc(glyph.text)}</span>`;
+      const extBtn=u.projectUrl?`<button type="button" class="btn xs ghost cu-link" data-cu-url="${esc(u.projectUrl)}" title="Open project page" aria-label="Open project page">↗</button>`:'';
       html.push(
-        `<label class="cu-row"><input type="checkbox" class="cu-chk" data-cu-file="${esc(u.fileName)}"${checked?' checked':''}${_cuBusy?' disabled':''}>`
+        `<div class="cu-row" data-cu-name="${esc(u.fileName)}">`
+        +`<input type="checkbox" class="cu-chk" data-cu-file="${esc(u.fileName)}"${checked?' checked':''}${_cuBusy?' disabled':''}>`
+        +iconHtml
         +`<div class="cu-info"><b>${esc(title)}</b><small class="mono">${esc(u.fileName)}</small></div>`
         +`<span class="cu-ver mono">${esc(curV)} → <b>${esc(nextV)}</b></span>`
-        +`${u.source?`<span class="cu-src">${esc(u.source)}</span>`:''}</label>`
+        +`${u.source?`<span class="cu-src">${esc(u.source)}${u.matchedByHash?' · hash':''}</span>`:''}`
+        +extBtn
+        +`<button type="button" class="btn xs secondary cu-one" data-cu-one="${esc(u.fileName)}"${_cuBusy?' disabled':''}>Update</button>`
+        +`</div>`
       );
     }
+  }
+  if(!html.length){
+    html.push(`<div class="cu-empty">No updates match your current filter.</div>`);
+  }
+  if(current.length||manual.length){
+    html.push(`<details class="cu-extra"><summary>Up to date (${current.length}) &amp; Manual/Untracked (${manual.length})</summary><ul class="cu-extra-list">${[...current,...manual].slice(0,80).map(x=>`<li><span class="mono">${esc(x.fileName)}</span><small>${esc(x.status==='current'?(x.version||'up to date'):(x.reason||x.status))}</small></li>`).join('')}</ul></details>`);
   }
   list.innerHTML=html.join('');
   list.querySelectorAll('.cu-chk[data-cu-file]').forEach(cb=>{
@@ -888,8 +982,73 @@ function renderContentUpdatesModal(){
       syncCuApplyBtn();
     };
   });
+  list.querySelectorAll('.cu-row[data-cu-name]').forEach(row=>{
+    row.onclick=e=>{
+      if(e.target.closest('input,button,a'))return;
+      const cb=row.querySelector('.cu-chk');
+      if(cb&&!cb.disabled){cb.checked=!cb.checked;cb.dispatchEvent(new Event('change'));}
+    };
+  });
+  list.querySelectorAll('[data-cu-url]').forEach(btn=>{
+    btn.onclick=e=>{
+      e.stopPropagation();
+      const url=btn.dataset.cuUrl;
+      if(url&&window.observer&&window.observer.marketOpenExternal)window.observer.marketOpenExternal(url);
+    };
+  });
+  list.querySelectorAll('[data-cu-one]').forEach(btn=>{
+    btn.onclick=e=>{
+      e.stopPropagation();
+      runContentUpdatesBatch([btn.dataset.cuOne]);
+    };
+  });
+  hydrateUpdateModalIcons(list,grouped);
   syncCuApplyBtn();
 }
+async function runContentUpdatesBatch(names){
+  if(_cuBusy||!names||!names.length)return;
+  if(state.running)return toast(t('cnt.confirmRunningDelete'),'error');
+  _cuBusy=true;
+  syncCuApplyBtn();
+  const pw=$('#cuProgressWrap'),pf=$('#cuProgressFill'),pl=$('#cuProgressLabel');
+  if(pw)pw.hidden=false;
+  if(pf){pf.style.width='20%';pf.classList.remove('ok','bad');pf.classList.add('indeterminate');}
+  if(pl)pl.textContent=`Updating ${names.length} item(s)…`;
+  try{
+    const r=await window.observer.contentUpdate({names});
+    if(pf)pf.classList.remove('indeterminate');
+    if(!r||!r.ok){
+      if(pf){pf.style.width='100%';pf.classList.add('bad');}
+      if(pl)pl.textContent=(r&&r.error)||'Update failed';
+      toast((r&&r.error)||t('toast.updateFailed',{n:names.length}),'error');
+      return;
+    }
+    if(pf){pf.style.width='100%';pf.classList.add('ok');}
+    const updatedCount=r.updated?r.updated.length:names.length;
+    if(pl)pl.textContent=`Updated ${updatedCount} item(s).`;
+    state.files=r.files||state.files;
+    await loadContentUpdates();
+    refreshUI();
+    for(const n of names)_cuSelected.delete(n);
+    toast(t('toast.updated',{n:updatedCount}),'success',{
+      label:t('toast.undo'),
+      fn:()=>rollbackLastContentUpdate(r.sessionId)
+    });
+  }finally{
+    _cuBusy=false;
+    renderContentUpdatesModal();
+  }
+}
+$('#cuFilters')?.addEventListener('click',e=>{
+  const b=e.target.closest('[data-cu-kind]');
+  if(!b)return;
+  _cuKindFilter=b.dataset.cuKind||'all';
+  renderContentUpdatesModal();
+});
+$('#cuSearch')?.addEventListener('input',e=>{
+  _cuSearchQuery=e.target.value||'';
+  renderContentUpdatesModal();
+});
 function closeContentUpdatesModal(){
   if(_cuBusy)return;
   const m=$('#contentUpdatesModal');
@@ -940,41 +1099,8 @@ $('#cuRollbackBtn')?.addEventListener('click',async()=>{
   if(_cuBusy)return;
   if(await confirmAndRollbackLastUpdate())renderContentUpdatesModal();
 });
-$('#cuApplyBtn')?.addEventListener('click',async()=>{
-  if(_cuBusy)return;
-  const names=[..._cuSelected];
-  if(!names.length)return;
-  if(state.running)return toast(t('cnt.confirmRunningDelete'),'error');
-  _cuBusy=true;
-  syncCuApplyBtn();
-  const pw=$('#cuProgressWrap'),pf=$('#cuProgressFill'),pl=$('#cuProgressLabel');
-  if(pw)pw.hidden=false;
-  if(pf){pf.style.width='20%';pf.classList.remove('ok','bad');pf.classList.add('indeterminate');}
-  if(pl)pl.textContent=`Updating ${names.length} selected item(s)…`;
-  try{
-    const r=await window.observer.contentUpdate({names});
-    if(pf)pf.classList.remove('indeterminate');
-    if(!r||!r.ok){
-      if(pf){pf.style.width='100%';pf.classList.add('bad');}
-      if(pl)pl.textContent=(r&&r.error)||'Update failed';
-      toast((r&&r.error)||t('toast.updateFailed',{n:names.length}),'error');
-      return;
-    }
-    if(pf){pf.style.width='100%';pf.classList.add('ok');}
-    const updatedCount=r.updated?r.updated.length:names.length;
-    if(pl)pl.textContent=`Updated ${updatedCount} item(s).`;
-    state.files=r.files||state.files;
-    await loadContentUpdates();
-    refreshUI();
-    _cuSelected=new Set();
-    toast(t('toast.updated',{n:updatedCount}),'success',{
-      label:t('toast.undo'),
-      fn:()=>rollbackLastContentUpdate(r.sessionId)
-    });
-  }finally{
-    _cuBusy=false;
-    renderContentUpdatesModal();
-  }
+$('#cuApplyBtn')?.addEventListener('click',()=>{
+  runContentUpdatesBatch([..._cuSelected]);
 });
 
 if(window.observer&&window.observer.onContentRolledBack){

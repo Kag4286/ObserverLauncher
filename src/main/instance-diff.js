@@ -15,6 +15,7 @@ const KEY_CONFIG_PATHS = [
   'spigot.yml',
   'bukkit.yml',
   'pumpkin.toml',
+  'server.toml',
   'velocity.toml',
   'plugins/Geyser-Spigot/config.yml',
   'config/Geyser-Fabric/config.yml',

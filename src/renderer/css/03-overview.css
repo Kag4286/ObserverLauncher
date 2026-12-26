@@ -90,10 +90,15 @@
 /* Inline RAM allocation (inside Memory & JVM drawer) */
 .stat-ram dd{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .stat-ram input,.ov-ram-controls input{
-  width:64px;padding:6px 8px;border-radius:var(--r-sm);border:1px solid var(--border);
+  width:78px;padding:6px 8px;border-radius:var(--r-sm);border:1px solid var(--border);
   background:var(--field);color:var(--text);font:600 13px var(--font-mono);text-align:center;
   transition:border-color var(--dur-micro) var(--ease-snap);
 }
+.ram-unit-toggle{display:inline-flex;gap:2px;padding:2px;border-radius:var(--r-sm);border:1px solid var(--border);background:var(--field)}
+.ram-unit-toggle .filter-chip{padding:3px 7px;min-height:24px;font:600 11px var(--font-mono);border:0}
+.b-ram-custom{display:inline-flex;align-items:center;gap:6px;margin-left:4px}
+.b-ram-custom input{width:84px;padding:4px 8px;border-radius:var(--r-sm);border:1px solid var(--border);background:var(--field);color:var(--text);font:600 12px var(--font-mono);text-align:center}
+.b-ram-custom input:focus{outline:none;border-color:var(--brand)}
 .stat-ram input:focus,.ov-ram-controls input:focus{outline:none;border-color:var(--brand)}
 .ram-allocate-sep{color:var(--text-4);font:500 12px var(--font-mono)}
 

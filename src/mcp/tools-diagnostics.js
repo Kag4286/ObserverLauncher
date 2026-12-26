@@ -21,7 +21,7 @@ async function tReadCrashReport(ctx, a) {
   if (name && !pick) return { ok: false, error: 'Crash report not found: ' + name };
   if (!pick) { const latest = doctor.latestCrashReport(root); if (!latest) return { ok: true, result: { found: false } }; pick = latest.file; }
   let text = '';
-  try { text = fs.readFileSync(pick, 'utf8'); } catch (e) { return { ok: false, error: 'Could not read: ' + (e.code || e.message) }; }
+  try { text = doctor.maskSecrets(require('../main/logger.js').scrubSecrets(fs.readFileSync(pick, 'utf8'))); } catch (e) { return { ok: false, error: 'Could not read: ' + (e.code || e.message) }; }
   const summary = doctor.scrubCrashSummary(doctor.summarizeCrashText(text));
   let classification = doctor.classifyCrash(text);
   let fromLog = { missingDeps: [], skippedJars: [] };
@@ -43,13 +43,15 @@ async function tDiagnoseServer(ctx) {
   let portFree = null;
   if (ctx.serverStatus === 'stopped') { try { portFree = (await doctor.checkPortFree(port)).free; } catch {} }
   const lastCrash = doctor.latestCrashReport(root);
-  const isPumpkin = files.target?.software === 'pumpkin' || !!files.hasPumpkinConfig || /pumpkin/i.test(files.nativeBinary || '');
-  const isNative = files.engineType === 'native' || !!files.nativeBinary || isPumpkin;
+  const isHorizon = files.target?.software === 'horizon' || !!files.hasHorizonConfig || /horizon/i.test(files.nativeBinary || '');
+  const isPumpkin = !isHorizon && (files.target?.software === 'pumpkin' || !!files.hasPumpkinConfig || /pumpkin/i.test(files.nativeBinary || ''));
+  const isNative = files.engineType === 'native' || !!files.nativeBinary || isPumpkin || isHorizon;
   const isEnabledSpark = m => /spark/i.test(String(m || '')) && !/\.(disabled|deactivated)$/i.test(String(m || ''));
   const hasSpark = (files.mods || []).some(isEnabledSpark) || (files.plugins || []).some(isEnabledSpark);
   const result = doctor.diagnoseFromData({
     serverPath: root, hasJar: !!files.jar, isNative, hasNativeBinary: !!files.nativeBinary, nativeBinary: files.nativeBinary,
-    software: files.target?.software || (isPumpkin || isNative ? 'pumpkin' : undefined),
+    horizonPrepared: !!files.horizonPrepared,
+    software: files.target?.software || (isHorizon ? 'horizon' : (isPumpkin || isNative ? 'pumpkin' : undefined)),
     loader: files.target?.loader || undefined,
     engineType: files.engineType, jar: files.jar,
     hasLaunchScript: !!files.launchScript, launchScript: files.launchScript,
@@ -70,7 +72,8 @@ async function tDiagnoseServer(ctx) {
 
 async function tAnalyzeConsole(ctx, a) {
   const n = Math.min(Math.max(1, Number(a.lines) || 500), 2000);
-  const buf = (ctx.consoleBuffer || []).slice(-n).map(l => ({ text: doctor.scrubPII(l.text), type: l.type }));
+  const { scrubSecrets } = require('../main/logger.js');
+  const buf = (ctx.consoleBuffer || []).slice(-n).map(l => ({ text: doctor.scrubPII(scrubSecrets(l.text)), type: l.type }));
   const analysis = doctor.analyzeConsoleLines(buf);
   return { ok: true, result: { scanned: buf.length, errors: analysis.errors, warns: analysis.warns, issues: analysis.issues } };
 }
@@ -88,7 +91,7 @@ async function tExplainCrash(ctx, a) {
   }
   if (!pick) return { ok: true, result: { found: false, message: 'No crash reports found in crash-reports/.' } };
   let text = '';
-  try { text = fs.readFileSync(pick.file, 'utf8'); } catch (e) { return { ok: false, error: 'Could not read the crash report: ' + (e.code || e.message) }; }
+  try { text = doctor.maskSecrets(require('../main/logger.js').scrubSecrets(fs.readFileSync(pick.file, 'utf8'))); } catch (e) { return { ok: false, error: 'Could not read the crash report: ' + (e.code || e.message) }; }
   const classification = doctor.classifyCrash(text);
   let fromLog = { missingDeps: [], skippedJars: [] };
   try {
@@ -112,7 +115,8 @@ async function tReadServerLog(ctx, a) {
   const root = needPath(ctx);
   const r = doctor.tailLogFile(root, { file: a.file, lines: a.lines, maxBytes: a.maxBytes });
   if (!r.ok) return { ok: false, error: r.error };
-  return { ok: true, result: { ...r, lines: (r.lines || []).map(doctor.scrubPII) } };
+  const { scrubSecrets } = require('../main/logger.js');
+  return { ok: true, result: { ...r, lines: (r.lines || []).map(l => doctor.scrubPII(scrubSecrets(l))) } };
 }
 
 async function tCheckPerformance(ctx) {
@@ -198,9 +202,9 @@ async function tDoctorReport(ctx) {
   let mods = null;
   try {
     const compat = (await tCheckModCompat(ctx)).result;
-    if (compat && compat.totalMods > 0) {
+    if (compat && compat.modsScanned > 0) {
       mods = {
-        totalMods: compat.totalMods,
+        totalMods: compat.modsScanned,
         issues: (compat.issues && compat.issues.length) || 0,
         missingDeps: (compat.missingDeps && compat.missingDeps.length) || 0,
         conflicts: (compat.conflicts && compat.conflicts.length) || 0,
@@ -234,7 +238,12 @@ async function tApplyFix(ctx, a) {
     const args = (it && it.args) || {};
     try {
       if (action === repair.ACTION.CHANGE_PORT) {
-        const r = await tSetProperty(ctx, { key: String(args.key || 'server-port'), value: String(args.value) });
+        const portKey = String(args.key || 'server-port').trim();
+        if (!['server-port', 'rcon.port', 'query.port'].includes(portKey)) {
+          results.push({ action, ok: false, error: `Refused: "${portKey}" is not an allowed port key.` });
+          continue;
+        }
+        const r = await tSetProperty(ctx, { key: portKey, value: String(args.value) });
         results.push({ action, ok: r.ok !== false, result: r });
       } else if (action === repair.ACTION.INSTALL_DEPENDENCY) {
         let loader = '';

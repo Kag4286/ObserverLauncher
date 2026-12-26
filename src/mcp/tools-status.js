@@ -23,7 +23,10 @@ async function tGetStatus(ctx) {
     result: {
       status: ctx.serverStatus, running: ctx.serverStatus === 'running',
       serverPath: ctx.currentServerPath || null, jar: files.jar || null, launchScript: files.launchScript || null,
-      software: ctx.currentSoftware || null, mc: serverTarget?.mc || null, loader: serverTarget?.loader || null,
+      nativeBinary: files.nativeBinary || null, engineType: files.engineType || 'java',
+      software: ctx.currentSoftware || files.target?.software || null, mc: serverTarget?.mc || null, loader: serverTarget?.loader || null,
+      horizonPrepared: files.hasHorizonConfig ? !!files.horizonPrepared : undefined,
+      worldDimensionsCount: Array.isArray(files.worldDimensions) ? files.worldDimensions.length : 0,
       java: ctx.javaInfo || null,
       javaRequired: requiredJavaForServer(ctx.currentServerPath, serverFiles) || null,
     },
@@ -34,7 +37,8 @@ async function tReadConsole(ctx, a) {
   const n = Math.min(Math.max(1, Number(a?.lines) || 100), 2000);
   const buf = (ctx.consoleBuffer || []).slice(-n);
   const { scrubPII } = require('./doctor.js');
-  return { ok: true, result: { lines: buf.map(l => `[${l.time}] ${scrubPII(l.text)}`), count: buf.length } };
+  const { scrubSecrets } = require('../main/logger.js');
+  return { ok: true, result: { lines: buf.map(l => `[${l.time}] ${scrubPII(scrubSecrets(l.text))}`), count: buf.length } };
 }
 
 async function tListPrompts() {
@@ -76,13 +80,16 @@ async function tSetProperty(ctx, a) {
   const root = needPath(ctx);
   const key = String(a.key || '').trim(); const val = String(a.value == null ? '' : a.value);
   if (!key) return { ok: false, error: 'key is required.' };
-  const bad = require('./doctor.js').propertyValueError(key, val);
+  const { SECRET_KEY_RE, propertyValueError } = require('./doctor.js');
+  if (SECRET_KEY_RE.test(key)) return { ok: false, error: `Refused: "${key}" is a protected secret key.` };
+  const bad = propertyValueError(key, val);
   if (bad) return { ok: false, error: bad };
-  const { resolveActiveConfigFile, syncPumpkinToml } = require('../main/content-handlers.js');
+  const { resolveActiveConfigFile, syncPumpkinToml, syncHorizonToml } = require('../main/content-handlers.js');
   const cfg = resolveActiveConfigFile(root);
   const f = { ...(serverFiles(root).properties || {}) };
   f[key] = val;
-  if (cfg.kind === 'pumpkin') syncPumpkinToml(root, f, true);
+  if (cfg.kind === 'horizon') syncHorizonToml(root, f, true);
+  else if (cfg.kind === 'pumpkin') syncPumpkinToml(root, f, true);
   else writeFileAtomic(path.join(root, 'server.properties'), buildPropertiesContent(root, f));
   return { ok: true, result: { key, value: val, fileName: cfg.fileName } };
 }
@@ -93,6 +100,16 @@ async function tSetRawProperties(ctx, a) {
   if (content.length > 1024 * 1024) return { ok: false, error: 'Content too large (max 1 MB).' };
   const { resolveActiveConfigFile } = require('../main/content-handlers.js');
   const cfg = resolveActiveConfigFile(root);
+  if (cfg.fileName.toLowerCase().endsWith('.toml')) {
+    try { require('smol-toml').parse(content); }
+    catch (e) { return { ok: false, error: `Invalid TOML syntax in ${cfg.fileName}: ${e?.message || 'parse error'}` }; }
+  }
+  try {
+    if (fs.existsSync(cfg.filePath)) {
+      const instId = typeof ctx.inst === 'function' ? ctx.inst() : 'default';
+      require('../main/properties-history.js').recordSnapshot(instId, fs.readFileSync(cfg.filePath, 'utf8'));
+    }
+  } catch {}
   writeFileAtomic(cfg.filePath, content);
   return { ok: true, result: { fileName: cfg.fileName } };
 }
@@ -107,7 +124,8 @@ async function tGetWorldInfo(ctx) {
 }
 
 async function tListWorlds(ctx) {
-  return { ok: true, result: serverFiles(needPath(ctx)).worlds || [] };
+  const info = serverFiles(needPath(ctx));
+  return { ok: true, result: info.worlds || [], dimensions: info.worldDimensions || [] };
 }
 
 async function tListBackups(ctx) {
@@ -116,7 +134,7 @@ async function tListBackups(ctx) {
 
 async function tGetNetworkInfo(ctx) {
   const f = serverFiles(ctx.currentServerPath || '');
-  const isProxy = /velocity|bungee|waterfall/i.test(f.jar || '');
+  const isProxy = f.target?.software === 'velocity' || f.target?.loader === 'proxy' || /velocity|bungee|waterfall/i.test(f.jar || '');
   return {
     ok: true,
     result: {
@@ -146,8 +164,8 @@ async function tGetSettings(ctx) {
 }
 
 const SETTABLE = {
-  memoryMin: v => Number.isFinite(Number(v)) && Number(v) >= 1 && Number(v) <= 64,
-  memoryMax: v => Number.isFinite(Number(v)) && Number(v) >= 1 && Number(v) <= 64,
+  memoryMin: v => Number.isFinite(Number(v)) && Number(v) >= 0.5 && Number(v) <= 64,
+  memoryMax: v => Number.isFinite(Number(v)) && Number(v) >= 0.5 && Number(v) <= 64,
   autoRestart: v => typeof v === 'boolean',
   autoEula: v => typeof v === 'boolean',
   autoBackupMinutes: v => Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 1440,
@@ -155,6 +173,7 @@ const SETTABLE = {
   locale: v => typeof v === 'string' && v.length <= 10,
   jvmArgs: isSafeMcpJvmArgs,
 };
+const NUMERIC_SETTABLE = new Set(['memoryMin', 'memoryMax', 'autoBackupMinutes', 'backupRetention']);
 
 async function tSetSetting(ctx, a) {
   const key = String(a.key || '');
@@ -162,10 +181,11 @@ async function tSetSetting(ctx, a) {
   if (!SETTABLE[key](a.value)) return { ok: false, error: 'Invalid value for ' + key + '.' };
   const target = ctx.inst();
   const s = loadSettingsFor(target);
-  s[key] = a.value;
+  const coerced = NUMERIC_SETTABLE.has(key) ? Number(a.value) : a.value;
+  s[key] = coerced;
   if (Number(s.memoryMax) < Number(s.memoryMin)) return { ok: false, error: 'memoryMax must be >= memoryMin.' };
   saveSettingsFor(target, s);
-  return { ok: true, result: { key, value: a.value } };
+  return { ok: true, result: { key, value: coerced } };
 }
 
 const DAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];

@@ -22,7 +22,8 @@ let nswVersions={software:null,list:[],latest:null,raw:false,loading:false,faile
 let nswMc=null;   // chosen Minecraft version for forge/neoforge
 const NSW_MC_FIRST={forge:true,neoforge:true};
 const isMcFirst=()=>!!NSW_MC_FIRST[nsw.software];
-const NSW_SOFTWARE_LABEL={vanilla:'Vanilla',paper:'Paper',purpur:'Purpur',leaf:'Leaf',fabric:'Fabric',neoforge:'NeoForge',forge:'Forge',folia:'Folia',spigot:'Spigot',velocity:'Velocity',pumpkin:'Pumpkin'};
+const NSW_SOFTWARE_LABEL={vanilla:'Vanilla',paper:'Paper',purpur:'Purpur',leaf:'Leaf',fabric:'Fabric',neoforge:'NeoForge',forge:'Forge',folia:'Folia',spigot:'Spigot',velocity:'Velocity',pumpkin:'Pumpkin',horizon:'Horizon'};
+const isNativeSoftware=s=>s==='pumpkin'||s==='horizon';
 // D3 (v3.0.0): server templates. A template pre-fills the wizard (software + memory); its plugin and
 // config steps are shown as a plan the user can act on after creation. Loaded once from the main
 // process (templates:list) and cached. Degrades silently when the IPC is unavailable.
@@ -97,7 +98,7 @@ async function loadNswVersions(software){
   if(!NSW_MC_FIRST[software])nswMc=null; // MC-first only applies to forge/neoforge
   renderNswChips('');
   $('#nswLatestLabel').textContent=t('nsw.latestSub');
-  if(software==='pumpkin'){const jc=$('#nswJavaCheck');if(jc)jc.hidden=true;}
+  if(isNativeSoftware(software)){const jc=$('#nswJavaCheck');if(jc)jc.hidden=true;}
   const r=await window.observer.wizardVersions(software);
   if(nswVersions.software!==software)return; // user switched software mid-request
   nswVersions.loading=false;
@@ -173,7 +174,7 @@ function renderNswChips(filter){
     const st=statusMap.get(v);
     const soft=st&&st.stable===false;
     let tag=soft?` <em class="nsw2-tag warn">${esc((st.channel||'beta').toLowerCase())}</em>`:(st&&st.stable?'':'');
-    if(nsw.software==='pumpkin'){
+    if(nsw.software==='pumpkin'||nsw.software==='horizon'){
       const isNightly=/nightly|canary|dev/i.test(v);
       tag=isNightly?` <em class="nsw2-tag warn">${esc(v==='canary'?'canary':t('nsw.tagNightly'))}</em>`:` <em class="nsw2-tag accent">${esc(t('nsw.tagStable'))}</em>`;
     }
@@ -230,7 +231,7 @@ function renderNswJava(){
   el.textContent=(nswJava.exact?t('nsw.javaRunsOn',{v:nswJava.java}):t('nsw.javaEstimated',{v:nswJava.java}))+(nswJava.exact?t('nsw.javaVerified'):'+')+(tooOld?t('nsw.javaTooOld',{v:jm}):tooOld===false&&jm!=null?t('nsw.javaReady',{v:jm}):'');
 }
 function checkNswJava(v){
-  if(nsw.software==='pumpkin'){
+  if(isNativeSoftware(nsw.software)){
     nswJava={version:v||'',java:null,exact:true};
     const el=$('#nswJavaCheck');if(el){el.hidden=true;el.textContent='';}
     return;
@@ -239,7 +240,7 @@ function checkNswJava(v){
   const el=$('#nswJavaCheck');
   if(el){el.hidden=false;el.className='nsw-java loading';el.textContent=t('nsw.checkingJava')}
   window.observer.wizardJavaCheck({software:nsw.software,version:v}).then(r=>{
-    if(nsw.software==='pumpkin'){
+    if(isNativeSoftware(nsw.software)){
       nswJava={version:v,java:null,exact:true};
       if(el){el.hidden=true;el.textContent='';}
       return;
@@ -270,7 +271,7 @@ function nswRender(){
   if(nsw.step===1){const nb=$('#nswNext');if(nb)nb.disabled=!nsw.folder;}
   $('#nswRailSub1').textContent=NSW_SOFTWARE_LABEL[nsw.software]||nsw.software;
   $('#nswRailSub2').textContent=version;
-  $('#nswRailSub3').textContent=nsw.software==='pumpkin'?'~100 MB':`${$('#nswMemorySlider').value} GB`;
+  $('#nswRailSub3').textContent=nsw.software==='pumpkin'?'~100 MB':nsw.software==='horizon'?'~200 MB':`${$('#nswMemorySlider').value} GB`;
   if(nsw.step===2){loadNswTemplates()}
   if(nsw.step===3){
     loadNswVersions(nsw.software);
@@ -287,7 +288,7 @@ function nswRender(){
     if(!nswVersions.loading) renderNswChips($('#nswVersionInput')?.value.trim()||'');
   }
   if(nsw.step===4){
-    const isNat=nsw.software==='pumpkin';
+    const isNat=isNativeSoftware(nsw.software);
     const jWrap=$('#nswJavaMemoryWrap');
     const nWrap=$('#nswNativeMemoryWrap');
     if(jWrap) jWrap.hidden=isNat;
@@ -296,7 +297,7 @@ function nswRender(){
       const isPumpkin=nsw.software==='pumpkin';
       const numEl=$('#nswNativeMemNum');if(numEl)numEl.textContent=isPumpkin?'~100':'~200';
       const badgeEl=$('#nswNativeMemBadge');if(badgeEl)badgeEl.textContent=isPumpkin?t('nsw.nativeNoJvmPumpkin'):t('nsw.noJvmNeeded');
-      const explainEl=$('#nswNativeMemExplain');if(explainEl)explainEl.textContent=isPumpkin?t('nsw.nativeMemExplainPumpkin'):t('nsw.nativeMemExplain');
+      const explainEl=$('#nswNativeMemExplain');if(explainEl)explainEl.textContent=isPumpkin?t('nsw.nativeMemExplainPumpkin'):t('nsw.nativeMemExplainHorizon');
     } else {
       if(state.systemMemoryGB){$('#nswMemorySlider').max=Math.max(2,state.systemMemoryGB-1);$('#nswRamHint').textContent=t('nsw.ramHint',{n:state.systemMemoryGB})}
       nswUpdateMemory();
@@ -309,19 +310,19 @@ function nswRender(){
     const memory=$('#nswMemorySlider').value;
     // P2d (2.2.0): the review shows the download source + where it lands + Java readiness, so the
     // user knows what is about to happen before pressing Create.
-    const srcMap={vanilla:t('nsw.srcVanilla'),paper:t('nsw.srcPaper'),purpur:t('nsw.srcPurpur'),leaf:t('nsw.srcLeaf'),fabric:t('nsw.srcFabric'),forge:t('nsw.srcForge'),neoforge:t('nsw.srcForge'),folia:t('nsw.srcPaper'),spigot:t('nsw.srcSpigot'),velocity:t('nsw.srcPaper'),pumpkin:t('nsw.srcPumpkin')};
+    const srcMap={vanilla:t('nsw.srcVanilla'),paper:t('nsw.srcPaper'),purpur:t('nsw.srcPurpur'),leaf:t('nsw.srcLeaf'),fabric:t('nsw.srcFabric'),forge:t('nsw.srcForge'),neoforge:t('nsw.srcForge'),folia:t('nsw.srcPaper'),spigot:t('nsw.srcSpigot'),velocity:t('nsw.srcPaper'),pumpkin:t('nsw.srcPumpkin'),horizon:t('nsw.srcHorizon')};
     const src=srcMap[nsw.software]||'';
     const jm=state.java&&state.java.ok?javaMajorOf(state.java.version):null;
     const javaNeed=nswJava.java;
     const javaBad=javaNeed&&jm!=null&&jm<javaNeed;
-    const javaRow=(nsw.software==='pumpkin')?`<div class="nsw2-kv"><span>${t('nsw.engine')}</span><b>${t('nsw.nativeEngine')}</b></div>`:(javaNeed?`<div class="nsw2-kv"><span>${t('nsw.sumJava')}</span><b>${`Java ${javaNeed}${nswJava.exact?' (verified)':'+'}`}</b></div>`:`<div class="nsw2-kv"><span>${t('nsw.sumJava')}</span><b>—</b></div>`);
+    const javaRow=isNativeSoftware(nsw.software)?`<div class="nsw2-kv"><span>${t('nsw.engine')}</span><b>${t('nsw.nativeEngine')}</b></div>`:(javaNeed?`<div class="nsw2-kv"><span>${t('nsw.sumJava')}</span><b>${`Java ${javaNeed}${nswJava.exact?' (verified)':'+'}`}</b></div>`:`<div class="nsw2-kv"><span>${t('nsw.sumJava')}</span><b>—</b></div>`);
     const rows=[
       `<div class="nsw2-kv"><span>${t('nsw.sumFolder')}</span><b>${esc(nsw.folder||'—')}</b></div>`,
       `<div class="nsw2-kv"><span>${t('nsw.sumSoftware')}</span><b>${esc(NSW_SOFTWARE_LABEL[nsw.software]||nsw.software)}</b></div>`,
       `<div class="nsw2-kv"><span>${t('nsw.sumVersion')}</span><b>${esc(version)}</b></div>`,
       src?`<div class="nsw2-kv"><span>${t('nsw.sumSource')}</span><b>${esc(src)}</b></div>`:'',
       javaRow,
-      (nsw.software==='pumpkin')
+      isNativeSoftware(nsw.software)
         ? `<div class="nsw2-kv"><span>${t('nsw.sumMemory')}</span><b>${esc(t('nsw.nativeDirectRam'))}</b></div>`
         : `<div class="nsw2-kv"><span>${t('nsw.sumMemory')}</span><b>${esc(memory)} GB</b></div>`,
     ].join('');
@@ -366,6 +367,7 @@ const NSW_INFO={
   forge:{url:'https://files.minecraftforge.net/',for:'nsw.inf.forge',b:['nsw.inf.forge.b1','nsw.inf.forge.b2']},
   velocity:{url:'https://papermc.io/software/velocity',for:'nsw.inf.velocity',b:['nsw.inf.velocity.b1','nsw.inf.velocity.b2']},
   pumpkin:{url:'https://github.com/Pumpkin-MC/Pumpkin',for:'nsw.inf.pumpkin',b:['nsw.inf.pumpkin.b1','nsw.inf.pumpkin.b2']},
+  horizon:{url:'https://github.com/horizon-rust/horizon',for:'nsw.inf.horizon',b:['nsw.inf.horizon.b1','nsw.inf.horizon.b2']},
 };
 function nswCloseInfo(){const pop=$('#nswInfoPop');if(pop)pop.hidden=true;_nswInfoAnchor=null}
 // A position:fixed popover drifts when the wizard body scrolls — close it instead.
@@ -676,10 +678,13 @@ $('#nswChooseFolder')?.addEventListener('click',async()=>{
 // Step 1: Subfolder input
 $('#nswSubfolderInput')?.addEventListener('input',()=>{
   const val=$('#nswSubfolderInput')?.value||'';
+  const trimmed=val.trim();
   const invalidChars=/[\/\\:*?"<>|]/;
+  const isReserved=/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(trimmed);
+  const badPath=invalidChars.test(val)||/^\.\.?$/.test(trimmed)||/[. ]$/.test(trimmed)||isReserved;
   const nextBtn=$('#nswNext');
   const resHint=$('#nswResolvedFolderHint');
-  if(invalidChars.test(val)){
+  if(badPath){
     if(resHint){resHint.textContent=t('wiz.invalidName');resHint.classList.add('error');}
     if(nextBtn&&nsw.step===1)nextBtn.disabled=true;
     return;

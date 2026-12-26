@@ -2,95 +2,13 @@
 // Powered by smol-toml (TOML v1.1.0) with comment-preserving line updates.
 const fs = require('fs');
 const path = require('path');
-const { parse: parseTomlRaw, stringify: stringifyToml } = require('smol-toml');
+const { stringify: stringifyToml } = require('smol-toml');
+const { parseIntSafe, parseFloatSafe, parseSimpleToml, upsertTomlSections } = require('./toml-utils.js');
 
-const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
-
-function parseIntSafe(val, fallback) {
-  if (val === '' || val === null || val === undefined) return fallback;
-  const n = Number(val);
-  return Number.isFinite(n) ? Math.trunc(n) : fallback;
-}
-
-function parseFloatSafe(val, fallback) {
-  if (val === '' || val === null || val === undefined) return fallback;
-  const n = Number(val);
-  return Number.isFinite(n) ? n : fallback;
-}
-
-function sanitizeParsedObj(obj) {
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj;
-  const out = {};
-  for (const [k, v] of Object.entries(obj)) {
-    if (DANGEROUS_KEYS.has(k)) continue;
-    out[k] = (v && typeof v === 'object' && !Array.isArray(v)) ? sanitizeParsedObj(v) : v;
-  }
-  return out;
-}
-
-/**
- * Parse a TOML document with smol-toml and expose both nested objects (e.g. parsed.networking.java)
- * and dotted section aliases (e.g. parsed['networking.java']) for backward compatibility.
- */
-function parseSimpleToml(text) {
-  if (typeof text !== 'string' || !text.trim()) return {};
-  try {
-    const raw = sanitizeParsedObj(parseTomlRaw(text));
-    const addDottedAliases = (node, prefix) => {
-      for (const [k, v] of Object.entries(node)) {
-        if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
-        const dotted = prefix ? `${prefix}.${k}` : k;
-        if (prefix && !Object.prototype.hasOwnProperty.call(raw, dotted)) {
-          raw[dotted] = v;
-        }
-        addDottedAliases(v, dotted);
-      }
-    };
-    addDottedAliases(raw, '');
-    return raw;
-  } catch {
-    return {};
-  }
-}
-
-function upsertTomlSections(outLines, pendingBySection) {
-  if (!pendingBySection || !pendingBySection.size) return outLines;
-
-  const rootEntries = pendingBySection.get(null);
-  if (rootEntries && rootEntries.length) {
-    let firstSecIdx = outLines.findIndex(l => /^\[[A-Za-z0-9_.-]+\]$/.test(l.trim()));
-    if (firstSecIdx === -1) {
-      outLines.push(...rootEntries);
-    } else {
-      let ins = firstSecIdx;
-      while (ins > 0 && outLines[ins - 1].trim() === '') ins--;
-      outLines.splice(ins, 0, ...rootEntries);
-    }
-  }
-
-  for (const [sec, entries] of pendingBySection.entries()) {
-    if (sec === null || !entries || !entries.length) continue;
-    const header = `[${sec}]`;
-    const secIdx = outLines.findIndex(l => l.trim() === header);
-    if (secIdx >= 0) {
-      let endIdx = secIdx + 1;
-      while (endIdx < outLines.length && !/^\[[A-Za-z0-9_.-]+\]$/.test(outLines[endIdx].trim())) {
-        endIdx++;
-      }
-      while (endIdx > secIdx + 1 && outLines[endIdx - 1].trim() === '') endIdx--;
-      outLines.splice(endIdx, 0, ...entries);
-    } else {
-      if (outLines.length && outLines[outLines.length - 1].trim() !== '') outLines.push('');
-      outLines.push(header, ...entries);
-    }
-  }
-  return outLines;
-}
-
-// Real properties supported by PumpkinMC (no Java-only phantom keys that silently revert on save).
+// Real properties supported by PumpkinMC 0.3.0+ (26.4 / 26.4.1, verified 2026-12-21).
 const PUMPKIN_DEFAULT_PROPERTIES = {
   'motd': 'A blazingly fast Pumpkin server!',
-  'max-players': '20',
+  'max-players': '1000',
   'difficulty': 'normal',
   'gamemode': 'survival',
   'hardcore': 'false',
@@ -101,8 +19,8 @@ const PUMPKIN_DEFAULT_PROPERTIES = {
   'level-name': 'world',
   'level-seed': '',
   'spawn-protection': '16',
-  'view-distance': '10',
-  'simulation-distance': '8',
+  'view-distance': '16',
+  'simulation-distance': '16',
   'server-port': '25565',
   'server-ip': '',
   'network-compression-threshold': '256',
@@ -118,15 +36,33 @@ const PUMPKIN_DEFAULT_PROPERTIES = {
   'resource-pack-sha1': '',
   'resource-pack-prompt': '',
   'require-resource-pack': 'false',
-  // Native PumpkinMC settings
+  // Native PumpkinMC settings (v0.3.0+: pump 1.1 default, NetherNet Bedrock, MSMP management)
   'pumpkin.tps': '20',
   'pumpkin.autosave-ticks': '6000',
-  'pumpkin.chunk-format': 'anvil',
+  'pumpkin.chunk-format': 'pump',
   'pumpkin.encryption': 'true',
   'pumpkin.compression-enabled': 'true',
   'pumpkin.bedrock-enabled': 'false',
   'pumpkin.bedrock-port': '19132',
+  'pumpkin.management-enabled': 'false',
+  'pumpkin.management-port': '25585',
+  'pumpkin.plugin-confirm': 'true',
+  'pumpkin.update-checker': 'true',
+  'pumpkin.telemetry': 'true',
 };
+
+function normalizePumpkinChunkFormat(val) {
+  const s = String(val || '').trim().toLowerCase();
+  if (s === 'anvil' || s === 'mca') return 'anvil';
+  if (s === 'linear') return 'linear';
+  return 'pump';
+}
+
+function clampPumpkinViewDistance(val, fallback = 16) {
+  // PumpkinMC 0.2.0+ panics if view_distance < 2 or > 64 (#3035).
+  const n = parseIntSafe(val, fallback);
+  return Math.max(2, Math.min(64, n));
+}
 
 function capitalize(s) {
   if (!s) return '';
@@ -147,24 +83,25 @@ function getDefaultPumpkinToml(opts = {}) {
   const p = opts.properties || {};
   const port = parseIntSafe(p['server-port'], 25565);
   const host = String(p['server-ip'] || '').trim() || '0.0.0.0';
-  const maxPlayers = parseIntSafe(p['max-players'], 20);
+  const maxPlayers = parseIntSafe(p['max-players'], 1000);
   const onlineMode = p['online-mode'] === 'false' ? false : true;
   const encryption = onlineMode ? true : (p['pumpkin.encryption'] === 'false' ? false : true);
   const motd = p['motd'] ?? 'A blazingly fast Pumpkin server!';
   const seed = p['level-seed'] ?? '';
   const diff = capitalize(p['difficulty'] || 'Normal');
   const gm = capitalize(p['gamemode'] || 'Survival');
-  const vDist = parseIntSafe(p['view-distance'], 10);
-  const simDist = parseIntSafe(p['simulation-distance'], 8);
+  const vDist = clampPumpkinViewDistance(p['view-distance'], 16);
+  const simDist = Math.max(2, Math.min(64, parseIntSafe(p['simulation-distance'], 16)));
   const hc = p['hardcore'] === 'true';
   const levelName = p['level-name'] || 'world';
   const spawnProt = parseIntSafe(p['spawn-protection'], 16);
   const opLevel = parseIntSafe(p['op-permission-level'], 4);
-  const tps = parseFloatSafe(p['pumpkin.tps'], 20.0);
+  const tps = Math.max(1, Math.min(1000, parseFloatSafe(p['pumpkin.tps'], 20.0)));
   const autosave = parseIntSafe(p['pumpkin.autosave-ticks'], 6000);
-  const chunkFmt = (p['pumpkin.chunk-format'] === 'linear' ? 'linear' : 'anvil');
+  const chunkFmt = normalizePumpkinChunkFormat(p['pumpkin.chunk-format']);
   const compEnabled = p['pumpkin.compression-enabled'] === 'false' ? false : true;
   const compThresh = parseIntSafe(p['network-compression-threshold'], 256);
+  const addrHost = (host.includes(':') && !host.startsWith('[')) ? `[${host}]` : host;
 
   return `# Pumpkin Minecraft Server Configuration (managed by ObserverLauncher)
 default_level_name = ${JSON.stringify(String(levelName))}
@@ -192,7 +129,7 @@ type = ${JSON.stringify(chunkFmt)}
 
 [networking.java]
 enabled = true
-address = "${host}:${port}"
+address = ${JSON.stringify(`${addrHost}:${port}`)}
 encryption = ${encryption ? 'true' : 'false'}
 online_mode = ${onlineMode ? 'true' : 'false'}
 max_players = ${maxPlayers}
@@ -237,7 +174,7 @@ function syncPumpkinTomlToProperties(tomlText) {
   if (world.autosave_ticks !== undefined) props['pumpkin.autosave-ticks'] = String(world.autosave_ticks);
 
   const chunk = parsed['world.chunk'] || {};
-  if (chunk.type !== undefined) props['pumpkin.chunk-format'] = String(chunk.type).toLowerCase();
+  if (chunk.type !== undefined) props['pumpkin.chunk-format'] = normalizePumpkinChunkFormat(chunk.type);
 
   const net = parsed['networking.java'] || parsed;
   if (net.address !== undefined) {
@@ -262,11 +199,29 @@ function syncPumpkinTomlToProperties(tomlText) {
   if (auth.prevent_proxy_connections !== undefined) props['prevent-proxy-connections'] = String(auth.prevent_proxy_connections);
 
   const bedrock = parsed['networking.bedrock'] || {};
+  const nethernet = parsed['networking.bedrock.nethernet'] || {};
   if (bedrock.enabled !== undefined) props['pumpkin.bedrock-enabled'] = String(bedrock.enabled);
-  if (bedrock.address !== undefined) {
-    const m = String(bedrock.address).match(/:(\d+)$/);
+  const bedrockAddr = nethernet.address !== undefined ? nethernet.address : bedrock.address;
+  if (bedrockAddr !== undefined) {
+    const m = String(bedrockAddr).match(/:(\d+)$/);
     if (m) props['pumpkin.bedrock-port'] = m[1];
   }
+
+  // MSMP ([networking.management] — replaces legacy RCON since Pumpkin 0.2.1).
+  // Never copy `secret` into plain properties so it cannot leak to the renderer.
+  const mgmt = parsed['networking.management'] || {};
+  if (mgmt.enabled !== undefined) props['pumpkin.management-enabled'] = String(mgmt.enabled);
+  if (mgmt.address !== undefined) {
+    const m = String(mgmt.address).match(/:(\d+)$/);
+    if (m) props['pumpkin.management-port'] = m[1];
+  }
+
+  const plugins = parsed.plugins || {};
+  if (plugins.ask_permission_confirmation !== undefined) props['pumpkin.plugin-confirm'] = String(plugins.ask_permission_confirmation);
+  const updChk = parsed.update_checker || {};
+  if (updChk.enabled !== undefined) props['pumpkin.update-checker'] = String(updChk.enabled);
+  const telem = parsed.telemetry || {};
+  if (telem.enabled !== undefined) props['pumpkin.telemetry'] = String(telem.enabled);
 
   const query = parsed['networking.query'] || {};
   if (query.enabled !== undefined) props['enable-query'] = String(query.enabled);
@@ -310,7 +265,7 @@ function buildPumpkinDesiredMap(props) {
   if (p['spawn-protection'] !== undefined) set(null, 'spawn_protection', String(parseIntSafe(p['spawn-protection'], 16)));
   if (p['op-permission-level'] !== undefined) set(null, 'op_permission_level', String(parseIntSafe(p['op-permission-level'], 4)));
   if (p['pumpkin.tps'] !== undefined) {
-    const tps = parseFloatSafe(p['pumpkin.tps'], 20.0);
+    const tps = Math.max(1, Math.min(1000, parseFloatSafe(p['pumpkin.tps'], 20.0)));
     set(null, 'tps', Number.isInteger(tps) ? `${tps}.0` : String(tps));
   }
 
@@ -320,17 +275,18 @@ function buildPumpkinDesiredMap(props) {
   // [world] & [world.chunk]
   if (p['pumpkin.autosave-ticks'] !== undefined) set('world', 'autosave_ticks', String(parseIntSafe(p['pumpkin.autosave-ticks'], 6000)));
   if (p['pumpkin.chunk-format'] !== undefined) {
-    const fmt = String(p['pumpkin.chunk-format']).toLowerCase() === 'linear' ? 'linear' : 'anvil';
+    const fmt = normalizePumpkinChunkFormat(p['pumpkin.chunk-format']);
     set('world.chunk', 'type', JSON.stringify(fmt));
   }
 
   // [networking.java]
   if (p['server-port'] !== undefined || p['server-ip'] !== undefined) {
     const host = String(p['server-ip'] || '').trim() || '0.0.0.0';
+    const addrHost = (host.includes(':') && !host.startsWith('[')) ? `[${host}]` : host;
     const port = parseIntSafe(p['server-port'], 25565);
-    set('networking.java', 'address', JSON.stringify(`${host}:${port}`));
+    set('networking.java', 'address', JSON.stringify(`${addrHost}:${port}`));
   }
-  if (p['max-players'] !== undefined) set('networking.java', 'max_players', String(parseIntSafe(p['max-players'], 20)));
+  if (p['max-players'] !== undefined) set('networking.java', 'max_players', String(parseIntSafe(p['max-players'], 1000)));
   if (p['online-mode'] !== undefined) set('networking.java', 'online_mode', p['online-mode'] === 'false' ? 'false' : 'true');
   // PumpkinConfig::validate() panics on startup if online_mode=true while encryption=false.
   if (p['online-mode'] !== undefined && p['online-mode'] !== 'false') {
@@ -339,8 +295,8 @@ function buildPumpkinDesiredMap(props) {
     set('networking.java', 'encryption', p['pumpkin.encryption'] === 'false' ? 'false' : 'true');
   }
   if (p['motd'] !== undefined) set('networking.java', 'motd', JSON.stringify(String(p['motd'])));
-  if (p['view-distance'] !== undefined) set('networking.java', 'view_distance', String(parseIntSafe(p['view-distance'], 10)));
-  if (p['simulation-distance'] !== undefined) set('networking.java', 'simulation_distance', String(parseIntSafe(p['simulation-distance'], 8)));
+  if (p['view-distance'] !== undefined) set('networking.java', 'view_distance', String(clampPumpkinViewDistance(p['view-distance'], 16)));
+  if (p['simulation-distance'] !== undefined) set('networking.java', 'simulation_distance', String(Math.max(2, Math.min(64, parseIntSafe(p['simulation-distance'], 16)))));
 
   // [networking.java.compression]
   if (p['pumpkin.compression-enabled'] !== undefined) set('networking.java.compression', 'enabled', p['pumpkin.compression-enabled'] === 'false' ? 'false' : 'true');
@@ -371,12 +327,48 @@ function syncPropertiesToPumpkinToml(tomlText, props) {
   }
 
   // Optional sections: always update if section already exists, or upsert when user activates/configures them.
+  // PumpkinMC 0.2.2+ replaced Bedrock RakNet with NetherNet under [networking.bedrock.nethernet].
   const wantBedrock = existingSections.has('networking.bedrock')
+    || existingSections.has('networking.bedrock.nethernet')
     || p['pumpkin.bedrock-enabled'] === 'true'
     || (p['pumpkin.bedrock-port'] !== undefined && String(p['pumpkin.bedrock-port']) !== '19132');
   if (wantBedrock) {
-    if (p['pumpkin.bedrock-enabled'] !== undefined) desired.set('networking.bedrock::enabled', { sec: 'networking.bedrock', tomlKey: 'enabled', line: `enabled = ${p['pumpkin.bedrock-enabled'] === 'true' ? 'true' : 'false'}` });
-    if (p['pumpkin.bedrock-port'] !== undefined) desired.set('networking.bedrock::address', { sec: 'networking.bedrock', tomlKey: 'address', line: `address = "0.0.0.0:${parseIntSafe(p['pumpkin.bedrock-port'], 19132)}"` });
+    if (p['pumpkin.bedrock-enabled'] !== undefined) {
+      const enabledStr = p['pumpkin.bedrock-enabled'] === 'true' ? 'true' : 'false';
+      desired.set('networking.bedrock::enabled', { sec: 'networking.bedrock', tomlKey: 'enabled', line: `enabled = ${enabledStr}` });
+      desired.set('networking.bedrock.nethernet::enabled', { sec: 'networking.bedrock.nethernet', tomlKey: 'enabled', line: `enabled = ${enabledStr}` });
+    }
+    if (p['pumpkin.bedrock-port'] !== undefined) {
+      desired.set('networking.bedrock.nethernet::address', { sec: 'networking.bedrock.nethernet', tomlKey: 'address', line: `address = "0.0.0.0:${parseIntSafe(p['pumpkin.bedrock-port'], 19132)}"` });
+    }
+  }
+
+  const wantMgmt = existingSections.has('networking.management')
+    || p['pumpkin.management-enabled'] === 'true'
+    || (p['pumpkin.management-port'] !== undefined && String(p['pumpkin.management-port']) !== '25585');
+  if (wantMgmt) {
+    if (p['pumpkin.management-enabled'] !== undefined) {
+      desired.set('networking.management::enabled', { sec: 'networking.management', tomlKey: 'enabled', line: `enabled = ${p['pumpkin.management-enabled'] === 'true' ? 'true' : 'false'}` });
+    }
+    if (p['pumpkin.management-port'] !== undefined) {
+      desired.set('networking.management::address', { sec: 'networking.management', tomlKey: 'address', line: `address = "127.0.0.1:${parseIntSafe(p['pumpkin.management-port'], 25585)}"` });
+    }
+  }
+
+  if (existingSections.has('plugins') || p['pumpkin.plugin-confirm'] === 'false') {
+    if (p['pumpkin.plugin-confirm'] !== undefined) {
+      desired.set('plugins::ask_permission_confirmation', { sec: 'plugins', tomlKey: 'ask_permission_confirmation', line: `ask_permission_confirmation = ${p['pumpkin.plugin-confirm'] === 'false' ? 'false' : 'true'}` });
+    }
+  }
+  if (existingSections.has('update_checker') || p['pumpkin.update-checker'] === 'false') {
+    if (p['pumpkin.update-checker'] !== undefined) {
+      desired.set('update_checker::enabled', { sec: 'update_checker', tomlKey: 'enabled', line: `enabled = ${p['pumpkin.update-checker'] === 'false' ? 'false' : 'true'}` });
+    }
+  }
+  if (existingSections.has('telemetry') || p['pumpkin.telemetry'] === 'false') {
+    if (p['pumpkin.telemetry'] !== undefined) {
+      desired.set('telemetry::enabled', { sec: 'telemetry', tomlKey: 'enabled', line: `enabled = ${p['pumpkin.telemetry'] === 'false' ? 'false' : 'true'}` });
+    }
   }
 
   const wantQuery = existingSections.has('networking.query')
@@ -443,8 +435,8 @@ function syncPropertiesToPumpkinToml(tomlText, props) {
   upsertTomlSections(outLines, pendingBySection);
 
   let res = outLines.join(eol);
-  if (!res.includes('[world.chunk]')) {
-    res += `${eol}${eol}[world.chunk]${eol}type = "anvil"${eol}`;
+  if (!/^\[world\.chunk\]\s*$/m.test(res)) {
+    res += `${eol}${eol}[world.chunk]${eol}type = "pump"${eol}`;
   }
   return res;
 }
@@ -452,6 +444,8 @@ function syncPropertiesToPumpkinToml(tomlText, props) {
 module.exports = {
   PUMPKIN_DEFAULT_PROPERTIES,
   DEFAULT_MINECRAFT_PROPERTIES: PUMPKIN_DEFAULT_PROPERTIES,
+  normalizePumpkinChunkFormat,
+  clampPumpkinViewDistance,
   resolvePumpkinTomlPath,
   getDefaultPumpkinToml,
   syncPumpkinTomlToProperties,

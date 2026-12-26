@@ -48,20 +48,29 @@ async function readLevel(root, levelName) {
   if (!buf) {
     const rDirs = getRegionDirs(root, name, 'overworld');
     let hasReg = false;
-    for (const d of rDirs) { try { if (fs.existsSync(d) && fs.readdirSync(d).some(f => f.endsWith('.mca'))) { hasReg = true; break; } } catch {} }
-    if (hasReg) {
+    let hasPump = false;
+    for (const d of rDirs) {
+      try {
+        if (!fs.existsSync(d)) continue;
+        const files = fs.readdirSync(d);
+        if (files.some(f => f.endsWith('.mca'))) { hasReg = true; break; }
+        if (files.some(f => f.endsWith('.pump'))) { hasPump = true; }
+      } catch {}
+    }
+    if (hasReg || hasPump) {
       let seedStr = '0';
       try {
         const pToml = path.join(root, 'Pumpkin.toml');
         const pTomlAlt = path.join(root, 'pumpkin.toml');
-        const tFile = fs.existsSync(pToml) ? pToml : fs.existsSync(pTomlAlt) ? pTomlAlt : null;
+        const hToml = path.join(root, 'server.toml');
+        const tFile = fs.existsSync(pToml) ? pToml : fs.existsSync(pTomlAlt) ? pTomlAlt : (fs.existsSync(hToml) ? hToml : null);
         if (tFile) {
           const txt = fs.readFileSync(tFile, 'utf8');
           const m = txt.match(/seed\s*=\s*["']?([^"'\r\n]+)["']?/);
           if (m && m[1]) seedStr = m[1].trim();
         }
       } catch {}
-      return { ok: true, source: 'region', seed: seedStr, levelName: name, spawn: { x: 0, y: 64, z: 0 }, version: { name: '26.3 (Native)', id: 0, snapshot: false }, dataVersion: 0, hardcore: false };
+      return { ok: true, source: hasPump && !hasReg ? 'pump' : 'region', chunkFormat: hasPump && !hasReg ? 'pump' : 'anvil', seed: seedStr, levelName: name, spawn: { x: 0, y: 64, z: 0 }, version: { name: hasPump && !hasReg ? '26.4 (Pumpkin .pump)' : '26.4 (Native)', id: 0, snapshot: false }, dataVersion: 0, hardcore: false };
     }
     return { ok: false, error: 'noWorld', tried: name + '/level.dat, level.dat' };
   }

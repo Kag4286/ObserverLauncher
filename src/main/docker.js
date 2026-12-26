@@ -12,21 +12,26 @@
 
 // Map a server type to the wizard's software id (they match today, but keep it explicit so a rename
 // in one place cannot silently break the generated Dockerfile).
-const TYPE_TO_SOFTWARE = { vanilla: 'vanilla', paper: 'paper', purpur: 'purpur', leaf: 'leaf', fabric: 'fabric', forge: 'forge', neoforge: 'neoforge', spigot: 'spigot', pumpkin: 'pumpkin' };
+const TYPE_TO_SOFTWARE = { vanilla: 'vanilla', paper: 'paper', purpur: 'purpur', leaf: 'leaf', fabric: 'fabric', forge: 'forge', neoforge: 'neoforge', spigot: 'spigot', pumpkin: 'pumpkin', horizon: 'horizon' };
 
 function isNativeType(type) {
-  return type === 'pumpkin';
+  return type === 'pumpkin' || type === 'horizon';
 }
 
 function normalizeOpts(opts) {
   opts = opts || {};
   const type = String(opts.type || 'paper').toLowerCase();
+  const safeVersion = opts.version
+    ? String(opts.version).replace(/[\r\n\t\x00-\x1f]/g, '').trim().slice(0, 64) || 'latest'
+    : 'latest';
+  const rawJava = Number(opts.javaVersion);
+  const javaVersion = (Number.isInteger(rawJava) && rawJava >= 8 && rawJava <= 25) ? rawJava : 21;
   return {
     type: TYPE_TO_SOFTWARE[type] ? type : 'paper',
-    version: opts.version ? String(opts.version).trim() : 'latest',
+    version: safeVersion,
     ram: Math.max(1, Math.min(64, Number(opts.ram) || 4)),
     port: Number.isInteger(Number(opts.port)) && Number(opts.port) >= 1 && Number(opts.port) <= 65535 ? Number(opts.port) : 25565,
-    javaVersion: Number(opts.javaVersion) || 21,
+    javaVersion,
     mods: Array.isArray(opts.mods) ? opts.mods.map(m => String(m).trim()).filter(Boolean) : [],
   };
 }
@@ -140,7 +145,7 @@ The launcher runs headless inside the container; the server folder (\`./server\`
 
 ## Notes
 
-- ${o.type === 'pumpkin' ? 'PumpkinMC (Rust Native) runs directly on Linux without any Java runtime.' : `Java ${o.javaVersion} is baked into the image - no runtime Java download inside the container.`}
+- ${isNativeType(o.type) ? `${o.type === 'horizon' ? 'Horizon' : 'PumpkinMC'} (Rust Native) runs directly on Linux without any Java runtime.` : `Java ${o.javaVersion} is baked into the image - no runtime Java download inside the container.`}
 - The MCP server binds 127.0.0.1 INSIDE the container on a RANDOM port, so publishing a port does
   NOT reach it. To use MCP with this container, run the bridge inside it, e.g.
   docker exec -it <container> node src/mcp/bridge.js (its config/token is the volume file

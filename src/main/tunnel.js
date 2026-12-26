@@ -231,8 +231,9 @@ function runPlayitAsync(bin, args, timeoutMs = 8000) {
     const timer = setTimeout(() => { try { child?.kill(); } catch {} finish({ ok: false, error: 'Playit status timed out.' }); }, timeoutMs);
     try { child = spawn(bin, args, { windowsHide: true }); }
     catch (e) { return finish({ ok: false, error: e?.message || 'Could not run the Playit agent.' }); }
-    child.stdout?.on('data', d => { out += d; });
-    child.stderr?.on('data', d => { err += d; });
+    const MAX_OUT = 256 * 1024;
+    child.stdout?.on('data', d => { if (out.length < MAX_OUT) out += String(d).slice(0, MAX_OUT - out.length); });
+    child.stderr?.on('data', d => { if (err.length < MAX_OUT) err += String(d).slice(0, MAX_OUT - err.length); });
     child.on('error', e => finish({ ok: false, error: e?.message || 'Could not run the Playit agent.' }));
     child.on('close', code => finish({ ok: code === 0, status: code, stdout: out, stderr: err }));
   });
@@ -334,9 +335,10 @@ function spawnPlayitManaged(ctx, bin) {
   const attachLineReader = stream => {
     if (!stream || typeof stream.on !== 'function') return;
     let carry = '';
+    const MAX_CARRY = 16 * 1024;
     stream.on('data', chunk => {
       const parts = (carry + String(chunk)).split(/\r?\n/);
-      carry = parts.pop() || '';
+      carry = (parts.pop() || '').slice(-MAX_CARRY);
       for (const line of parts) handleLine(line);
     });
   };

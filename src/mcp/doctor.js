@@ -55,8 +55,9 @@ const SECRET_KEY_RE = /(?:secret|token|password|api[-_]?key)/i;
 // Mask the value of any `key = value` / `key: value` line whose KEY looks secret, keeping the key
 // visible so the reader can still see the file shape. Used on velocity.toml before it goes to MCP.
 function maskSecrets(text) {
-  const re = new RegExp('^([ \\t]*[\\w.-]*' + SECRET_KEY_RE.source + '[\\w.-]*[ \\t]*[=:][ \\t]*)(.+)$', 'gim');
-  return String(text == null ? '' : text).replace(re, (m, pre) => pre + '[redacted]');
+  const lineRe = new RegExp('^([ \\t]*["\']?[\\w.-]*' + SECRET_KEY_RE.source + '[\\w.-]*["\']?[ \\t]*[=:][ \\t]*)(.+)$', 'gim');
+  const jsonRe = new RegExp('(["\'][\\w.-]*' + SECRET_KEY_RE.source + '[\\w.-]*["\'][ \\t]*:[ \\t]*)(?:"(?:\\\\.|[^"\\\\])*"|\'(?:\\\\.|[^\'\\\\])*\'|[^,\\r\\n}]+)', 'gi');
+  return String(text == null ? '' : text).replace(lineRe, (m, pre) => pre + '[redacted]').replace(jsonRe, (m, pre) => pre + '"[redacted]"');
 }
 // Scrub PII out of a summarizeCrashText() result (crash reports can carry system info / user paths /
 // an IP). Applied at the MCP boundary so the pure helper keeps returning raw data for tests.
@@ -160,7 +161,7 @@ const CRASH_RULES = [
   { category: 'port-conflict', re: /Address already in use|BindException|failed to bind|Perhaps a server is already running on that port/i,
     hints: ['Another process holds the server port.', 'Stop the other server, or change server-port in server.properties.'] },
   { category: 'rust-panic', re: /panicked at|fatal runtime error|RUST_BACKTRACE|stack backtrace:/i,
-    hints: ['The native Rust server (PumpkinMC) encountered a panic.', 'Check server logs for the backtrace and verify configuration in pumpkin.toml.'] },
+    hints: ['The native Rust server (PumpkinMC / Horizon) encountered a panic.', 'Check server logs for the backtrace and verify configuration in pumpkin.toml or server.toml.'] },
   { category: 'corrupt-jar', re: /invalid LOC header|zip END header not found|error in opening zip file|invalid CEN header|Corrupt/i,
     hints: ['A downloaded jar is truncated/corrupt.', 'Delete the file and re-install it (re-download).'] },
 ];
@@ -267,7 +268,12 @@ function resolveCrashReport(root, name) {
   if (sName !== path.basename(sName)) return null;
   if (!/crash-.*\.txt$/i.test(sName)) return null;
   const p = path.join(root, 'crash-reports', sName);
-  try { return fs.statSync(p).isFile() ? p : null; } catch { return null; }
+  try {
+    const lst = fs.lstatSync(p);
+    if (lst.isSymbolicLink() || !lst.isFile()) return null;
+    const { safeTarget } = require('../main/fs-utils.js');
+    return safeTarget(root, path.join('crash-reports', sName));
+  } catch { return null; }
 }
 // Tail the SERVER log (logs/latest.log by default) without loading the whole file. Logs can be
 // hundreds of MB, so we read only the last `maxBytes` and split into the last N lines. Path is
@@ -280,8 +286,13 @@ function tailLogFile(root, opts = {}) {
   if (rel !== path.basename(rel)) return { ok: false, error: 'Invalid log file name.' };
   const target = path.join(root, 'logs', rel);
   let st;
-  try { st = fs.statSync(target); } catch { return { ok: false, error: `Log file not found: logs/${rel}` }; }
-  if (!st.isFile()) return { ok: false, error: `Not a file: logs/${rel}` };
+  try {
+    const lst = fs.lstatSync(target);
+    if (lst.isSymbolicLink() || !lst.isFile()) return { ok: false, error: `Refused: invalid log file logs/${rel}` };
+    const { safeTarget } = require('../main/fs-utils.js');
+    if (!safeTarget(root, path.join('logs', rel))) return { ok: false, error: `Invalid log file path: logs/${rel}` };
+    st = lst;
+  } catch { return { ok: false, error: `Log file not found: logs/${rel}` }; }
   const start = Math.max(0, st.size - maxBytes);
   let chunk = '';
   try {
@@ -344,16 +355,22 @@ function diagnoseFromData(d) {
   d = d || {};
   const checks = [];
   const push = (id, level, detail, fix) => checks.push({ id, level, detail, fix: fix || null });
-  const isPumpkin = d.software === 'pumpkin' || /pumpkin/i.test(String(d.nativeBinary || ''));
-  const isNative = !!(d.isNative || d.hasNativeBinary || isPumpkin || d.engineType === 'native');
+  const isHorizon = d.software === 'horizon' || /horizon/i.test(String(d.nativeBinary || ''));
+  const isPumpkin = !isHorizon && (d.software === 'pumpkin' || /pumpkin/i.test(String(d.nativeBinary || '')));
+  const isNative = !!(d.isNative || d.hasNativeBinary || isPumpkin || isHorizon || d.engineType === 'native');
   // folder / jar
   if (!d.serverPath) push('server-folder', 'error', 'No server folder selected.', 'Choose a server folder in Settings.');
   else if (isNative) {
-    if (d.hasNativeBinary || d.nativeBinary) push('server-jar', 'ok', `Runnable native binary: ${d.nativeBinary || 'pumpkin'}.`);
-    else push('server-jar', 'error', 'No runnable native server binary found.', 'Ensure the Pumpkin native executable is present in the server folder.');
+    if (d.hasNativeBinary || d.nativeBinary) push('server-jar', 'ok', `Runnable native binary: ${d.nativeBinary || (isHorizon ? 'horizon-server' : 'pumpkin')}.`);
+    else push('server-jar', 'error', 'No runnable native server binary found.', isHorizon ? 'Ensure horizon-server is present in the server folder.' : 'Ensure the Pumpkin native executable is present in the server folder.');
   }
   else if (!d.hasJar && !d.hasLaunchScript) push('server-jar', 'error', 'No runnable server jar or run.bat/run.sh found.', 'Use the Create server wizard to download a server jar.');
   else push('server-jar', 'ok', `Runnable: ${d.jar || d.launchScript}.`);
+  // horizon prepared resources
+  if (isHorizon) {
+    if (d.horizonPrepared) push('horizon-resources', 'ok', 'Horizon prepared game resources verified.');
+    else push('horizon-resources', 'warn', 'Horizon game resources are not prepared yet (horizon-resources.json missing).', 'Start the server with Java 25 available to auto-prepare, or import a prepared resources/ directory.');
+  }
   // java
   if (isNative) {
     push('java', 'ok', 'Native engine (No Java runtime required).');
@@ -471,7 +488,7 @@ function validateServerConfigs(root) {
       }
     } catch {}
   }
-  const tomlCandidates = ['pumpkin.toml', 'Pumpkin.toml', 'velocity.toml'];
+  const tomlCandidates = ['pumpkin.toml', 'Pumpkin.toml', 'server.toml', 'velocity.toml'];
   for (const rel of tomlCandidates) {
     const fp = path.join(root, rel);
     if (!fs.existsSync(fp)) continue;

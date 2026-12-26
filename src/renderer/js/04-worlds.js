@@ -6,12 +6,29 @@ function renderWorlds(worlds){
     n.innerHTML=`<div class="wld-none"><img src="./assets/icons/ui/grid.svg" alt=""><div><b>${t('wld.noneT')}</b><span>${t('wld.noneS')}</span></div><button class="btn secondary sm" data-open-world=".">${t('wld.openFolder')} ↗</button></div>`;
   } else {
     const kindOf=x=>/_the_end$/i.test(x)?{tag:t('wld.tagEnd'),cls:'end'}:/_nether$/i.test(x)?{tag:t('wld.tagNether'),cls:'nether'}:{tag:t('wld.tagOverworld'),cls:'over'};
-    n.innerHTML=worlds.map(x=>{
+    const dims=Array.isArray(state.files?.worldDimensions)?state.files.worldDimensions:[];
+    const layoutTag=l=>l==='modern-26'?'MC 26.x':l==='split'?'Split':l==='classic-dim'?'DIM':l==='custom'?'Modded':'Classic';
+    const dimsBar=dims.length?`<div class="wld-dims">${dims.map(d=>`<span class="wld-dim-pill dim-${esc(d.dimension)}" title="${esc(d.relPath)}"><b>${esc(d.label)}</b><small>${esc(layoutTag(d.layout))}${d.chunkFormat&&d.chunkFormat!=='anvil'?' · '+esc(d.chunkFormat.toUpperCase()):''}${d.sizeBytes?' · '+esc(fmtBytes(d.sizeBytes)):''}</small><button type="button" class="wld-dim-bk" data-backup-dim="${esc(d.id)}" title="Backup only ${esc(d.label)}">Backup</button></span>`).join('')}</div>`:'';
+    const firstOverIdx=worlds.findIndex(w=>!/_(the_end|nether)$/i.test(w));
+    const dimsTargetIdx=firstOverIdx>=0?firstOverIdx:0;
+    n.innerHTML=worlds.map((x,idx)=>{
       const k=kindOf(x);
       const isSub=/_the_end$/i.test(x)||/_nether$/i.test(x);
       const extraBtns=isSub?'':`<button class="btn sm secondary" data-rename-world="${esc(x)}">${t('wld.renameBtn')}</button><button class="btn sm secondary" data-clone-world="${esc(x)}">${t('wld.cloneBtn')}</button><button class="btn sm secondary" data-seed-world="${esc(x)}">${t('wld.seedTitle')}</button><button class="btn sm danger-ghost" data-reset-dim="${esc(x)}">${t('wld.resetDimBtn')}</button>`;
-      return `<div class="entity-card wld-card" title="${esc(x)}"><span class="entity-avatar accent">◫</span><div class="entity-body"><div class="entity-title">${esc(x)}</div><div class="entity-meta"><span class="badge wld-tag-${k.cls}">${esc(k.tag)}</span></div></div><div class="entity-actions">${extraBtns}<button class="btn sm secondary" data-open-world="${esc(x)}">${t('wld.open')}</button></div></div>`;
+      return `<div class="entity-card wld-card" title="${esc(x)}"><span class="entity-avatar accent">◫</span><div class="entity-body"><div class="entity-title">${esc(x)}</div><div class="entity-meta"><span class="badge wld-tag-${k.cls}">${esc(k.tag)}</span></div>${idx===dimsTargetIdx?dimsBar:''}</div><div class="entity-actions">${extraBtns}<button class="btn sm secondary" data-open-world="${esc(x)}">${t('wld.open')}</button></div></div>`;
     }).join('');
+    $$('[data-backup-dim]').forEach(b=>b.onclick=async()=>{
+      const dimId=b.dataset.backupDim;
+      if(!dimId)return;
+      b.disabled=true;
+      try{
+        const r=await window.observer.createBackup({scope:'world',dimensions:[dimId]});
+        if(!r||!r.ok)return toast((r&&r.error)||'Backup failed','error');
+        if(r.files)state.files=r.files;
+        refreshUI();
+        toast(`Dimension backup saved: ${r.name}`,'success');
+      }finally{b.disabled=false;}
+    });
   }
   $$('[data-open-world]').forEach(b=>b.onclick=()=>window.observer.openFiles(b.dataset.openWorld));
   $$('[data-rename-world]').forEach(b=>b.onclick=async()=>{

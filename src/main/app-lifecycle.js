@@ -33,8 +33,8 @@ async function createWindow(ctx) {
   ctx.win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   ctx.win.webContents.on('will-attach-webview', (e) => e.preventDefault());
   ctx.win.webContents.on('will-navigate', (e, url) => {
-    const clean = String(url || '').split('#')[0].split('?')[0];
-    if (clean !== allowedAppUrl) e.preventDefault();
+    const norm = u => { const c = String(u || '').split('#')[0].split('?')[0]; return process.platform === 'win32' ? c.toLowerCase() : c; };
+    if (norm(url) !== norm(allowedAppUrl)) e.preventDefault();
   });
   try {
     ctx.win.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));

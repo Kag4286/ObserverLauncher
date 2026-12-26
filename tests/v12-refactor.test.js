@@ -99,13 +99,13 @@ async function run() {
     check('doctor validateServerConfigs catches invalid paper-global.yml', cfgChecks.some(c => c.level === 'error' && c.id.includes('paper-global.yml')), cfgChecks);
   }
 
-  // ===== 3. HORIZON DEAD-CODE REMOVAL =====
+  // ===== 3. HORIZON RE-INTEGRATION (v15.0.0) =====
   {
     const root = path.join(__dirname, '..');
-    check('horizon adapter deleted', !fs.existsSync(path.join(root, 'src', 'main', 'adapters', 'horizon.js')));
-    check('horizon-config deleted', !fs.existsSync(path.join(root, 'src', 'main', 'horizon-config.js')));
-    check('horizon-prepare deleted', !fs.existsSync(path.join(root, 'src', 'main', 'horizon-prepare.js')));
-    check('horizon.png deleted', !fs.existsSync(path.join(root, 'src', 'renderer', 'assets', 'software', 'horizon.png')));
+    check('horizon adapter present (restored in v15.0.0)', fs.existsSync(path.join(root, 'src', 'main', 'adapters', 'horizon.js')));
+    check('horizon-config present (restored in v15.0.0)', fs.existsSync(path.join(root, 'src', 'main', 'horizon-config.js')));
+    check('horizon-prepare present (restored in v15.0.0)', fs.existsSync(path.join(root, 'src', 'main', 'horizon-prepare.js')));
+    check('horizon.png present (restored in v15.0.0)', fs.existsSync(path.join(root, 'src', 'renderer', 'assets', 'software', 'horizon.png')));
   }
 
   // ===== 4. CURATED 30-TOOL MCP + UNIFIED player_action =====

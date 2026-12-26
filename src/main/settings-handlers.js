@@ -65,9 +65,17 @@ function registerSettings(ipcMain, ctx) {
         return { enabled: !!ctx.mcpServer, running, port: ctx.mcpPort || null, autoAllowWrite: !!settings.mcpAutoAllowWrite, config };
       })(),
       remote: (() => {
-        const { remoteSnapshot, remoteAddresses } = require('./remote.js');
+        const { remoteSnapshot, remoteAddresses, remoteAddressesLabeled } = require('./remote.js');
         const snap = remoteSnapshot(settings);
-        return { ...snap, running: !!ctx.remotePort, port: ctx.remotePort || snap.port || null, addresses: remoteAddresses(ctx.remotePort || snap.port || 0) };
+        const port = ctx.remotePort || snap.port || 0;
+        return {
+          ...snap,
+          running: !!ctx.remotePort,
+          port: port || null,
+          clients: ctx.remoteServer && typeof ctx.remoteServer.clientCount === 'function' ? ctx.remoteServer.clientCount() : 0,
+          addresses: remoteAddresses(port),
+          labeledAddresses: remoteAddressesLabeled(port),
+        };
       })(),
       discordRpc: ctx.discordRpc ? ctx.discordRpc.getStatus() : undefined,
     };
@@ -122,15 +130,23 @@ function registerSettings(ipcMain, ctx) {
   ipcMain.handle('settings:save', async (_, settings) => {
     const prev = loadSettings();
     const incoming = { ...(settings || {}) };
-    // Never let renderer overwrite backend-managed secrets directly; rotation uses rotateRemoteToken.
+    // Never let renderer overwrite backend-managed secrets directly; rotation uses rotateRemoteToken / rotateRemoteViewerToken.
     delete incoming.remoteToken;
+    delete incoming.remoteViewerToken;
     delete incoming.rconPassword;
     delete incoming.hasRemoteToken;
+    delete incoming.hasRemoteViewerToken;
     themeWp.sanitizeThemeSettings(incoming);
     const merged = { ...prev, ...incoming };
     const rotateRemoteToken = !!(settings && settings.rotateRemoteToken === true);
+    const rotateRemoteViewerToken = !!(settings && settings.rotateRemoteViewerToken === true);
+    const clearRemoteViewerToken = !!(settings && settings.clearRemoteViewerToken === true);
     delete merged.rotateRemoteToken;
+    delete merged.rotateRemoteViewerToken;
+    delete merged.clearRemoteViewerToken;
     if (rotateRemoteToken) merged.remoteToken = '';
+    if (rotateRemoteViewerToken) merged.remoteViewerToken = require('./remote.js').newRemoteToken();
+    if (clearRemoteViewerToken) merged.remoteViewerToken = '';
 
     // Validate JVM args (GUI policy: block control chars, shell redirections, @argfile, OnError RCE)
     // and executable paths (block control chars / NUL bytes).
@@ -145,7 +161,7 @@ function registerSettings(ipcMain, ctx) {
       }
     }
 
-    const clampMem = v => { const n = Math.trunc(Number(v)); return Number.isFinite(n) ? Math.min(64, Math.max(1, n)) : null; };
+    const clampMem = v => { const n = Number(v); if (!Number.isFinite(n)) return null; const clamped = Math.min(64, Math.max(0.5, n)); return Math.round(clamped * 1024) / 1024; };
     if (merged.memoryMin !== undefined) { const m = clampMem(merged.memoryMin); if (m !== null) merged.memoryMin = m; }
     if (merged.memoryMax !== undefined) { const m = clampMem(merged.memoryMax); if (m !== null) merged.memoryMax = m; }
     if (Number(merged.memoryMax) < Number(merged.memoryMin)) merged.memoryMax = merged.memoryMin;
@@ -241,7 +257,7 @@ function registerSettings(ipcMain, ctx) {
       || Number(prev.remotePort || 0) !== Number(merged.remotePort || 0);
     if (nowRemote && !wasRemote && typeof ctx.startRemoteServer === 'function') { try { await ctx.startRemoteServer(); } catch {} }
     else if (!nowRemote && wasRemote && typeof ctx.stopRemoteServer === 'function') { try { ctx.stopRemoteServer(); } catch {} }
-    else if (nowRemote && wasRemote && (remoteCfgChanged || rotateRemoteToken)) {
+    else if (nowRemote && wasRemote && (remoteCfgChanged || rotateRemoteToken || rotateRemoteViewerToken || clearRemoteViewerToken)) {
       try { if (typeof ctx.stopRemoteServer === 'function') ctx.stopRemoteServer(); } catch {}
       try { if (typeof ctx.startRemoteServer === 'function') await ctx.startRemoteServer(); } catch {}
     }
@@ -277,15 +293,56 @@ function registerSettings(ipcMain, ctx) {
       eulaAccepted: readEula(ctx.currentServerPath),
       javaRequired: requiredJavaForServer(ctx.currentServerPath, serverFiles) || null,
       mcp: mcpStatus,
-      remote: (() => { try { const { remoteSnapshot, remoteAddresses } = require('./remote.js'); return { ...remoteSnapshot(merged), running: !!ctx.remotePort, port: ctx.remotePort || null, addresses: remoteAddresses(ctx.remotePort || 0) }; } catch { return undefined; } })(),
+      remote: (() => {
+        try {
+          const { remoteSnapshot, remoteAddresses, remoteAddressesLabeled } = require('./remote.js');
+          const p = ctx.remotePort || 0;
+          return {
+            ...remoteSnapshot(merged),
+            running: !!ctx.remotePort,
+            port: p || null,
+            clients: ctx.remoteServer && typeof ctx.remoteServer.clientCount === 'function' ? ctx.remoteServer.clientCount() : 0,
+            addresses: remoteAddresses(p),
+            labeledAddresses: remoteAddressesLabeled(p),
+          };
+        } catch { return undefined; }
+      })(),
       prometheus: { enabled: !!merged.prometheusEnabled, running: !!ctx.prometheusPort, port: ctx.prometheusPort || null },
       discordRpc: ctx.discordRpc ? ctx.discordRpc.getStatus() : undefined,
     };
   });
 
-  ipcMain.handle('remote:token', async () => {
-    try { const s = loadSettings(); return { ok: true, token: String(s.remoteToken || '') }; }
-    catch (e) { return { ok: false, error: e?.message || String(e) }; }
+  ipcMain.handle('remote:token', async (_, opts) => {
+    try {
+      const s = loadSettings();
+      const role = opts && opts.role === 'viewer' ? 'viewer' : 'admin';
+      const token = role === 'viewer' ? String(s.remoteViewerToken || '') : String(s.remoteToken || '');
+      return { ok: true, role, token };
+    } catch (e) { return { ok: false, error: e?.message || String(e) }; }
+  });
+
+  ipcMain.handle('remote:qr', async (_, opts) => {
+    try {
+      const rawUrl = String((opts && opts.url) || '').trim();
+      if (!rawUrl || !/^https?:\/\//i.test(rawUrl) || rawUrl.length > 200) {
+        return { ok: false, error: 'Invalid remote URL.' };
+      }
+      const includeToken = !!(opts && opts.includeToken);
+      const role = opts && opts.role === 'viewer' ? 'viewer' : 'admin';
+      let payload = rawUrl;
+      let tokenIncluded = false;
+      if (includeToken) {
+        const s = loadSettings();
+        const tok = role === 'viewer' ? String(s.remoteViewerToken || '') : String(s.remoteToken || '');
+        if (tok) {
+          payload = `${rawUrl.replace(/#.*$/, '')}#token=${encodeURIComponent(tok)}`;
+          tokenIncluded = true;
+        }
+      }
+      const dataUri = require('./qr-svg.js').qrToDataUri(payload);
+      if (!dataUri) return { ok: false, error: 'URL too long to encode as QR.' };
+      return { ok: true, dataUri, includesToken: tokenIncluded };
+    } catch (e) { return { ok: false, error: e?.message || 'Could not generate QR code.' }; }
   });
 
   ipcMain.handle('remote:open-dashboard', async () => {

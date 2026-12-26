@@ -26,12 +26,21 @@ function fireWebhook(ctx, ev) {
 const { parseMetricValue, startMetrics } = require('./server-metrics.js');
 const { startAutoPoll } = require('./server-poll.js');
 
+// Format GB (including fractional GB / MB values like 0.5, 1.5, 3.5) into a valid JVM memory flag.
+function formatJvmRamFlag(prefix, gbVal, fallbackGb) {
+  const n = Number(gbVal);
+  const val = (Number.isFinite(n) && n > 0) ? n : fallbackGb;
+  if (Number.isInteger(val) && val >= 1) return `${prefix}${val}G`;
+  const mb = Math.max(128, Math.round(val * 1024));
+  return `${prefix}${mb}M`;
+}
+
 // Build the JVM argument list. Custom jvmArgs win over the memory sliders; both are split on
 // whitespace with quote support. `jar` is a parameter so this stays a pure, testable function.
 function buildLaunchArgs(settings, isProxy, jar) {
   const customArgs = String(settings.jvmArgs || '').trim()
     ? String(settings.jvmArgs).trim().match(/(?:[^\s"]+|"[^"]*")+/g).map(x => x.replace(/^"|"$/g, ''))
-    : [`-Xms${settings.memoryMin || 2}G`, `-Xmx${settings.memoryMax || 6}G`];
+    : [formatJvmRamFlag('-Xms', settings.memoryMin, 2), formatJvmRamFlag('-Xmx', settings.memoryMax, 6)];
   const args = isProxy ? [...customArgs, '-jar', jar] : [...customArgs, '-jar', jar, 'nogui'];
   return { customArgs, args };
 }
@@ -175,7 +184,7 @@ function checkRamBudget(ctx, instId, settings) {
     for (const [id, st] of ctx.instances) {
       if (id === instId) continue;
       if (st && (st.serverStatus === 'running' || st.serverStatus === 'starting' || st.serverStatus === 'stopping')) {
-        if (st.tpsUnsupported || st.currentSoftware === 'pumpkin' || st.currentSoftware === 'native') continue;
+        if (st.tpsUnsupported || st.currentSoftware === 'pumpkin' || st.currentSoftware === 'horizon' || st.currentSoftware === 'native') continue;
         otherGB += Number(st.memoryMax) || 0;
       }
     }
@@ -417,7 +426,7 @@ async function startServerInternal(ctx, settings) {
   // instance switch mid-start can never write this server's status/process onto another instance.
   const instId = ctx.inst();
   const info = serverFiles(settings.serverPath);
-  const isNative = info.engineType === 'native' || info.software === 'pumpkin' || !!info.nativeBinary || (info.hasPumpkinConfig && !info.jar && !info.launchScript);
+  const isNative = info.engineType === 'native' || info.software === 'pumpkin' || info.software === 'horizon' || !!info.nativeBinary || ((info.hasPumpkinConfig || info.hasHorizonConfig) && !info.jar && !info.launchScript);
   // B5: RAM budget across running instances (Java/JVM only; native Pumpkin bypasses heap budgeting).
   if (!isNative) {
     // v13.2.1: secondary instances started via Remote UI / MCP / bulk start may not have javaInfo populated yet.
@@ -466,20 +475,51 @@ async function startServerInternal(ctx, settings) {
     try { rconCfg = ensureRconInProperties(ctx, settings); } catch (e) { try { ctx.appendLog(`RCON setup skipped: ${e?.message || e}`, 'system'); } catch {} }
   }
   if (isNative) {
-    try {
-      const { resolvePumpkinTomlPath, syncPropertiesToPumpkinToml } = require('./pumpkin-config.js');
-      const pInfo = resolvePumpkinTomlPath(settings.serverPath);
-      if (pInfo) {
-        const existingToml = pInfo.exists ? fs.readFileSync(pInfo.path, 'utf8') : '';
-        const updated = syncPropertiesToPumpkinToml(existingToml, info.properties || {});
-        if (updated !== existingToml) require('./fs-utils.js').writeFileAtomic(pInfo.path, updated);
+    const isHorizonEngine = software === 'horizon';
+    if (isHorizonEngine) {
+      try {
+        const { hasHorizonResources, prepareHorizonServer } = require('./horizon-prepare.js');
+        if (!hasHorizonResources(settings.serverPath)) {
+          ctx.appendLog('Horizon resources not prepared yet — running horizon-prepare automatically…', 'system');
+          const prep = await prepareHorizonServer(settings.serverPath, msg => {
+            if (typeof msg === 'string') ctx.appendLog(msg, 'system');
+          }, ctx);
+          if (!prep.ok) {
+            return { ok: false, error: prep.error || 'Horizon resources are not prepared yet.' };
+          }
+        }
+      } catch (e) {
+        return { ok: false, error: `Horizon prepare failed: ${e?.message || e}` };
       }
-    } catch {}
-    const binName = info.nativeBinary || (process.platform === 'win32' ? 'pumpkin.exe' : 'pumpkin');
-    const binPath = path.isAbsolute(binName) ? binName : path.join(settings.serverPath, binName);
-    ctx.appendLog(`Starting native Pumpkin server (${binName})…`, 'system');
-    ctx.manualStop = false;
-    spawnNativeServerProcess(ctx, settings.serverPath, binPath, []);
+      try {
+        const { syncPropertiesToToml } = require('./horizon-config.js');
+        const tomlPath = path.join(settings.serverPath, 'server.toml');
+        const existingToml = fs.existsSync(tomlPath) ? fs.readFileSync(tomlPath, 'utf8') : '';
+        const updated = syncPropertiesToToml(existingToml, info.properties || {});
+        if (updated !== existingToml) require('./fs-utils.js').writeFileAtomic(tomlPath, updated);
+      } catch {}
+      const binName = info.nativeBinary || (process.platform === 'win32' ? 'horizon-server.exe' : 'horizon-server');
+      const binPath = path.isAbsolute(binName) ? binName : path.join(settings.serverPath, binName);
+      ctx.appendLog(`Starting native Horizon server (${binName} run)…`, 'system');
+      ctx.manualStop = false;
+      ctx.horizonForceStopSupported = false;
+      spawnNativeServerProcess(ctx, settings.serverPath, binPath, ['--dir', settings.serverPath, 'run']);
+    } else {
+      try {
+        const { resolvePumpkinTomlPath, syncPropertiesToPumpkinToml } = require('./pumpkin-config.js');
+        const pInfo = resolvePumpkinTomlPath(settings.serverPath);
+        if (pInfo) {
+          const existingToml = pInfo.exists ? fs.readFileSync(pInfo.path, 'utf8') : '';
+          const updated = syncPropertiesToPumpkinToml(existingToml, info.properties || {});
+          if (updated !== existingToml) require('./fs-utils.js').writeFileAtomic(pInfo.path, updated);
+        }
+      } catch {}
+      const binName = info.nativeBinary || (process.platform === 'win32' ? 'pumpkin.exe' : 'pumpkin');
+      const binPath = path.isAbsolute(binName) ? binName : path.join(settings.serverPath, binName);
+      ctx.appendLog(`Starting native Pumpkin server (${binName})…`, 'system');
+      ctx.manualStop = false;
+      spawnNativeServerProcess(ctx, settings.serverPath, binPath, []);
+    }
   } else {
     const { customArgs, args } = buildLaunchArgs(settings, isProxy, info.jar);
     ctx.appendLog(`Starting ${info.launchScript || info.jar} with ${ctx.javaInfo.path}…`, 'system');
@@ -558,6 +598,12 @@ async function startServerInternal(ctx, settings) {
       // (PumpkinMC colors its `TPS: 20.0 MSPT: 1.25ms` output with ANSI escapes), and webhooks
       // all inspect clean text.
       const cleanLine = stripLogColors(x);
+      if (software === 'horizon' && cleanLine.includes('[horizon] force-stop-v1')) {
+        ctx.horizonForceStopSupported = true;
+      }
+      if (software === 'pumpkin' && /No interactive console to confirm permissions for plugin/i.test(cleanLine)) {
+        ctx.appendLog('Tip: Pumpkin requires pre-approving plugin permissions in pumpkin.toml ([plugins.overrides."<name>"] allowed_permissions = [...] or [plugins] ask_permission_confirmation = false) when running non-interactively.', 'system');
+      }
       // Any output while we are still waiting means boot is still in progress -> push the quiet
       // watchdog out, so a slow modpack is never flipped to 'running' mid-load.
       if (ctx.waitingForDone) armDoneWatchdog();
@@ -626,6 +672,31 @@ async function startServerInternal(ctx, settings) {
     ctx.appendLog(`Server stopped (code ${code ?? 'none'}, ${signal || 'normal'}).`, 'system');
     const wasManual = ctx.manualStop;
     ctx.manualStop = false;
+    // Horizon uses exit code 75 (RESTART_EXIT_CODE) for supervised /restart requests; treat as clean restart, not crash.
+    // Guard with a bounded rapid-restart counter + delay so a crash loop returning 75 cannot spin forever.
+    const isHorizonSupervisedRestart = software === 'horizon' && code === 75 && !wasManual;
+    if (isHorizonSupervisedRestart) {
+      const now = Date.now();
+      const lastAt = ctx._horizonLastRestart75At || 0;
+      if (now - lastAt > 30000) ctx._horizonRestart75Count = 0;
+      ctx._horizonRestart75Count = (ctx._horizonRestart75Count || 0) + 1;
+      ctx._horizonLastRestart75At = now;
+      if (ctx._horizonRestart75Count > 3) {
+        ctx.appendLog('Horizon exited with restart code 75 more than 3 times in 30s — stopping auto-restart loop.', 'error');
+        ctx._horizonRestart75Count = 0;
+        teardown();
+        return;
+      }
+      const delayMs = Math.min(5000, 1000 * ctx._horizonRestart75Count);
+      ctx.appendLog(`Horizon requested a supervised restart (exit code 75) — relaunching in ${Math.round(delayMs / 1000)}s…`, 'system');
+      teardown();
+      setTimeout(() => {
+        if (!ctx.serverProcess && !ctx.manualStop) {
+          startServerInternal(ctx, settings).catch(() => {});
+        }
+      }, delayMs);
+      return;
+    }
     // v3.2.0 D4: classify the run (stable if it survived long enough) and surface a rollback
     // recommendation. Guarded - stability tracking must never break teardown. Acting on the decision
     // (an actual deploy rollback) is deliberately left to the caller; this only persists + logs.
@@ -837,7 +908,11 @@ async function forceStopServer(ctx) {
   clearTimeout(ctx.restartTimer);
   clearInterval(ctx.autoPollTimer);
   clearInterval(ctx.shutdownTimer); ctx.shutdownTimer = null;
-  try { if (proc.stdin?.writable) proc.stdin.write('stop\r\n'); } catch {}
+  try {
+    if (proc.stdin?.writable) {
+      proc.stdin.write(ctx.currentSoftware === 'horizon' && ctx.horizonForceStopSupported ? 'horizon:force-stop\r\n' : 'stop\r\n');
+    }
+  } catch {}
   ctx.appendLog('Force stop requested — terminating the server process…', 'system');
   ctx.setServerStatus('stopping');
   killTree(rootPid);
@@ -850,7 +925,7 @@ async function forceStopServer(ctx) {
   // Best effort: when monitoredPid was never resolved (a fast force-stop), hunt a descendant once.
   try {
     const javaPid = await Promise.race([
-      ((ctx.tpsUnsupported || ctx.currentSoftware === 'pumpkin' || ctx.currentSoftware === 'native') && typeof platform.findServerDescendant === 'function')
+      ((ctx.tpsUnsupported || ctx.currentSoftware === 'pumpkin' || ctx.currentSoftware === 'horizon' || ctx.currentSoftware === 'native') && typeof platform.findServerDescendant === 'function')
         ? platform.findServerDescendant(rootPid)
         : platform.findJavaDescendant(rootPid),
       new Promise(resolve => setTimeout(() => resolve(null), 4000))
@@ -870,4 +945,4 @@ async function forceStopServer(ctx) {
   return { ok: true };
 }
 
-module.exports = { startServerInternal, forceStopServer, startAutoPoll, startMetrics, registerServer, parseMetricValue, checkRamBudget, checkPortLease, scheduleGracefulEscalation, sendConsoleCommand, connectRcon, closeRcon, ensureRconInProperties, adoptProcess, startAdoptedWatch, requestStop, handleAutoRestart, createLineSplitter, isCommandErrorReply, normalizeConsoleCommand, stripLogColors };
+module.exports = { startServerInternal, forceStopServer, startAutoPoll, startMetrics, registerServer, parseMetricValue, checkRamBudget, checkPortLease, scheduleGracefulEscalation, sendConsoleCommand, connectRcon, closeRcon, ensureRconInProperties, adoptProcess, startAdoptedWatch, requestStop, handleAutoRestart, createLineSplitter, isCommandErrorReply, normalizeConsoleCommand, stripLogColors, formatJvmRamFlag, buildLaunchArgs };

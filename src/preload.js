@@ -61,8 +61,9 @@ contextBridge.exposeInMainWorld('observer', {
   onCrashAnalysis: cb => ipcRenderer.on('crash:analysis', (_, d) => cb(d)),
   tunnelStart: provider => ipcRenderer.invoke('tunnel:start', provider), tunnelStop: () => ipcRenderer.invoke('tunnel:stop'), tunnelGet: () => ipcRenderer.invoke('tunnel:get'), tunnelOpenUrl: url => ipcRenderer.invoke('tunnel:open-url', url), onTunnelStatus: cb => ipcRenderer.on('tunnel:status', (_, d) => cb(d)), onTunnelProgress: cb => ipcRenderer.on('tunnel:progress', (_, d) => cb(d)),
   saveManualTunnel: addr => ipcRenderer.invoke('tunnel:set-address', addr),
-  // 4.3.0 remote: reveal the long-lived token (trusted renderer only).
-  getRemoteToken: () => ipcRenderer.invoke('remote:token'),
+  // 4.3.0 / 15.0.0 remote: reveal admin/viewer token & generate offline QR code (trusted renderer only).
+  getRemoteToken: opts => ipcRenderer.invoke('remote:token', opts),
+  getRemoteQr: opts => ipcRenderer.invoke('remote:qr', opts),
   openRemoteDashboard: () => ipcRenderer.invoke('remote:open-dashboard'),
   // v2.0.0 multi-instance (Phase B backend)
   instancesList: () => ipcRenderer.invoke('instances:list'),

@@ -37,41 +37,55 @@ function sha1File(filePath) {
   } catch { return null; }
 }
 
+function projectUrlFor(source, projectId) {
+  if (!projectId) return null;
+  const id = encodeURIComponent(String(projectId));
+  if (source === 'modrinth') return `https://modrinth.com/project/${id}`;
+  if (source === 'hangar') return `https://hangar.papermc.io/${String(projectId)}`;
+  if (source === 'pumpkin') return `https://market.pumpkinmc.org/plugin/${id}`;
+  if (source === 'curseforge') return `https://www.curseforge.com/projects/${id}`;
+  return null;
+}
+
 async function lookupModrinthByHashes(itemsWithPaths, opts = {}) {
   if (typeof opts.lookupHashes === 'function') return opts.lookupHashes(itemsWithPaths);
   // Keep offline unit tests injecting `opts.resolve` completely offline unless `lookupHashes` is provided.
   if (opts.resolve) return {};
-  const hashToItem = new Map();
-  for (const it of itemsWithPaths.slice(0, 40)) {
-    const h = sha1File(it.absPath);
-    if (h) hashToItem.set(h, it);
-  }
-  if (!hashToItem.size) return {};
-  try {
-    const { json } = require('./http.js');
-    if (typeof json !== 'function') return {};
-    const res = await json(
-      'https://api.modrinth.com/v2/version_files',
-      { 'Content-Type': 'application/json' },
-      'POST',
-      JSON.stringify({ hashes: [...hashToItem.keys()], algorithm: 'sha1' })
-    );
-    const out = {};
-    for (const [h, ver] of Object.entries(res || {})) {
-      const it = hashToItem.get(h);
-      if (it && ver && ver.project_id && ver.id) {
-        out[it.fileName] = {
-          projectId: String(ver.project_id),
-          versionId: String(ver.id),
-          versionNumber: ver.version_number || null,
-          source: 'modrinth',
-        };
-      }
+  const out = {};
+  const { json } = require('./http.js');
+  if (typeof json !== 'function') return out;
+  const CHUNK_SIZE = 64;
+  for (let start = 0; start < itemsWithPaths.length; start += CHUNK_SIZE) {
+    const slice = itemsWithPaths.slice(start, start + CHUNK_SIZE);
+    const hashToItem = new Map();
+    for (const it of slice) {
+      const h = sha1File(it.absPath);
+      if (h) hashToItem.set(h, it);
     }
-    return out;
-  } catch {
-    return {};
+    if (!hashToItem.size) continue;
+    try {
+      const res = await json(
+        'https://api.modrinth.com/v2/version_files',
+        { 'Content-Type': 'application/json' },
+        'POST',
+        JSON.stringify({ hashes: [...hashToItem.keys()], algorithm: 'sha1' })
+      );
+      for (const [h, ver] of Object.entries(res || {})) {
+        const it = hashToItem.get(h);
+        if (it && ver && ver.project_id && ver.id) {
+          out[it.fileName] = {
+            projectId: String(ver.project_id),
+            versionId: String(ver.id),
+            versionNumber: ver.version_number || null,
+            source: 'modrinth',
+          };
+        }
+      }
+    } catch {
+      // Continue with remaining batches best-effort
+    }
   }
+  return out;
 }
 
 // Keep a bounded set of content backups so repeated updates do not litter plugins/ with .bak files.
@@ -199,10 +213,11 @@ async function checkUpdates(root, opts) {
       if (!dl || dl.versionId == null) return { fileName: e.fileName, source: u.source, status: 'unknown', current: u.versionId };
       const newer = String(dl.versionId) !== String(u.versionId || '');
       return {
-        fileName: e.fileName, source: u.source, status: newer ? 'update' : 'current',
+        fileName: e.fileName, kind: u.kind, source: u.source, status: newer ? 'update' : 'current',
         current: u.versionId, latest: String(dl.versionId),
         version: e.version || null, latestNumber: dl.versionNumber || null,
         latestFileName: dl.filename || null,
+        projectId: u.projectId, projectUrl: projectUrlFor(u.source, u.projectId),
       };
     } catch (err) {
       return { fileName: e.fileName, source: u.source, status: 'error', error: err?.message || String(err) };
@@ -224,11 +239,11 @@ async function checkUpdates(root, opts) {
         if (dl && dl.versionId != null) {
           const newer = String(dl.versionId) !== String(matched.versionId);
           return {
-            fileName: it.fileName, source: 'modrinth', status: newer ? 'update' : 'current',
+            fileName: it.fileName, kind: it.kind, source: 'modrinth', status: newer ? 'update' : 'current',
             current: matched.versionId, latest: String(dl.versionId),
             version: matched.versionNumber || inspectJarVersion(path.dirname(it.absPath), it.fileName),
             latestNumber: dl.versionNumber || null, latestFileName: dl.filename || null,
-            projectId: matched.projectId, matchedByHash: true,
+            projectId: matched.projectId, projectUrl: projectUrlFor('modrinth', matched.projectId), matchedByHash: true,
           };
         }
       } catch (err) {
@@ -321,6 +336,11 @@ function rollbackLastUpdate(root, sessionId) {
       const folderAbs = safeTarget(root, item.folder || 'plugins');
       if (!folderAbs) {
         errors.push({ fileName: item.from, error: 'Unsafe folder path.' });
+        continue;
+      }
+      const isPlainName = n => typeof n === 'string' && n.length > 0 && path.basename(n) === n && !n.includes('/') && !n.includes('\\');
+      if (!isPlainName(item.to) || !isPlainName(item.from)) {
+        errors.push({ fileName: item.from, error: 'Unsafe file name in update session.' });
         continue;
       }
       const newPath = safeTarget(folderAbs, item.to);
@@ -424,16 +444,14 @@ async function applyUpdates(root, opts) {
         const { isSafeDownloadUrl } = require('./validate.js');
         if (!isSafeDownloadUrl(dl.url)) { out.errors.push({ fileName: e.fileName, error: 'Refused: download URL is not on an allowlisted public host.' }); continue; }
       }
+      const isPlainName = n => typeof n === 'string' && n.length > 0 && path.basename(n) === n && !n.includes('/') && !n.includes('\\');
+      if (!isPlainName(e.fileName)) { out.errors.push({ fileName: e.fileName, error: 'Unsafe file name in manifest.' }); continue; }
       const folder = contentFolder(u.kind, levelName);
       const newName = path.basename(dl.filename || e.fileName);
       const destNew = safeTarget(root, path.join(folder, newName));
       const oldPath = safeTarget(root, path.join(folder, e.fileName));
       if (!destNew) { out.errors.push({ fileName: e.fileName, error: 'Unsafe destination path.' }); continue; }
       fs.mkdirSync(path.dirname(destNew), { recursive: true });
-      let backupRel = null;
-      if (oldPath && fs.existsSync(oldPath)) {
-        try { backupRel = writeContentBackup(path.dirname(oldPath), oldPath, e.fileName); } catch {}
-      }
       tmpPath = `${destNew}.oltmp-${process.pid}-${Date.now()}`;
       await download(dl.url, tmpPath, null, null, { maxBytes: 512 * 1024 * 1024 });
       const vh = verify(tmpPath, dl.hashes);
@@ -448,6 +466,12 @@ async function applyUpdates(root, opts) {
         out.errors.push({ fileName: e.fileName, error: 'Downloaded file is not a valid ZIP/JAR archive.' });
         continue;
       }
+      // Write backup only after the replacement download has been verified so failed downloads
+      // never churn or prune valid older backups.
+      let backupRel = null;
+      if (oldPath && fs.existsSync(oldPath)) {
+        try { backupRel = writeContentBackup(path.dirname(oldPath), oldPath, e.fileName); } catch {}
+      }
       try {
         fs.renameSync(tmpPath, destNew);
       } catch {
@@ -455,7 +479,10 @@ async function applyUpdates(root, opts) {
         try { fs.rmSync(tmpPath, { force: true }); } catch {}
       }
       tmpPath = null;
-      if (newName !== e.fileName && oldPath && fs.existsSync(oldPath)) { try { fs.rmSync(oldPath, { force: true }); } catch {} }
+      const renamedDiffFile = process.platform === 'win32'
+        ? newName.toLowerCase() !== e.fileName.toLowerCase()
+        : newName !== e.fileName;
+      if (renamedDiffFile && oldPath && fs.existsSync(oldPath)) { try { fs.rmSync(oldPath, { force: true }); } catch {} }
       recordManifestEntry(root, { kind: u.kind, fileName: newName, sourceUrl: dl.url, source: u.source, title: e.title, env: e.env, projectId: u.projectId, versionId: String(dl.versionId), gameVersion: gameVersion || u.gameVersion, version: dl.versionNumber || undefined, installedAt: new Date().toISOString() });
       if (cand.fromManifest && newName !== e.fileName) {
         try {

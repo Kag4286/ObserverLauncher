@@ -62,7 +62,7 @@ function defaultGlobal() {
     mcpEnabled: false, mcpAutoAllowWrite: false, mcpReadOnly: false,
     // 3.3.0 remote management (Track A): OFF by default, read-only by default, no IP restriction by
     // default (empty allow = any). remoteToken is a secret (see secrets.js GLOBAL_SECRET_KEYS).
-    remoteEnabled: false, remoteReadOnly: true, remoteAllow: '', remoteAllowedHosts: '', remotePort: 0, remoteBind: '',
+    remoteEnabled: false, remoteReadOnly: true, remoteAllow: '', remoteAllowedHosts: '', remotePort: 0, remoteBind: '', remoteViewerToken: '',
     playitPath: '', pinggyPath: '', motionLevel: 'full', curseforgeApiKey: '',
     // v13.2.0: Personal Theme adjustment (global across the app).
     themePreset: 'obsidian', themeAccent: '', themeTint: false,
@@ -505,11 +505,13 @@ function saveSettingsFor(instanceId, flat) {
 }
 
 // Strip backend-only secrets before sending settings over IPC to the renderer.
-// `remoteToken` is fetched on demand via `remote:token`; `rconPassword` is main-process-only.
+// `remoteToken` & `remoteViewerToken` are fetched on demand via `remote:token`; `rconPassword` is main-process-only.
 function redactSettingsForRenderer(settings) {
   const out = { ...(settings || {}) };
   out.hasRemoteToken = Boolean(out.remoteToken);
+  out.hasRemoteViewerToken = Boolean(out.remoteViewerToken);
   delete out.remoteToken;
+  delete out.remoteViewerToken;
   delete out.rconPassword;
   return out;
 }

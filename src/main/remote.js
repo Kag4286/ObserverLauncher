@@ -69,7 +69,7 @@ function isIpAllowed(ip, allow) {
   return false;
 }
 
-// Snapshot for the UI (never exposes the token - only whether one is set).
+// Snapshot for the UI (never exposes tokens - only whether they are set).
 function remoteSnapshot(settings) {
   const s = settings || {};
   return {
@@ -80,14 +80,43 @@ function remoteSnapshot(settings) {
     port: Number(s.remotePort) || 0,
     bind: String(s.remoteBind || '').trim() || '127.0.0.1',
     tokenSet: !!s.remoteToken,
+    viewerTokenSet: !!s.remoteViewerToken,
   };
 }
 
-// Local addresses a remote client could use (localhost first, then LAN IPv4s). Friendly UI default.
+function isTailscaleIp(ip) {
+  const n = ipv4ToInt(String(ip || ''));
+  if (n == null) return false;
+  // Tailscale uses CGNAT 100.64.0.0/10
+  return (n & 0xFFC00000) >>> 0 === 0x64400000;
+}
+
+// Local addresses a remote client could use (localhost first, then Tailscale, then LAN IPv4s).
 function remoteAddresses(port) {
   const out = [`http://127.0.0.1:${port}`];
-  try { const { localIPv4s } = require('./network.js'); for (const ip of localIPv4s() || []) out.push(`http://${ip}:${port}`); } catch {}
-  return out;
+  const ts = [];
+  const lan = [];
+  try {
+    const { localIPv4s } = require('./network.js');
+    for (const ip of localIPv4s() || []) {
+      const url = `http://${ip}:${port}`;
+      if (isTailscaleIp(ip)) ts.push(url);
+      else lan.push(url);
+    }
+  } catch {}
+  return [...out, ...ts, ...lan];
+}
+
+function remoteAddressesLabeled(port) {
+  return remoteAddresses(port).map(url => {
+    let kind = 'lan';
+    if (url.includes('://127.0.0.1:')) kind = 'loopback';
+    else {
+      const m = url.match(/^http:\/\/([^:]+):/);
+      if (m && isTailscaleIp(m[1])) kind = 'tailscale';
+    }
+    return { url, kind };
+  });
 }
 
 // R2: the loopback HTTP server. Handlers are INJECTED so this is testable without Electron and so
@@ -101,8 +130,9 @@ const path = require('path');
 function createRemoteServer(opts) {
   const o = opts || {};
   const token = String(o.token || '');
-  const allow = Array.isArray(o.allow) ? o.allow : parseAllowList(o.allow);
+  const viewerToken = String(o.viewerToken || '');
   const readOnly = o.readOnly !== false;
+  const allow = Array.isArray(o.allow) ? o.allow : parseAllowList(o.allow);
   const h = o.handlers || {};
   const MAX = 64 * 1024;
   const SEC_HEADERS = {
@@ -111,6 +141,7 @@ function createRemoteServer(opts) {
     'cache-control': 'no-store',
     'referrer-policy': 'no-referrer',
     'x-frame-options': 'DENY',
+    'permissions-policy': 'camera=(), microphone=(), geolocation=()',
   };
   const send = (res, code, obj) => { res.writeHead(code, SEC_HEADERS); res.end(JSON.stringify(obj)); };
   // Read + byte-accurate size-cap + JSON-parse a POST body, then hand the payload to cb.
@@ -143,11 +174,23 @@ function createRemoteServer(opts) {
   // missing (an unpackaged checkout) the GUI routes 404 but the JSON API still works.
   const UI_DIR = path.join(__dirname, '..', 'remote-ui');
   const uiAssets = {};
+  const PWA_ICON_SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#0C0D0F"/><rect x="10" y="10" width="44" height="44" rx="8" fill="#15171B" stroke="#22C55E" stroke-width="3"/><circle cx="32" cy="32" r="10" fill="#22C55E"/></svg>', 'utf8');
+  const PWA_MANIFEST = Buffer.from(JSON.stringify({
+    name: 'ObserverLauncher Remote',
+    short_name: 'Observer',
+    start_url: '/',
+    display: 'standalone',
+    background_color: '#0C0D0F',
+    theme_color: '#0C0D0F',
+    icons: [{ src: '/ui/icon.svg', sizes: 'any', type: 'image/svg+xml' }],
+  }), 'utf8');
   try {
     uiAssets['/'] = { type: 'text/html; charset=utf-8', body: fs.readFileSync(path.join(UI_DIR, 'index.html')) };
     uiAssets['/ui'] = uiAssets['/'];
     uiAssets['/ui/style.css'] = { type: 'text/css; charset=utf-8', body: fs.readFileSync(path.join(UI_DIR, 'style.css')) };
     uiAssets['/ui/app.js'] = { type: 'text/javascript; charset=utf-8', body: fs.readFileSync(path.join(UI_DIR, 'app.js')) };
+    uiAssets['/manifest.webmanifest'] = { type: 'application/manifest+json; charset=utf-8', body: PWA_MANIFEST };
+    uiAssets['/ui/icon.svg'] = { type: 'image/svg+xml', body: PWA_ICON_SVG };
   } catch { /* GUI not available -> API only */ }
   // RATE LIMIT (4.4.0): per client IP, shared token-bucket. The web dashboard polls a few
   // endpoints every few seconds, so the budget must sit well above that (the old 60/min throttled
@@ -167,8 +210,15 @@ function createRemoteServer(opts) {
 
   const publish = (type, payload) => {
     if (!sseClients.size) return;
-    const frame = `event: ${type}\ndata: ${JSON.stringify(payload || {})}\n\n`;
-    const evInst = payload && payload.instanceId ? String(payload.instanceId) : '';
+    let outPayload = payload || {};
+    if (type === 'log' && outPayload && outPayload.text != null) {
+      let cleanText = String(outPayload.text).replace(/\u001b\[[0-9;]*[A-Za-z]/g, '').replace(/§./g, '');
+      try { cleanText = require('./logger.js').scrubSecrets(cleanText); } catch {}
+      try { cleanText = require('../mcp/doctor.js').scrubPII(cleanText); } catch {}
+      outPayload = { ...outPayload, text: cleanText };
+    }
+    const frame = `event: ${type}\ndata: ${JSON.stringify(outPayload)}\n\n`;
+    const evInst = outPayload && outPayload.instanceId ? String(outPayload.instanceId) : '';
     for (const c of sseClients) {
       if (c.inst && evInst && c.inst !== evInst) continue;
       try { c.res.write(frame); } catch { sseClients.delete(c); }
@@ -199,19 +249,30 @@ function createRemoteServer(opts) {
         'x-content-type-options': 'nosniff',
         'x-frame-options': 'DENY',
         'referrer-policy': 'no-referrer',
+        'permissions-policy': 'camera=(), microphone=(), geolocation=()',
         'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
       });
       return res.end(a.body);
     }
     const auth = req.headers['authorization'] || '';
-    if (!token) return send(res, 401, { ok: false, error: 'unauthorized' });
+    if (!token && !viewerToken) return send(res, 401, { ok: false, error: 'unauthorized' });
     // SECURITY: enforce lockout BEFORE comparing tokens so brute-force guesses are blocked even if lucky.
     if (authLimited.isLimited(ip)) return send(res, 429, { ok: false, error: 'Too many failed authentication attempts.' });
-    if (!tokenEquals(bearerToken(auth), token)) {
-      if (authLimited(ip)) return send(res, 429, { ok: false, error: 'Too many failed authentication attempts.' });
+    const presented = bearerToken(auth);
+    const isAdmin = !!(token && tokenEquals(presented, token));
+    const isViewer = !isAdmin && !!(viewerToken && tokenEquals(presented, viewerToken));
+    if (!isAdmin && !isViewer) {
+      if (authLimited(ip)) {
+        try { require('./logger.js').warn('remote', `IP ${ip} locked out after repeated failed auth attempts`); } catch {}
+        return send(res, 429, { ok: false, error: 'Too many failed authentication attempts.' });
+      }
       return send(res, 401, { ok: false, error: 'unauthorized' });
     }
-    authLimited.reset(ip);
+    const role = isAdmin ? 'admin' : 'viewer';
+    const effectiveReadOnly = readOnly || role !== 'admin';
+    // SECURITY: only an Admin token resets the auth lockout — otherwise a Viewer token holder
+    // could interleave 14 wrong Admin guesses with 1 valid Viewer call forever.
+    if (isAdmin) authLimited.reset(ip);
     if (rateLimited(ip)) return send(res, 429, { ok: false, error: 'Too many requests.' });
     const inst = url.searchParams.get('instance') || '';
     const run = async fn => {
@@ -221,7 +282,21 @@ function createRemoteServer(opts) {
         send(res, 500, { ok: false, error: 'Internal error.' });
       }
     };
-    if (req.method === 'GET' && url.pathname === '/ui/config') return send(res, 200, { ok: true, data: { readOnly } });
+    if (req.method === 'GET' && url.pathname === '/ui/config') {
+      return send(res, 200, {
+        ok: true,
+        data: {
+          readOnly: effectiveReadOnly,
+          role,
+          features: {
+            properties: typeof h.properties === 'function',
+            content: typeof h.content === 'function',
+            backupsDownload: role === 'admin' && typeof h.backupFile === 'function',
+            backupRestore: !effectiveReadOnly,
+          },
+        },
+      });
+    }
     if (req.method === 'GET' && url.pathname === '/events') {
       if (sseClients.size >= MAX_SSE_CLIENTS) return send(res, 503, { ok: false, error: 'Too many live stream clients.' });
       let perIp = 0;
@@ -248,21 +323,72 @@ function createRemoteServer(opts) {
     if (req.method === 'GET' && url.pathname === '/status') return run(() => h.status && h.status(inst));
     if (req.method === 'GET' && url.pathname === '/metrics') return run(() => h.metrics && h.metrics(inst));
     if (req.method === 'GET' && url.pathname === '/backups') return run(() => h.backups && h.backups(inst));
+    if (req.method === 'GET' && url.pathname === '/backups/download') {
+      if (role !== 'admin') return send(res, 403, { ok: false, error: 'Admin token required to download backups.' });
+      if (!h.backupFile) return send(res, 501, { ok: false, error: 'backup download not supported.' });
+      const name = String(url.searchParams.get('name') || '').trim();
+      Promise.resolve(h.backupFile(name, inst)).then(info => {
+        if (!info || !info.ok || !info.filePath) return send(res, 404, { ok: false, error: (info && info.error) || 'Backup not found.' });
+        let lst;
+        try { lst = fs.lstatSync(info.filePath); } catch { return send(res, 404, { ok: false, error: 'Backup not found.' }); }
+        if (lst.isSymbolicLink() || !lst.isFile()) return send(res, 403, { ok: false, error: 'Refused: invalid backup file.' });
+        const safeName = path.basename(info.filePath).replace(/["\r\n\\]/g, '_');
+        res.writeHead(200, {
+          ...SEC_HEADERS,
+          'content-type': 'application/zip',
+          'content-length': String(lst.size),
+          'content-disposition': `attachment; filename="${safeName}"`,
+        });
+        const rs = fs.createReadStream(info.filePath);
+        rs.on('error', () => { try { res.destroy(); } catch {} });
+        rs.pipe(res);
+      }).catch(() => send(res, 500, { ok: false, error: 'Could not read backup.' }));
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/console') return run(() => h.console && h.console(Math.max(1, Math.min(1000, Number(url.searchParams.get('lines')) || 200)), inst));
+    if (req.method === 'GET' && url.pathname === '/console/download') {
+      if (!h.console) return send(res, 501, { ok: false, error: 'console not supported.' });
+      Promise.resolve(h.console(2000, inst)).then(r => {
+        const lines = (r && r.result && Array.isArray(r.result.lines)) ? r.result.lines : [];
+        const body = lines.join('\n') + '\n';
+        res.writeHead(200, {
+          'content-type': 'text/plain; charset=utf-8',
+          'content-disposition': 'attachment; filename="server-console.txt"',
+          'x-content-type-options': 'nosniff',
+          'cache-control': 'no-store',
+        });
+        res.end(body);
+      }).catch(() => send(res, 500, { ok: false, error: 'Could not export console.' }));
+      return;
+    }
     if (req.method === 'GET' && url.pathname === '/players') return run(() => h.players && h.players(inst));
-    // Safe server ACTIONS (start/stop/restart/kick/backup/whitelist/ban). Gated by !readOnly.
+    if (req.method === 'GET' && url.pathname === '/properties') return run(() => h.properties && h.properties(inst));
+    if (req.method === 'POST' && url.pathname === '/properties') {
+      if (effectiveReadOnly) return send(res, 403, { ok: false, error: role === 'viewer' ? 'Viewer token is read-only.' : 'Remote is in read-only mode.' });
+      if (!h.setProperties) return send(res, 501, { ok: false, error: 'properties edit not supported.' });
+      return readJson(req, res, (payload) => {
+        const targetInst = String(payload.instance || url.searchParams.get('instance') || '');
+        const changes = (payload && payload.changes && typeof payload.changes === 'object') ? payload.changes : {};
+        run(() => h.setProperties(changes, targetInst));
+      });
+    }
+    if (req.method === 'GET' && url.pathname === '/content') return run(() => h.content && h.content(inst));
+    if (req.method === 'GET' && url.pathname === '/content/updates') return run(() => h.contentUpdates && h.contentUpdates(inst));
+    // Safe server ACTIONS (start/stop/restart/kick/op/deop/gamemode/backup/whitelist/ban/restore/delete). Gated by !effectiveReadOnly.
     if (req.method === 'POST' && url.pathname === '/action') {
-      if (readOnly) return send(res, 403, { ok: false, error: 'Remote is in read-only mode.' });
+      if (effectiveReadOnly) return send(res, 403, { ok: false, error: role === 'viewer' ? 'Viewer token is read-only.' : 'Remote is in read-only mode.' });
       return readJson(req, res, (payload) => {
         const action = String(payload.action || '').trim();
         if (!h.action) return send(res, 501, { ok: false, error: 'action not supported.' });
         const targetInst = String(payload.instance || url.searchParams.get('instance') || '');
         const name = payload.name == null ? '' : String(payload.name);
-        run(() => h.action(action, { instance: targetInst, name }));
+        const reason = payload.reason == null ? '' : String(payload.reason);
+        const mode = payload.mode == null ? '' : String(payload.mode);
+        run(() => h.action(action, { instance: targetInst, name, reason, mode }));
       });
     }
     if (req.method === 'POST' && url.pathname === '/command') {
-      if (readOnly) return send(res, 403, { ok: false, error: 'Remote is in read-only mode.' });
+      if (effectiveReadOnly) return send(res, 403, { ok: false, error: role === 'viewer' ? 'Viewer token is read-only.' : 'Remote is in read-only mode.' });
       return readJson(req, res, (payload) => {
         const cmd = String(payload.command == null ? '' : payload.command);
         if (!isSafeConsoleCommand(cmd)) return send(res, 400, { ok: false, error: 'Command must be single-line, max 2000 characters.' });
@@ -317,6 +443,7 @@ async function startRemote(ctx) {
   };
   const srv = createRemoteServer({
     token,
+    viewerToken: String(s.remoteViewerToken || ''),
     allow: parseAllowList(s.remoteAllow),
     allowedHosts: parseAllowedHosts(s.remoteAllowedHosts),
     readOnly: s.remoteReadOnly !== false,
@@ -330,7 +457,8 @@ async function startRemote(ctx) {
     onError: (() => {
       const seen = new Map();
       return (e) => {
-        const msg = e?.message || String(e);
+        let msg = e?.message || String(e);
+        try { msg = require('./logger.js').scrubSecrets(msg); } catch {}
         const now = Date.now();
         if ((seen.get(msg) || 0) > now - 30000) return;
         seen.set(msg, now);
@@ -368,46 +496,146 @@ async function startRemote(ctx) {
         const runId = resolveInst(inst);
         if (!runId) return { ok: false, error: `Unknown instance "${inst}".` };
         return await ctx.runInInstance(runId, () => {
-          const { serverFiles } = require('./server-files.js');
-          const f = ctx.currentServerPath ? serverFiles(ctx.currentServerPath) : { worlds: [], backups: [] };
-          return { ok: true, result: { worlds: f.worlds || [], backups: f.backups || [] } };
+          const f = ctx.currentServerPath ? require('./server-files.js').serverFiles(ctx.currentServerPath) : {};
+          return { ok: true, result: { worlds: f.worlds || [], dimensions: f.worldDimensions || [], backups: f.backups || [] } };
         });
       },
-      console: (n, inst) => call('read_console', { lines: n }, inst),
+      backupFile: async (name, inst) => {
+        const runId = resolveInst(inst);
+        if (!runId) return { ok: false, error: `Unknown instance "${inst}".` };
+        return await ctx.runInInstance(runId, () => {
+          const { resolveBackupFile } = require('./backups.js');
+          const filePath = resolveBackupFile(ctx, name);
+          if (!filePath || !fs.existsSync(filePath)) return { ok: false, error: 'Backup not found.' };
+          return { ok: true, filePath };
+        });
+      },
+      console: async (n, inst) => {
+        const r = await call('read_console', { lines: n }, inst);
+        if (r && r.ok && r.result && Array.isArray(r.result.lines)) {
+          r.result.lines = r.result.lines.map(l => String(l).replace(/\u001b\[[0-9;]*[A-Za-z]/g, '').replace(/§./g, ''));
+        }
+        return r;
+      },
       players: (inst) => call('list_players', {}, inst),
+      properties: (inst) => call('get_properties', {}, inst),
+      setProperties: async (changes, inst) => {
+        const runId = resolveInst(inst);
+        if (!runId) return { ok: false, error: `Unknown instance "${inst}".` };
+        const { SECRET_KEY_RE, propertyValueError } = require('../mcp/doctor.js');
+        const entries = Object.entries(changes || {}).slice(0, 40);
+        if (!entries.length) return { ok: false, error: 'No property changes provided.' };
+        for (const [k, v] of entries) {
+          if (SECRET_KEY_RE.test(k)) return { ok: false, error: `Refused: "${k}" is a protected secret key.` };
+          const bad = propertyValueError(k, String(v ?? ''));
+          if (bad) return { ok: false, error: bad };
+        }
+        return await ctx.runInInstance(runId, async () => {
+          const applied = [];
+          for (const [k, v] of entries) {
+            const r = await call('set_property', { key: k, value: String(v ?? '') }, runId);
+            if (!r || r.ok === false) return r || { ok: false, error: `Failed to set ${k}.` };
+            applied.push(k);
+          }
+          return { ok: true, result: { applied } };
+        });
+      },
+      content: async (inst) => {
+        const runId = resolveInst(inst);
+        if (!runId) return { ok: false, error: `Unknown instance "${inst}".` };
+        return await ctx.runInInstance(runId, () => {
+          const sf = require('./server-files.js').serverFiles;
+          const f = ctx.currentServerPath ? sf(ctx.currentServerPath) : {};
+          return { ok: true, result: { target: f.target || {}, plugins: f.plugins || [], mods: f.mods || [], datapacks: f.datapacks || [] } };
+        });
+      },
+      contentUpdates: async (inst) => call('check_updates', {}, inst),
       command: async (c, inst) => {
         const runId = resolveInst(inst);
         if (!runId) return { ok: false, error: `Unknown instance "${inst}".` };
         const { sendConsoleCommand } = require('./server-lifecycle.js');
         return await ctx.runInInstance(runId, () => sendConsoleCommand(ctx, String(c)));
       },
-      // Safe server ACTIONS (start/stop/restart/kick/backup/whitelist/ban).
+      // Safe server ACTIONS (start/stop/restart/kick/op/deop/gamemode/backup/whitelist/ban/restore/delete).
       action: async (action, opts) => {
         const a = String(action || '').trim().toLowerCase();
         const runId = resolveInst(opts && opts.instance);
         if (!runId) return { ok: false, error: `Unknown instance "${opts && opts.instance}".` };
+        const parsePlayerArgs = (input) => {
+          const name = String((input && input.name) || '').trim();
+          const reason = String((input && input.reason) || '').trim();
+          const { isSafePlayerName, isSafeReason } = require('./validate.js');
+          if (!isSafePlayerName(name)) return { error: 'Invalid player name.' };
+          if (reason && !isSafeReason(reason)) return { error: 'Invalid reason.' };
+          return { name, reason };
+        };
         if (a === 'kick') {
-          const name = String((opts && opts.name) || '').trim();
-          const { isSafePlayerName } = require('./validate.js');
-          if (!isSafePlayerName(name)) return { ok: false, error: 'Invalid player name.' };
+          const pa = parsePlayerArgs(opts);
+          if (pa.error) return { ok: false, error: pa.error };
           const { sendConsoleCommand } = require('./server-lifecycle.js');
-          const r = await ctx.runInInstance(runId, () => sendConsoleCommand(ctx, 'kick ' + name));
-          return { ok: true, result: r && r.ok === false ? r : { kicked: name } };
+          const cmd = pa.reason ? `kick ${pa.name} ${pa.reason}` : `kick ${pa.name}`;
+          const r = await ctx.runInInstance(runId, () => sendConsoleCommand(ctx, cmd));
+          return { ok: true, result: r && r.ok === false ? r : { kicked: pa.name, reason: pa.reason || null } };
         }
-        if (a === 'whitelist_add' || a === 'whitelist_remove' || a === 'ban' || a === 'unban') {
-          const name = String((opts && opts.name) || '').trim();
-          const { isSafePlayerName } = require('./validate.js');
-          if (!isSafePlayerName(name)) return { ok: false, error: 'Invalid player name.' };
+        if (a === 'gamemode') {
+          const pa = parsePlayerArgs({ name: opts && opts.name });
+          if (pa.error) return { ok: false, error: pa.error };
+          const mode = String((opts && opts.mode) || '').trim().toLowerCase();
+          if (!['survival', 'creative', 'adventure', 'spectator'].includes(mode)) return { ok: false, error: 'Invalid gamemode.' };
+          const { sendConsoleCommand } = require('./server-lifecycle.js');
+          const r = await ctx.runInInstance(runId, () => sendConsoleCommand(ctx, `gamemode ${mode} ${pa.name}`));
+          return { ok: true, result: r && r.ok === false ? r : { player: pa.name, mode } };
+        }
+        const redactFilesProps = (res) => {
+          if (!res || !res.files || !res.files.properties) return res;
+          const { SECRET_KEY_RE } = require('../mcp/doctor.js');
+          const cleanProps = { ...res.files.properties };
+          for (const k of Object.keys(cleanProps)) {
+            if (SECRET_KEY_RE.test(k)) cleanProps[k] = '[redacted]';
+          }
+          return { ...res, files: { ...res.files, properties: cleanProps } };
+        };
+        if (a === 'op' || a === 'deop' || a === 'whitelist_add' || a === 'whitelist_remove' || a === 'ban' || a === 'unban') {
+          const pa = parsePlayerArgs(opts);
+          if (pa.error) return { ok: false, error: pa.error };
           const players = require('./players.js');
-          return await ctx.runInInstance(runId, () => {
-            if (a === 'whitelist_add') return players.whitelistToggle(ctx, { name, add: true });
-            if (a === 'whitelist_remove') return players.whitelistToggle(ctx, { name, add: false });
-            return players.banToggle(ctx, { name, ban: a === 'ban' });
+          const r = await ctx.runInInstance(runId, () => {
+            if (a === 'op' || a === 'deop') return players.opToggle(ctx, { name: pa.name, op: a === 'op' });
+            if (a === 'whitelist_add') return players.whitelistToggle(ctx, { name: pa.name, add: true });
+            if (a === 'whitelist_remove') return players.whitelistToggle(ctx, { name: pa.name, add: false });
+            return players.banToggle(ctx, { name: pa.name, ban: a === 'ban', reason: pa.reason || undefined });
+          });
+          return redactFilesProps(r);
+        }
+        if (a === 'backup' || a === 'backup_full') {
+          const { createBackupInternal } = require('./backups.js');
+          const r = await ctx.runInInstance(runId, () => createBackupInternal(ctx, { reason: 'remote', scope: a === 'backup_full' ? 'full' : 'world' }));
+          return redactFilesProps(r);
+        }
+        if (a === 'backup_restore') {
+          const name = String((opts && opts.name) || '').trim();
+          const { resolveBackupFile, restoreBackupSafe } = require('./backups.js');
+          return await ctx.runInInstance(runId, async () => {
+            if (ctx.serverProcess || ctx.serverStatus !== 'stopped') return { ok: false, error: 'Stop the server before restoring a backup.' };
+            if (ctx.backupInProgress) return { ok: false, error: 'A backup is currently in progress.' };
+            const bp = resolveBackupFile(ctx, name);
+            if (!bp || !fs.existsSync(bp)) return { ok: false, error: 'Backup not found.' };
+            return await restoreBackupSafe({ destPath: ctx.currentServerPath, zipPath: bp });
           });
         }
-        if (a === 'backup') {
-          const { createBackupInternal } = require('./backups.js');
-          return await ctx.runInInstance(runId, () => createBackupInternal(ctx, { reason: 'remote' }));
+        if (a === 'backup_delete') {
+          const name = String((opts && opts.name) || '').trim();
+          const { resolveBackupFile } = require('./backups.js');
+          return await ctx.runInInstance(runId, () => {
+            if (ctx.backupInProgress) return { ok: false, error: 'A backup is currently in progress.' };
+            const bp = resolveBackupFile(ctx, name);
+            if (!bp || !fs.existsSync(bp)) return { ok: false, error: 'Backup not found.' };
+            let lst;
+            try { lst = fs.lstatSync(bp); } catch { return { ok: false, error: 'Backup not found.' }; }
+            if (lst.isSymbolicLink() || !lst.isFile()) return { ok: false, error: 'Refused: invalid backup file.' };
+            fs.unlinkSync(bp);
+            return { ok: true, deleted: name };
+          });
         }
         const { startServerInternal, requestStop, forceStopServer } = require('./server-lifecycle.js');
         const { loadSettingsFor } = require('./settings.js');
@@ -423,10 +651,11 @@ async function startRemote(ctx) {
         if (a === 'restart') {
           return await ctx.runInInstance(runId, () => requestStop(ctx, loadSettingsFor(runId)));
         }
-        return { ok: false, error: 'Unknown action. Allowed: start, stop, force_stop, restart, kick, backup, whitelist_add, whitelist_remove, ban, unban.' };
+        return { ok: false, error: 'Unknown action. Allowed: start, stop, force_stop, restart, kick, op, deop, gamemode, backup, backup_full, backup_restore, backup_delete, whitelist_add, whitelist_remove, ban, unban.' };
       },
     },
   });
+  stopRemote(ctx);
   const port = await srv.listen();
   if (ctx.remoteListeners instanceof Set) {
     ctx._remoteSseHandler = (type, payload) => srv.publish(type, payload);
@@ -444,4 +673,4 @@ function stopRemote(ctx) {
   ctx.remoteServer = null; ctx.remotePort = 0;
 }
 
-module.exports = { newRemoteToken, parseAllowList, parseAllowedHosts, isHostAllowed, ipv4ToInt, isIpAllowed, remoteSnapshot, remoteAddresses, createRemoteServer, startRemote, stopRemote };
+module.exports = { newRemoteToken, parseAllowList, parseAllowedHosts, isHostAllowed, ipv4ToInt, isIpAllowed, isTailscaleIp, remoteSnapshot, remoteAddresses, remoteAddressesLabeled, createRemoteServer, startRemote, stopRemote };

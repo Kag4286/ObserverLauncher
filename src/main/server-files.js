@@ -38,7 +38,7 @@ function findPlayerDataFile(root, properties, uuid, name) {
   return null;
 }
 function emptyServerFiles() {
-  return { jar: null, launchScript: null, nativeBinary: null, hasPumpkinConfig: false, configFile: 'server.properties', engineType: 'java', target: { mc: null, loader: 'unknown', software: 'unknown', engineType: 'java' }, plugins: [], mods: [], datapacks: [], datapackFolder: null, worlds: [], backups: [], knownPlayers: [], whitelist: [], banned: [], ops: [], hasSpigotConfig: false, properties: {}, geyser: false };
+  return { jar: null, launchScript: null, nativeBinary: null, hasPumpkinConfig: false, hasHorizonConfig: false, horizonPrepared: false, configFile: 'server.properties', engineType: 'java', target: { mc: null, loader: 'unknown', software: 'unknown', engineType: 'java' }, plugins: [], mods: [], datapacks: [], datapackFolder: null, worlds: [], worldDimensions: [], worldContainer: '', backups: [], knownPlayers: [], whitelist: [], banned: [], ops: [], hasSpigotConfig: false, properties: {}, geyser: false };
 }
 // server.properties is read by Java's java.util.Properties, which decodes a backslash escape
 // before the game ever sees the value. The most common one by far is \uXXXX, used for the
@@ -99,16 +99,32 @@ function serverFiles(root) {
     || runnable.find(x => /(purpur|paper|leaf|folia|velocity|craftbukkit|neoforge|forge|fabric|quilt)/i.test(x))
     || runnable.find(x => /server/i.test(x))
     || runnable[0] || null;
-  const nativeBinary = list(root).find(x => x.isFile() && /^pumpkin(\.exe)?$/i.test(x.name))?.name || null;
+  const pumpkinBin = list(root).find(x => x.isFile() && /^pumpkin(\.exe)?$/i.test(x.name))?.name || null;
+  const horizonBin = list(root).find(x => x.isFile() && /^horizon-server(\.exe)?$/i.test(x.name))?.name || null;
+  const nativeBinary = horizonBin || pumpkinBin || null;
   const hasPumpkinConfig = fs.existsSync(path.join(root, 'Pumpkin.toml')) || fs.existsSync(path.join(root, 'pumpkin.toml'));
+  const hasHorizonConfig = fs.existsSync(path.join(root, 'server.toml')) && (!!horizonBin || fs.existsSync(path.join(root, '.horizon')) || fs.existsSync(path.join(root, 'research-lock.json')) || fs.existsSync(path.join(root, 'horizon-prepare.exe')) || fs.existsSync(path.join(root, 'horizon-prepare')));
+  let horizonPrepared = false;
+  if (hasHorizonConfig || !!horizonBin) {
+    try { horizonPrepared = require('./horizon-prepare.js').hasHorizonResources(root); } catch {}
+  }
   const fileNames = folder => list(path.join(root, folder)).filter(x => x.isFile()).map(x => x.name);
   const dirNames = folder => list(path.join(root, folder)).filter(x => x.isDirectory()).map(x => x.name);
-  const isPumpkinNative = hasPumpkinConfig || !!(nativeBinary && /pumpkin/i.test(nativeBinary));
-  const isVelocityProxy = !isPumpkinNative && /velocity|bungee|waterfall/i.test(String(jar || ''));
+  const isHorizonNative = hasHorizonConfig || !!(nativeBinary && /horizon/i.test(nativeBinary));
+  const isPumpkinNative = !isHorizonNative && (hasPumpkinConfig || !!(nativeBinary && /pumpkin/i.test(nativeBinary)));
+  const isVelocityProxy = !isPumpkinNative && !isHorizonNative && /velocity|bungee|waterfall/i.test(String(jar || ''));
   let configFile = 'server.properties';
   let properties = {};
 
-  if (isPumpkinNative) {
+  if (isHorizonNative) {
+    try {
+      const { syncTomlToProperties } = require('./horizon-config.js');
+      configFile = 'server.toml';
+      const tomlPath = path.join(root, 'server.toml');
+      const tomlText = fs.existsSync(tomlPath) ? fs.readFileSync(tomlPath, 'utf8') : '';
+      properties = syncTomlToProperties(tomlText);
+    } catch {}
+  } else if (isPumpkinNative) {
     try {
       const { resolvePumpkinTomlPath, syncPumpkinTomlToProperties } = require('./pumpkin-config.js');
       const pInfo = resolvePumpkinTomlPath(root);
@@ -199,66 +215,59 @@ function serverFiles(root) {
     }
   } catch {}
   const hasSpigotConfig = fs.existsSync(path.join(root, 'spigot.yml')) || fs.existsSync(path.join(root, 'bukkit.yml'));
-  const levelName = properties['level-name'] || 'world';
-  const allDirs = dirNames('');
-  // BUGFIX: previously only recognized a world folder named exactly "world" (or *_nether/*_the_end),
-  // so changing level-name in server.properties broke world/datapack/backup detection. Now it
-  // prioritizes the actual level-name plus its _nether/_the_end variants, while still keeping the
-  // default world/world_nether/world_the_end cases so nothing gets missed.
-  const worldCandidates = new Set([
-    levelName, `${levelName}_nether`, `${levelName}_the_end`,
-    'world', 'world_nether', 'world_the_end',
-  ]);
-  // BUGFIX: the suffix branch used to be `/regex/.test(x) && allDirs.includes(x)` — includes() was
-  // always true inside a filter over allDirs itself, so ANY folder ending in _nether/_the_end counted
-  // as a world. The redundant condition is gone; candidates from level-name stay exact-match.
-  const worlds = allDirs.filter(x => worldCandidates.has(x) || /_nether$|_the_end$/i.test(x));
-  const datapackFolder = path.join(levelName, 'datapacks');
+  const rawLevelName = String(properties['level-name'] || 'world').trim() || 'world';
+  const safeLevelRel = (!path.isAbsolute(rawLevelName) && !rawLevelName.split(/[\\/]/).includes('..')) ? rawLevelName : 'world';
+  const worldLayout = require('./world-layout.js').detectWorldDimensions(root, safeLevelRel);
+  const worlds = worldLayout.worlds;
+  const worldDimensions = worldLayout.dimensions;
+  const worldContainer = worldLayout.container || '';
+  const datapackFolder = path.join(worldContainer ? path.join(worldContainer, safeLevelRel) : safeLevelRel, 'datapacks');
   const backupNames = fileNames('observerlauncher-backups').filter(x => /\.zip$/i.test(x)).sort().reverse();
   const backups = backupNames.map(name => { try { const st = fs.statSync(path.join(root, 'observerlauncher-backups', name)); return { name, size: st.size, mtime: st.mtimeMs }; } catch { return { name, size: 0, mtime: 0 }; } });
-  // CB1 (v3.3.0): an unzipped datapack is a DIRECTORY in <level-name>/datapacks. The old filter
-  // matched only .zip/.jar, so a folder datapack was invisible to the GUI + MCP. Include folders
-  // too (plugins/mods are always jars, so they are left alone).
-  // CB6 (v3.3.0): a DISABLED content file is <name>.jar.disabled — it must still be listed (else
-  // it becomes invisible and can never be re-enabled). The `(\.disabled)?` keeps disabled entries
-  // in the same arrays; consumers can tell them apart by the suffix.
+  // v15.0.0: exclude internal observerlauncher-content-backups and hidden dot-directories so
+  // content update backups inside world/datapacks/ never leak into datapack counts or lists.
   const datapackEntries = [
     ...fileNames(datapackFolder).filter(x => /\.(zip|jar)(\.disabled)?$/i.test(x)),
-    ...dirNames(datapackFolder),
+    ...dirNames(datapackFolder).filter(x => x !== 'observerlauncher-content-backups' && !x.startsWith('.')),
   ];
-  const isPumpkinFolder = hasPumpkinConfig || !!(nativeBinary && /pumpkin/i.test(nativeBinary));
+  const isPumpkinFolder = isPumpkinNative;
   const plugins = fileNames('plugins').filter(x =>
     isPumpkinFolder
       ? /\.(wasm|dll|so|dylib|jar)(\.(deactivated|disabled))?$/i.test(x)
+      : isHorizonNative
+        ? /\.(hmod|wasm|jar)(\.(deactivated|disabled))?$/i.test(x)
+        : /\.jar(\.disabled)?$/i.test(x)
+  );
+  const mods = fileNames('mods').filter(x =>
+    isHorizonNative
+      ? /\.(hmod|jar)(\.(deactivated|disabled))?$/i.test(x)
       : /\.jar(\.disabled)?$/i.test(x)
   );
-  const mods = fileNames('mods').filter(x => /\.jar(\.disabled)?$/i.test(x));
-  // v5.7.0 GEYSER: GeyserMC (Bedrock <-> Java) lets Bedrock players join a Java server. It ships
-  // as a plugin (plugins/Geyser-Spigot.jar) or a mod (mods/geyser-neoforge-*.jar); Floodgate is
-  // its companion for auth. Either name present (enabled OR .disabled) marks the server as a
-  // Bedrock-crossplay candidate, which the Overview surfaces with UDP-tunnel guidance.
   const geyser = [...plugins, ...mods].some(x => /(^|\/)geyser|floodgate/i.test(x));
   let target = { mc: null, loader: 'unknown', software: 'unknown' };
   try {
     const { detectServerTarget } = require('./server-compat.js');
-    const dt = detectServerTarget(root, { jar, launchScript, nativeBinary, hasPumpkinConfig, hasSpigotConfig });
+    const dt = detectServerTarget(root, { jar, launchScript, nativeBinary, hasPumpkinConfig, hasHorizonConfig, hasSpigotConfig });
     let soft = dt.loader;
     const name = String(jar || launchScript || nativeBinary || '').toLowerCase();
-    if (/pumpkin/.test(name) || (hasPumpkinConfig && !jar && !launchScript)) soft = 'pumpkin';
+    if (/horizon/.test(name) || (hasHorizonConfig && !jar && !launchScript)) soft = 'horizon';
+    else if (/pumpkin/.test(name) || (hasPumpkinConfig && !jar && !launchScript)) soft = 'pumpkin';
     if (/purpur/.test(name)) soft = 'purpur';
     else if (/leaf/.test(name)) soft = 'leaf';
     else if (/folia/.test(name)) soft = 'folia';
     else if (/paper/.test(name)) soft = 'paper';
     else if (/spigot/.test(name) || (hasSpigotConfig && (dt.loader === 'paper' || dt.loader === 'vanilla'))) soft = 'spigot';
     else if (/velocity|bungee|waterfall/.test(name)) soft = 'velocity';
-    target = { mc: dt.mc || (soft === 'pumpkin' ? 'latest' : null), loader: dt.loader || (soft === 'pumpkin' ? 'pumpkin' : 'unknown'), software: soft || dt.loader || 'unknown', engineType: (soft === 'pumpkin' || nativeBinary) ? 'native' : (dt.engineType || 'java') };
+    const isNatTarget = soft === 'pumpkin' || soft === 'horizon' || !!nativeBinary;
+    target = { mc: dt.mc || (soft === 'pumpkin' ? 'latest' : null), loader: dt.loader || (isNatTarget ? soft : 'unknown'), software: soft || dt.loader || 'unknown', engineType: isNatTarget ? 'native' : (dt.engineType || 'java') };
   } catch {}
-  const isNative = (target.software === 'pumpkin' || !!nativeBinary || (hasPumpkinConfig && !jar && !launchScript));
+  const isNative = (target.software === 'pumpkin' || target.software === 'horizon' || !!nativeBinary || ((hasPumpkinConfig || hasHorizonConfig) && !jar && !launchScript));
   const engineType = isNative ? 'native' : 'java';
-  return { jar: isNative ? null : jar, launchScript: isNative ? null : launchScript, nativeBinary, hasPumpkinConfig, configFile, engineType, target, plugins, mods, datapacks: datapackEntries, datapackFolder, worlds, backups, knownPlayers, whitelist, banned, ops, hasSpigotConfig, properties, geyser };
+  return { jar: isNative ? null : jar, launchScript: isNative ? null : launchScript, nativeBinary, hasPumpkinConfig, hasHorizonConfig, horizonPrepared, configFile, engineType, target, plugins, mods, datapacks: datapackEntries, datapackFolder, worlds, worldDimensions, worldContainer, backups, knownPlayers, whitelist, banned, ops, hasSpigotConfig, properties, geyser };
 }
 function detectSoftware(info) {
   const name = String(info.jar || info.launchScript || info.nativeBinary || '');
+  if (/horizon/i.test(name) || (info.hasHorizonConfig && !info.jar && !info.launchScript)) return 'horizon';
   if (/pumpkin/i.test(name) || (info.hasPumpkinConfig && !info.jar && !info.launchScript)) return 'pumpkin';
   if (/velocity|bungee|waterfall/i.test(name)) return 'proxy';
   if (/paper|purpur|leaf|folia|spigot|bukkit|craftbukkit/i.test(name)) return 'paper-like';

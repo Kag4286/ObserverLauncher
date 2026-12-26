@@ -19,12 +19,25 @@ function resolveActiveConfigFile(serverPath) {
   if (sw === 'velocity' || info.configFile === 'velocity.toml') {
     return { kind: 'proxy', fileName: 'velocity.toml', filePath: path.join(serverPath, 'velocity.toml') };
   }
+  if (sw === 'horizon' || info.hasHorizonConfig || /horizon/i.test(info.nativeBinary || '')) {
+    return { kind: 'horizon', fileName: 'server.toml', filePath: path.join(serverPath, 'server.toml') };
+  }
   if (sw === 'pumpkin' || info.hasPumpkinConfig || /pumpkin/i.test(info.nativeBinary || '')) {
     const { resolvePumpkinTomlPath } = require('./pumpkin-config.js');
     const p = resolvePumpkinTomlPath(serverPath);
     return { kind: 'pumpkin', fileName: p.fileName, filePath: p.path };
   }
   return { kind: 'java', fileName: 'server.properties', filePath: path.join(serverPath, 'server.properties') };
+}
+
+function syncHorizonToml(serverPath, props, createIfMissing) {
+  const tomlPath = path.join(serverPath, 'server.toml');
+  const exists = fs.existsSync(tomlPath);
+  if (!createIfMissing && !exists) return;
+  const { syncPropertiesToToml } = require('./horizon-config.js');
+  const existing = exists ? fs.readFileSync(tomlPath, 'utf8') : '';
+  const updated = syncPropertiesToToml(existing, props || {});
+  writeFileAtomic(tomlPath, updated);
 }
 
 function syncPumpkinToml(serverPath, props, createIfMissing) {
@@ -64,9 +77,17 @@ function registerContent(ipcMain, ctx) {
     if (target && fs.existsSync(target)) {
       const { shell } = require('electron'); // GUI-only: opens a folder or safe file
       let isDir = false;
-      try { isDir = fs.statSync(target).isDirectory(); } catch {}
-      const ext = path.extname(target).toLowerCase();
-      if (isDir || SAFE_OPEN_EXTS.has(ext)) await shell.openPath(target);
+      let isLink = false;
+      let openPathTarget = target;
+      try {
+        const lst = fs.lstatSync(target);
+        isLink = lst.isSymbolicLink();
+        const st = isLink ? fs.statSync(target) : lst;
+        isDir = st.isDirectory();
+        if (isLink) openPathTarget = fs.realpathSync(target);
+      } catch {}
+      const ext = path.extname(openPathTarget).toLowerCase();
+      if (!isLink && (isDir || SAFE_OPEN_EXTS.has(ext))) await shell.openPath(target);
       else shell.showItemInFolder(target);
     }
     return true;
@@ -96,7 +117,9 @@ function registerContent(ipcMain, ctx) {
     try {
       const cfg = resolveActiveConfigFile(ctx.currentServerPath);
       snapshotActiveConfig(ctx, cfg);
-      if (cfg.kind === 'pumpkin') {
+      if (cfg.kind === 'horizon') {
+        syncHorizonToml(ctx.currentServerPath, props, true);
+      } else if (cfg.kind === 'pumpkin') {
         syncPumpkinToml(ctx.currentServerPath, props, true);
       } else {
         writeFileAtomic(cfg.filePath, buildPropertiesContent(ctx.currentServerPath, props));
@@ -211,6 +234,10 @@ function registerContent(ipcMain, ctx) {
     if (text.length > 1024 * 1024) return { ok: false, error: 'Configuration file is too large (max 1 MB).' };
     try {
       const cfg = resolveActiveConfigFile(ctx.currentServerPath);
+      if (cfg.fileName.toLowerCase().endsWith('.toml')) {
+        try { require('smol-toml').parse(text); }
+        catch (e) { return { ok: false, error: `Invalid TOML syntax in ${cfg.fileName}: ${e?.message || 'parse error'}` }; }
+      }
       snapshotActiveConfig(ctx, cfg);
       writeFileAtomic(cfg.filePath, text);
       return { ok: true, fileName: cfg.fileName, files: serverFiles(ctx.currentServerPath) };
@@ -233,17 +260,15 @@ function registerContent(ipcMain, ctx) {
     }
     const target = safeTarget(ctx.currentServerPath, path.join(folder, fileName));
     if (!target || !fs.existsSync(target)) return { ok: false, error: 'File not found.' };
-    // CB1 (v3.3.0): an unzipped datapack is a directory — unlinkSync throws on it. Detect the
-    // type first and remove a directory recursively (a file keeps the unlinkSync path).
-    let isDir = false;
-    try { isDir = fs.statSync(target).isDirectory(); } catch {}
-    try {
-      isDir ? fs.rmSync(target, { recursive: true, force: true }) : fs.unlinkSync(target);
-    } catch {
-      // BUGFIX (#8): on Windows a running server keeps plugin/mod jars open, so unlink
-      // fails with EBUSY/EPERM. Return a clear error instead of rejecting the IPC,
-      // which used to leave the renderer hanging with no toast.
-      return { ok: false, error: `Could not delete ${fileName} — it may be locked by the running server. Stop the server and try again.` };
+    // SECURITY (v15.0.0): use lstatSync so a symlink/junction inside plugins/mods/datapacks is refused
+    // instead of following or recursively deleting a linked target.
+    const { deletePathNoSymlink } = require('./fs-utils.js');
+    const del = deletePathNoSymlink(target);
+    if (!del.ok) {
+      if (del.code === 'EBUSY' || del.code === 'EPERM') {
+        return { ok: false, error: `Could not delete ${fileName} — it may be locked by the running server. Stop the server and try again.` };
+      }
+      return { ok: false, error: del.error };
     }
     return { ok: true, files: serverFiles(ctx.currentServerPath) };
   });
@@ -357,7 +382,8 @@ function registerContent(ipcMain, ctx) {
     const allowedPluginExts = isPumpkin ? ['.wasm', '.dll', '.so', '.dylib', '.jar'] : ['.jar'];
     for (const file of r.filePaths) {
       let stat;
-      try { stat = fs.statSync(file); } catch { return { ok: false, error: `${path.basename(file)} could not be read.` }; }
+      try { stat = fs.lstatSync(file); } catch { return { ok: false, error: `${path.basename(file)} could not be read.` }; }
+      if (stat.isSymbolicLink() || !stat.isFile()) return { ok: false, error: `${path.basename(file)} must be a regular file (symlinks are not allowed).` };
       if (stat.size > MAX_IMPORT_BYTES) return { ok: false, error: `${path.basename(file)} is too large (${(stat.size / 1024 / 1024).toFixed(1)} MB). Max 500 MB per file.` };
       if (stat.size === 0) return { ok: false, error: `${path.basename(file)} is empty.` };
       const ext = path.extname(file).toLowerCase();
@@ -365,11 +391,15 @@ function registerContent(ipcMain, ctx) {
       if (kind === 'plugin' && !allowedPluginExts.includes(ext)) return { ok: false, error: `${path.basename(file)} is not a supported plugin file (${allowedPluginExts.join(', ')}).` };
       if (kind === 'mod' && ext !== '.jar') return { ok: false, error: `${path.basename(file)} is not a .jar file.` };
     }
-    // BUGFIX (#8): a running server can lock an existing jar of the same name, so
-    // copyFileSync may fail (EBUSY/EPERM). Report which file failed instead of
-    // rejecting the IPC and leaving the UI stuck.
     for (const file of r.filePaths) {
-      try { fs.copyFileSync(file, path.join(target, path.basename(file))); }
+      const destFile = safeTarget(target, path.basename(file));
+      if (!destFile) return { ok: false, error: `Unsafe destination path for ${path.basename(file)}.` };
+      try {
+        if (fs.existsSync(destFile) && fs.lstatSync(destFile).isSymbolicLink()) {
+          return { ok: false, error: `Refused: destination ${path.basename(file)} is a symbolic link.` };
+        }
+        fs.copyFileSync(file, destFile);
+      }
       catch { return { ok: false, error: `${path.basename(file)} could not be copied — it may be locked by the running server. Stop the server and try again.` }; }
     }
     return { ok: true, files: serverFiles(ctx.currentServerPath) };
@@ -383,11 +413,13 @@ function registerContent(ipcMain, ctx) {
   ipcMain.handle('editor:save', async (_, { rel, content, baseMtime, force, allowInvalid }) => {
     const cfgHist = require('./config-history.js');
     const prev = editor.openFile(ctx.currentServerPath, rel);
-    if (prev && prev.ok) {
-      try { cfgHist.recordConfigSnapshot(ctx.inst(), rel, prev.content); } catch {}
-    }
     const r = editor.saveFile(ctx.currentServerPath, rel, content, baseMtime, force, Boolean(allowInvalid));
-    if (r.ok) ctx.edWatchMtime = r.mtime;
+    if (r.ok) {
+      if (prev && prev.ok) {
+        try { cfgHist.recordConfigSnapshot(ctx.inst(), rel, prev.content); } catch {}
+      }
+      ctx.edWatchMtime = r.mtime;
+    }
     return r;
   });
   ipcMain.handle('editor:list', async () => editor.listFiles(ctx.currentServerPath));
@@ -644,4 +676,4 @@ function registerContent(ipcMain, ctx) {
   });
 }
 
-module.exports = { registerContent, resolveActiveConfigFile, syncPumpkinToml };
+module.exports = { registerContent, resolveActiveConfigFile, syncPumpkinToml, syncHorizonToml };

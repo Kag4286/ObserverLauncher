@@ -10,6 +10,40 @@ const { safeTarget } = require('./fs-utils.js');
 const { isSafeBackupName, isSafeArchiveEntry } = require('./validate.js');
 const { inspectZipEntries, extractZipSafe, createZipFromDirs } = require('./jar-reader.js');
 
+// Compute minimal safe staging targets so a partial dimension backup (e.g. only
+// `world/DIM-1/...` or `world/dimensions/minecraft/the_nether/...`) only replaces those
+// exact subdirectories instead of staging and wiping the entire `world/` folder.
+function computeRestoreTargets(list) {
+  const relPaths = list.map(item => String(item.name || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+/, ''));
+  const byTop = new Map();
+  for (const rel of relPaths) {
+    const segs = rel.split('/').filter(Boolean);
+    if (!segs.length) continue;
+    const top = segs[0];
+    if (!byTop.has(top)) byTop.set(top, []);
+    byTop.get(top).push({ rel, segs });
+  }
+  const targets = [];
+  for (const [top, entries] of byTop.entries()) {
+    const subOnly = entries.length > 0 && entries.every(e => {
+      if (e.segs.length >= 2 && (e.segs[1] === 'DIM-1' || e.segs[1] === 'DIM1')) return true;
+      if (e.segs.length >= 4 && e.segs[1] === 'dimensions') return true;
+      return false;
+    });
+    if (subOnly) {
+      const subSet = new Set();
+      for (const e of entries) {
+        if (e.segs[1] === 'DIM-1' || e.segs[1] === 'DIM1') subSet.add(`${top}/${e.segs[1]}`);
+        else if (e.segs[1] === 'dimensions' && e.segs.length >= 4) subSet.add(`${top}/dimensions/${e.segs[2]}/${e.segs[3]}`);
+      }
+      for (const s of subSet) targets.push(s);
+    } else {
+      targets.push(top);
+    }
+  }
+  return targets;
+}
+
 function validateBackupEntries(list) {
   if (!Array.isArray(list) || !list.length) return { ok: false, error: 'Backup archive is empty or unreadable.' };
   const topLevelSet = new Set();
@@ -23,7 +57,7 @@ function validateBackupEntries(list) {
     const seg = String(item.name).replace(/\\/g, '/').split('/').find(Boolean);
     if (seg) topLevelSet.add(seg);
   }
-  return { ok: true, entryCount: list.length, topLevel: [...topLevelSet] };
+  return { ok: true, entryCount: list.length, topLevel: [...topLevelSet], restoreTargets: computeRestoreTargets(list) };
 }
 
 // SECURITY (v11.0.0 / v12.0.0): inspect backup ZIP central directory before restoring so a
@@ -76,12 +110,18 @@ async function restoreBackupSafe({ destPath, zipPath, extractFn } = {}) {
 
   const root = path.resolve(destPath);
   const targets = [];
-  for (const name of safe.topLevel || []) {
-    if (name === 'observerlauncher-backups' || name.startsWith('.observer-restore-stage-')) {
+  const restoreNames = (Array.isArray(safe.restoreTargets) && safe.restoreTargets.length)
+    ? safe.restoreTargets
+    : (safe.topLevel || []);
+  for (const name of restoreNames) {
+    const firstSeg = String(name).split('/')[0] || '';
+    const lowFirst = firstSeg.toLowerCase();
+    if (lowFirst === 'observerlauncher-backups' || lowFirst.startsWith('.observer-restore-stage-')) {
       return { ok: false, error: `Backup archive targets protected path ("${name}") — restore refused.` };
     }
     const targetPath = safeTarget(root, name);
-    if (!targetPath || path.dirname(targetPath) !== root) {
+    const expectedDir = path.dirname(path.resolve(root, name));
+    if (!targetPath || path.dirname(targetPath) !== expectedDir) {
       return { ok: false, error: `Backup archive resolves outside server folder ("${name}").` };
     }
     if (fs.existsSync(targetPath)) {
@@ -114,6 +154,7 @@ async function restoreBackupSafe({ destPath, zipPath, extractFn } = {}) {
       fs.mkdirSync(stageDir, { recursive: true });
       for (const item of existing) {
         const stagePath = path.join(stageDir, item.name);
+        fs.mkdirSync(path.dirname(stagePath), { recursive: true });
         moveEntrySync(item.targetPath, stagePath);
         staged.push({ ...item, stagePath });
       }
@@ -179,13 +220,15 @@ const FULL_SNAPSHOT_EXCLUDES = [
 ];
 const FULL_SNAPSHOT_ROOT_FILES = [
   'server.properties', 'bukkit.yml', 'spigot.yml', 'purpur.yml',
-  'paper-global.yml', 'paper-world-defaults.yml', 'velocity.toml', 'pumpkin.toml',
+  'paper-global.yml', 'paper-world-defaults.yml', 'velocity.toml', 'pumpkin.toml', 'server.toml',
   'ops.json', 'whitelist.json', 'banned-players.json', 'banned-ips.json',
   'observerlauncher-manifest.json', 'eula.txt',
 ];
 
 function collectFullSnapshotEntries(root, info) {
-  const entries = new Set(Array.isArray(info?.worlds) ? info.worlds : []);
+  const levelName = (info && info.properties && info.properties['level-name']) || 'world';
+  const { targets: worldTargets } = require('./world-layout.js').resolveBackupTargets(root, levelName, null);
+  const entries = new Set([...(Array.isArray(info?.worlds) ? info.worlds : []), ...worldTargets]);
   for (const d of FULL_SNAPSHOT_DIRS) {
     const abs = safeTarget(root, d);
     if (abs && fs.existsSync(abs)) {
@@ -207,8 +250,18 @@ async function createBackupInternal(ctx, opts = {}) {
   // while this async runs, which would otherwise mix two folders in one backup.
   const root = ctx.currentServerPath;
   const info = serverFiles(root);
+  const levelName = (info.properties && info.properties['level-name']) || 'world';
   const isFull = opts.scope === 'full';
-  const targets = isFull ? collectFullSnapshotEntries(root, info) : info.worlds;
+  const selectedDims = Array.isArray(opts.dimensions) && opts.dimensions.length ? opts.dimensions : null;
+  let targets;
+  let includedDimensions = info.worldDimensions || [];
+  if (isFull) {
+    targets = collectFullSnapshotEntries(root, info);
+  } else {
+    const resolved = require('./world-layout.js').resolveBackupTargets(root, levelName, selectedDims);
+    targets = resolved.targets;
+    includedDimensions = resolved.dimensions;
+  }
   if (!targets.length) return { ok: false, error: isFull ? 'No worlds, mods, or configs found to snapshot.' : 'No world folders found.' };
   if (ctx.backupInProgress) return { ok: false, error: 'A backup is already in progress — wait for it to finish.' };
   ctx.backupInProgress = true;
@@ -222,14 +275,23 @@ async function createBackupInternal(ctx, opts = {}) {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     // Auto backups get their own prefix so retention can prune ONLY them — a manual backup or
     // full server snapshot is a deliberate user action and must never be deleted by rotation.
-    const prefix = isFull ? 'full-snapshot-' : (opts.auto ? 'world-backup-auto-' : 'world-backup-');
+    const dimTag = selectedDims && selectedDims.length === 1
+      ? `${String(selectedDims[0]).replace(/[^a-z0-9_-]/gi, '').slice(0, 16)}-`
+      : '';
+    const prefix = isFull ? 'full-snapshot-' : (opts.auto ? 'world-backup-auto-' : `world-backup-${dimTag}`);
     const out = path.join(dir, `${prefix}${stamp}.zip`);
     const r = await createZipFromDirs(root, targets, out, isFull ? { excludeNames: FULL_SNAPSHOT_EXCLUDES } : {});
     if (r.ok) {
       let sizeBytes = 0;
       try { sizeBytes = fs.statSync(out).size; } catch {}
       try { require('./webhook.js').fireForContext(ctx, { type: 'backup', detail: path.basename(out), auto: !!opts.auto, sizeBytes }); } catch {}
-      return { ok: true, files: serverFiles(root), name: path.basename(out), scope: isFull ? 'full' : 'world' };
+      return {
+        ok: true,
+        files: serverFiles(root),
+        name: path.basename(out),
+        scope: isFull ? 'full' : (selectedDims ? 'dimensions' : 'world'),
+        dimensions: includedDimensions.map(d => ({ id: d.id, label: d.label, dimension: d.dimension, layout: d.layout })),
+      };
     }
     try { if (fs.existsSync(out)) fs.rmSync(out, { force: true }); } catch {}
     return { ok: false, error: r.error };
@@ -284,8 +346,9 @@ function startAutoBackupWatcher(ctx) {
 function registerBackups(ipcMain, ctx) {
   ipcMain.handle('backup:create', async (_, opts) => {
     const scope = (opts && opts.scope === 'full') ? 'full' : 'world';
-    const r = await createBackupInternal(ctx, { scope });
-    if (r.ok && scope === 'world') ctx.lastAutoBackupAt = Date.now();
+    const dimensions = Array.isArray(opts && opts.dimensions) ? opts.dimensions : null;
+    const r = await createBackupInternal(ctx, { scope, dimensions });
+    if (r.ok && scope === 'world' && !dimensions) ctx.lastAutoBackupAt = Date.now();
     return r;
   });
   ipcMain.handle('backup:restore', async (_, name) => {

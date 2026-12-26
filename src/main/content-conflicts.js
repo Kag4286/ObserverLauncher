@@ -94,8 +94,9 @@ function collectFolderEntries(folder, fileList, kind, disabledScanned, issues, s
   for (const name of fileList) {
     const isDisabled = /\.(disabled|deactivated)$/i.test(name);
     // Pumpkin Dedicated Server uses sandboxed WebAssembly (.wasm) and native (.dll/.so/.dylib) plugins inside plugins/.
-    // They are valid native binaries, not ZIP/JAR archives, so never flag them as corrupt jars.
+    // Horizon uses .hmod packages (Mod API 0.2). Neither is a Java JAR, so never flag them as corrupt jars.
     if (kind === 'plugin' && /\.(?:wasm|dll|so|dylib)(?:\.(?:disabled|deactivated))?$/i.test(name)) continue;
+    if (/\.hmod(?:\.(?:disabled|deactivated))?$/i.test(name)) continue;
     const cls = safeClassify(folder, name, kind === 'mod' ? serverLoader : null);
     if (!cls) continue;
     if (isDisabled) {
@@ -166,14 +167,18 @@ async function scanContentConflicts(root, options = {}) {
     scanned.push({ name, kind: 'mod', cls });
     recordModPresence(cls, name, modState);
 
-    if (cls.loader && !cls.loaderGuessed && families.length && !families.includes(cls.loader)) {
+    const isHorizonMismatch = server.loader === 'horizon';
+    const isLoaderMismatch = !isHorizonMismatch && cls.loader && !cls.loaderGuessed && families.length && !families.includes(cls.loader);
+    if (isHorizonMismatch || isLoaderMismatch) {
       issues.push({
         fileName: name,
         kind: 'mod',
         type: 'loader-mismatch',
-        declaredLoader: cls.loader,
+        declaredLoader: cls.loader || 'java',
         serverLoader: server.loader,
-        detail: `Declares ${cls.loader}, but server is ${server.loader}.`
+        detail: isHorizonMismatch
+          ? 'Java .jar mods do not run on Horizon directly — Horizon uses .hmod packages (Mod API 0.2).'
+          : `Declares ${cls.loader}, but server is ${server.loader}.`
       });
     }
 

@@ -1773,6 +1773,11 @@ async function renderPlayer3D(canvas,status,uuid,name,armor){
 let _playerInspectSeq=0;
 let _playerInspectLoading=false;
 async function openPlayerInspector(uuid,name,opts){
+  const splitEl=$('#playersSplitLayout');
+  if(splitEl&&splitEl.classList.contains('roster-expanded')){
+    splitEl.classList.remove('roster-expanded');
+    const tb=$('#playersToggleInspector');if(tb)tb.textContent='Expand list';
+  }
   const reqSeq=++_playerInspectSeq;
   _playerInspectLoading=true;
   opts=opts||{};
@@ -1947,8 +1952,12 @@ async function openPlayerInspector(uuid,name,opts){
   $('#inspectAvatar').src = cachedAv || playerInitialsAvatar(name);
   if (!cachedAv) {
     window.observer.playerSkin(uuid || name, name).then(res => {
+      if (reqSeq !== _playerInspectSeq) return;
       if (res && res.ok && res.dataUri) {
-        cropPlayerHead(res.dataUri, headUri => cacheHeadAvatar(avKey, uuid, name, headUri));
+        cropPlayerHead(res.dataUri, headUri => {
+          if (reqSeq !== _playerInspectSeq) return;
+          cacheHeadAvatar(avKey, uuid, name, headUri);
+        });
       }
     }).catch(() => {});
   }
@@ -2010,9 +2019,11 @@ async function openPlayerInspector(uuid,name,opts){
 
   // v6.0.0 Track B: Render 3D Player non-blockingly so slow skin fetches never stall data inspection
   renderPlayer3D($('#pd3dCanvas'),$('#pd3dStatus'),uuid,name,d.armor).then(uri => {
-    if (uri && !headAvatarCache[uuid]) {
+    if (reqSeq !== _playerInspectSeq) return;
+    if (uri && (!avKey || !headAvatarCache[avKey])) {
       cropPlayerHead(uri, headUri => {
-        headAvatarCache[uuid] = headUri;
+        if (reqSeq !== _playerInspectSeq) return;
+        cacheHeadAvatar(avKey, uuid, name, headUri);
         const el = $('#inspectAvatar'); if (el) el.src = headUri;
       });
     }
@@ -2211,5 +2222,60 @@ window.observer.onIconsUpdate((payload) => {
     }
   }, 240);
 });
+
+// v15.0.0: Resizable Player Roster split-pane + Expand List / Inspector toggle
+(function initPlayerSplitResize(){
+  const layout=$('#playersSplitLayout'), handle=$('#playersSplitHandle'), toggleBtn=$('#playersToggleInspector');
+  if(!layout)return;
+  const KEY='olPlayersRosterWidth';
+  const applyW=(px)=>{
+    const maxW=Math.max(420,Math.floor((layout.clientWidth||1100)*0.62));
+    const clamped=Math.max(320,Math.min(maxW,Math.round(px)));
+    layout.style.setProperty('--players-roster-w',clamped+'px');
+    try{localStorage.setItem(KEY,String(clamped));}catch{}
+  };
+  try{
+    const saved=Number(localStorage.getItem(KEY));
+    if(Number.isFinite(saved)&&saved>=320&&saved<=900)layout.style.setProperty('--players-roster-w',saved+'px');
+  }catch{}
+  if(toggleBtn){
+    toggleBtn.addEventListener('click',()=>{
+      const expanded=layout.classList.toggle('roster-expanded');
+      toggleBtn.textContent=expanded?'Show inspector':'Expand list';
+    });
+  }
+  if(handle){
+    handle.addEventListener('dblclick',()=>{
+      layout.style.removeProperty('--players-roster-w');
+      try{localStorage.removeItem(KEY);}catch{}
+    });
+    handle.addEventListener('keydown',e=>{
+      if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;
+      e.preventDefault();
+      const pane=layout.querySelector('.players-roster-pane');
+      const cur=pane?pane.getBoundingClientRect().width:420;
+      applyW(cur+(e.key==='ArrowRight'?24:-24));
+    });
+    handle.addEventListener('pointerdown',e=>{
+      if(e.button!==0)return;
+      e.preventDefault();
+      handle.classList.add('is-dragging');
+      handle.setPointerCapture?.(e.pointerId);
+      const startX=e.clientX;
+      const pane=layout.querySelector('.players-roster-pane');
+      const startW=pane?pane.getBoundingClientRect().width:420;
+      const onMove=ev=>applyW(startW+(ev.clientX-startX));
+      const onUp=()=>{
+        handle.classList.remove('is-dragging');
+        window.removeEventListener('pointermove',onMove);
+        window.removeEventListener('pointerup',onUp);
+        window.removeEventListener('pointercancel',onUp);
+      };
+      window.addEventListener('pointermove',onMove);
+      window.addEventListener('pointerup',onUp);
+      window.addEventListener('pointercancel',onUp);
+    });
+  }
+})();
 
 try{ window.deselectPlayer=deselectPlayer; window.closePlayerInspectModal=closePlayerInspectModal; window.openPlayerInspector=openPlayerInspector; window.buildPlayerRows=buildPlayerRows; window.promptBanReason=promptBanReason; window.resetPlayersSig=()=>{ lastPlayersSig=''; }; window.resetUserSelectedFilter=()=>{ userSelectedFilter=false; }; }catch{}

@@ -11,7 +11,7 @@ const ALLOWED = ['.json', '.json5', '.txt', '.yml', '.yaml', '.toml', '.properti
 const MAX_VIEW = 8 * 1024 * 1024;   // 8 MB — beyond this we refuse to load at all
 const MAX_EDIT = 2 * 1024 * 1024;   // 2 MB — beyond this the file opens READ-ONLY
 const SKIP_DIRS = new Set([
-  'libraries', 'cache', 'logs', 'versions', '.git', 'observerlauncher-backups',
+  'libraries', 'cache', 'logs', 'versions', '.git', 'observerlauncher-backups', 'observerlauncher-content-backups',
   'region', 'entities', 'poi', 'DIM-1', 'DIM1', 'playerdata', 'stats', 'advancements', 'node_modules',
 ]);
 const LIST_CAP = 4000;
@@ -54,10 +54,15 @@ function writeTargetAtomic(target, body) {
 function resolveExistingFile(root, rel) {
   const chk = validateEditorTarget(root, rel);
   if (chk.error) return { ok: false, error: chk.error };
+  let realTarget;
+  try { realTarget = fs.realpathSync(chk.target); } catch { return { ok: false, error: 'notFound' }; }
+  let realRoot;
+  try { realRoot = fs.realpathSync(root); } catch { realRoot = path.resolve(root); }
+  if (isSkippedPath(realRoot, realTarget)) return { ok: false, error: 'notAllowed' };
   let stat;
-  try { stat = fs.statSync(chk.target); } catch { return { ok: false, error: 'notFound' }; }
+  try { stat = fs.statSync(realTarget); } catch { return { ok: false, error: 'notFound' }; }
   if (!stat.isFile()) return { ok: false, error: 'notFound' };
-  return { ok: true, target: chk.target, stat };
+  return { ok: true, target: realTarget, stat };
 }
 
 function openFile(root, rel) {

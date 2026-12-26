@@ -33,16 +33,19 @@ function ck(name, condition) {
   ck('linux x64 resolves to pumpkin-X64-Linux', linuxPlatform.assetName === 'pumpkin-X64-Linux');
 
   const macArmPlatform = getPumpkinPlatform({ platform: 'darwin', arch: 'arm64' });
-  ck('darwin arm64 resolves to pumpkin-ARM64-macOS', macArmPlatform.assetName === 'pumpkin-ARM64-macOS');
+  ck('darwin arm64 resolves to pumpkin-ARM64-macOS', macArmPlatform.supported && macArmPlatform.assetName === 'pumpkin-ARM64-macOS');
+
+  const macIntelPlatform = getPumpkinPlatform({ platform: 'darwin', arch: 'x64' });
+  ck('darwin x64 (Intel macOS) explicitly unsupported in Pumpkin 0.3.0+', macIntelPlatform.supported === false && /Intel macOS/i.test(macIntelPlatform.unsupportedReason || ''));
 
   const resolvedCurrent = await resolve();
   ck('resolve() returns url, name, version', resolvedCurrent.url && resolvedCurrent.name && resolvedCurrent.version);
-  ck('resolve() returns urls array with mirror fallback', Array.isArray(resolvedCurrent.urls) && resolvedCurrent.urls.length >= 2);
+  ck('resolve() returns urls array restricted to official GitHub (no ghfast.top)', Array.isArray(resolvedCurrent.urls) && resolvedCurrent.urls.length >= 1 && resolvedCurrent.urls.every(u => u.startsWith('https://github.com/')));
   ck('resolve() name matches platform binary', process.platform === 'win32' ? resolvedCurrent.name.endsWith('.exe') : !resolvedCurrent.name.endsWith('.exe'));
 
   const resolved021 = await resolve('0.2.1');
   ck('resolve("0.2.1") maps to tag 0.2.1+26.3-26.51', resolved021.version.includes('0.2.1'));
-  ck('resolve("0.2.1") includes mirror url', resolved021.urls.some(u => u.includes('ghfast.top')));
+  ck('resolve("0.2.1") excludes untrusted ghfast.top mirror', resolved021.urls.every(u => !u.includes('ghfast.top')));
 
   const resolved022 = await resolve('0.2.2');
   ck('resolve("0.2.2") maps to 0.2.2 release', resolved022.version.includes('0.2.2'));
@@ -54,22 +57,25 @@ function ck(name, condition) {
   const wizardResolved = await RESOLVERS.pumpkin('0.2.1');
   ck('RESOLVERS.pumpkin returns url and name', Boolean(wizardResolved.url && wizardResolved.name));
 
-  // 2. TOML Generation & Parsing
+  // 2. TOML Generation & Parsing (Pumpkin 0.3.0+26.4-26.70 defaults)
   const defaultToml = getDefaultPumpkinToml();
   ck('default Pumpkin.toml contains [networking.java]', defaultToml.includes('[networking.java]'));
   ck('default Pumpkin.toml sets port 25565', defaultToml.includes('0.0.0.0:25565'));
-  ck('default Pumpkin.toml sets chunk type to anvil', defaultToml.includes('type = "anvil"'));
+  ck('default Pumpkin.toml sets chunk type to pump', defaultToml.includes('type = "pump"'));
   ck('default Pumpkin.toml contains default_level_name', defaultToml.includes('default_level_name = "world"'));
+
+  const bedrockToml = syncPropertiesToPumpkinToml(defaultToml, { 'pumpkin.bedrock-enabled': 'true', 'pumpkin.bedrock-port': '19132' });
+  ck('syncPropertiesToPumpkinToml writes [networking.bedrock.nethernet]', bedrockToml.includes('[networking.bedrock.nethernet]') && bedrockToml.includes('0.0.0.0:19132'));
 
   const parsed = parsePumpkinToml(defaultToml);
   ck('parsePumpkinToml reads address', (parsed.address || parsed['networking.java']?.address) === '0.0.0.0:25565');
-  ck('parsePumpkinToml reads max_players', (parsed.max_players || parsed['networking.java']?.max_players) === 20);
+  ck('parsePumpkinToml reads max_players', (parsed.max_players || parsed['networking.java']?.max_players) === 1000);
   ck('parsePumpkinToml reads online_mode', (parsed.online_mode ?? parsed['networking.java']?.online_mode) === true);
 
   // 3. TOML <-> Properties Synchronization
   const props = syncPumpkinTomlToProperties(defaultToml);
   ck('syncPumpkinTomlToProperties extracts server-port', props['server-port'] === '25565');
-  ck('syncPumpkinTomlToProperties extracts max-players', props['max-players'] === '20');
+  ck('syncPumpkinTomlToProperties extracts max-players', props['max-players'] === '1000');
   ck('syncPumpkinTomlToProperties extracts online-mode', props['online-mode'] === 'true');
   ck('syncPumpkinTomlToProperties extracts level-name', props['level-name'] === 'world');
   ck('syncPumpkinTomlToProperties populates pvp', props['pvp'] === 'true');

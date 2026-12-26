@@ -19,6 +19,9 @@ const zlib = require('zlib');
 const EOCD_SIG = 0x06054b50;
 const CEN_SIG = 0x02014b50;
 const LOC_SIG = 0x04034b50;
+const DEFAULT_MAX_ENTRY_BYTES = 256 * 1024 * 1024;
+const DEFAULT_MAX_EXTRACT_BYTES = 8 * 1024 * 1024 * 1024;
+const DEFAULT_MAX_MERGE_BYTES = 512 * 1024 * 1024;
 
 // PURE: find the End of Central Directory record. The record is at the end of the file but can be
 // followed by a variable-length comment, so scan backwards up to 64 KiB (the maximum comment size).
@@ -68,13 +71,17 @@ function readEntry(buf, wantName) {
     const localOffset = buf.readUInt32LE(p + 42);
     const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
     if (name === wantName) {
-      if (buf.readUInt32LE(localOffset) !== LOC_SIG) throw new Error('Corrupt local header.');
+      if (localOffset + 30 > buf.length || buf.readUInt32LE(localOffset) !== LOC_SIG) throw new Error('Corrupt local header.');
       const locNameLen = buf.readUInt16LE(localOffset + 26);
       const locExtraLen = buf.readUInt16LE(localOffset + 28);
       const dataStart = localOffset + 30 + locNameLen + locExtraLen;
+      if (dataStart + compSize > buf.length) throw new Error('Corrupt zip entry bounds.');
       const data = buf.subarray(dataStart, dataStart + compSize);
-      if (method === 0) return Buffer.from(data);
-      if (method === 8) return zlib.inflateRawSync(data);
+      if (method === 0) {
+        if (data.length > DEFAULT_MAX_ENTRY_BYTES) throw new Error(`Zip entry exceeds ${DEFAULT_MAX_ENTRY_BYTES} byte limit.`);
+        return Buffer.from(data);
+      }
+      if (method === 8) return zlib.inflateRawSync(data, { maxOutputLength: DEFAULT_MAX_ENTRY_BYTES });
       throw new Error(`Unsupported zip compression method ${method}.`);
     }
     p += 46 + nameLen + extraLen + commentLen;
@@ -125,14 +132,20 @@ class JarHandle {
     if (!entry) throw new Error(`Entry not found: ${name}`);
     const fd = fs.openSync(this.filePath, 'r');
     try {
+      const fileSize = fs.fstatSync(fd).size;
+      if (entry.localOffset + 30 > fileSize) throw new Error('Corrupt local header offset.');
       const locHeader = readAt(fd, entry.localOffset, 30);
       if (locHeader.readUInt32LE(0) !== LOC_SIG) throw new Error('Corrupt local header.');
       const locNameLen = locHeader.readUInt16LE(26);
       const locExtraLen = locHeader.readUInt16LE(28);
       const dataStart = entry.localOffset + 30 + locNameLen + locExtraLen;
+      if (dataStart + entry.compSize > fileSize) throw new Error('Corrupt zip entry bounds.');
       const data = readAt(fd, dataStart, entry.compSize);
-      if (entry.method === 0) return data;
-      if (entry.method === 8) return zlib.inflateRawSync(data);
+      if (entry.method === 0) {
+        if (data.length > DEFAULT_MAX_ENTRY_BYTES) throw new Error(`Zip entry exceeds ${DEFAULT_MAX_ENTRY_BYTES} byte limit.`);
+        return data;
+      }
+      if (entry.method === 8) return zlib.inflateRawSync(data, { maxOutputLength: DEFAULT_MAX_ENTRY_BYTES });
       throw new Error(`Unsupported zip compression method ${entry.method}.`);
     } finally {
       try { fs.closeSync(fd); } catch {}
@@ -152,6 +165,7 @@ function openJar(filePath) {
     const count = tail.readUInt16LE(eocdInTail + 10);
     const cdSize = tail.readUInt32LE(eocdInTail + 12);
     const cdOffset = tail.readUInt32LE(eocdInTail + 16);
+    if (cdOffset + cdSize > fileSize) throw new Error('Corrupt central directory bounds.');
     const cd = readAt(fd, cdOffset, cdSize);
     return new JarHandle(filePath, parseCentralDir(cd, count));
   } finally {
@@ -253,9 +267,12 @@ async function extractZipSafe(zipPath, destDir, opts = {}) {
     }
   }
 
-  // Pass 2: stream-extract validated entries.
+  // Pass 2: stream-extract validated entries with cumulative byte cap (zip-bomb defense).
+  const maxTotalBytes = Number(opts.maxTotalBytes) > 0 ? Number(opts.maxTotalBytes) : DEFAULT_MAX_EXTRACT_BYTES;
+  const maxEntryBytes = Number(opts.maxEntryBytes) > 0 ? Number(opts.maxEntryBytes) : maxTotalBytes;
   fs.mkdirSync(root, { recursive: true });
   let extracted = 0;
+  let totalBytes = 0;
   try {
     await forEachZipEntry(zipPath, { decodeStrings: true }, async (entry, zipfile) => {
       const name = String(entry.fileName || '').replace(/\\/g, '/');
@@ -268,8 +285,20 @@ async function extractZipSafe(zipPath, destDir, opts = {}) {
       }
       fs.mkdirSync(path.dirname(target), { recursive: true });
       const readStream = await zipfile.openReadStreamPromise(entry);
+      let entryBytes = 0;
+      const { Transform } = require('stream');
+      const limiter = new Transform({
+        transform(chunk, _enc, cb) {
+          entryBytes += chunk.length;
+          totalBytes += chunk.length;
+          if (entryBytes > maxEntryBytes || totalBytes > maxTotalBytes) {
+            return cb(new Error(`Archive extraction exceeded size limit (${name}).`));
+          }
+          cb(null, chunk);
+        },
+      });
       const writeStream = fs.createWriteStream(target);
-      await pipeline(readStream, writeStream);
+      await pipeline(readStream, limiter, writeStream);
       extracted++;
     });
     return { ok: true, extracted };
@@ -345,13 +374,22 @@ async function mergeZips(zipPaths, destZip, opts = {}) {
   let bestMcmeta = null;
   let bestFormat = -1;
 
+  const maxMergeBytes = Number(opts.maxTotalBytes) > 0 ? Number(opts.maxTotalBytes) : DEFAULT_MAX_MERGE_BYTES;
+  let mergedBytes = 0;
   for (const zp of list) {
     await forEachZipEntry(zp, { decodeStrings: true }, async (entry, zipfile) => {
       const name = String(entry.fileName || '').replace(/\\/g, '/');
       if (name.endsWith('/') || !isSafeArchiveEntry(name) || isEntrySymlink(entry)) return;
       const rs = await zipfile.openReadStreamPromise(entry);
       const chunks = [];
-      for await (const c of rs) chunks.push(c);
+      for await (const c of rs) {
+        mergedBytes += c.length;
+        if (mergedBytes > maxMergeBytes) {
+          rs.destroy();
+          throw new Error('Merged archive exceeded maximum memory limit.');
+        }
+        chunks.push(c);
+      }
       const buf = Buffer.concat(chunks);
       if (name === 'pack.mcmeta') {
         try {

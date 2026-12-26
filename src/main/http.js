@@ -9,7 +9,7 @@ async function jsonAttempt(url, extraHeaders, method, body, timeoutMs) {
   // no longer retried (see json()), so a hung registry now reports itself in one wait.
   const { signal, cancel } = withTimeout(Number(timeoutMs) > 0 ? Number(timeoutMs) : 15000);
   try {
-    const headers = { 'User-Agent': 'ObserverLauncher/0.2 (local Minecraft server launcher)', 'Accept': 'application/json', ...(extraHeaders || {}) };
+    const headers = { 'User-Agent': 'ObserverLauncher/15.0.0 (local Minecraft server launcher)', 'Accept': 'application/json', ...(extraHeaders || {}) };
     const opts = { signal, headers };
     if (method && method !== 'GET') { opts.method = method; if (body != null) { opts.body = body; if (!headers['Content-Type']) headers['Content-Type'] = 'application/json'; } }
     const r = await fetch(url, opts);
@@ -132,7 +132,7 @@ async function downloadAttempt(url, partPath, onProgress, stallMs, externalSigna
   let stallTimer = null;
   const bump = () => { if (stallTimer) clearTimeout(stallTimer); stallTimer = setTimeout(() => controller.abort(), stallMs); };
   try {
-    const headers = { 'User-Agent': 'ObserverLauncher/0.2' };
+    const headers = { 'User-Agent': 'ObserverLauncher/15.0.0' };
     if (have > 0) headers['Range'] = `bytes=${have}-`;
     bump();
     // SECURITY (fail-closed SSRF defense): always validate public http(s) + DNS resolution and
@@ -179,8 +179,17 @@ async function downloadAttempt(url, partPath, onProgress, stallMs, externalSigna
       throw err;
     }
     if (!r.ok && r.status !== 206) {
-      // 416 = our partial is already the whole file (or stale) — caller validates the final size.
-      if (r.status === 416) return { done: true };
+      // 416 = range past EOF. Only treat as complete when Content-Range confirms our partial
+      // matches the server's total length; otherwise delete the stale partial and retry cleanly.
+      if (r.status === 416) {
+        const cr = String(r.headers.get('content-range') || '');
+        const m = cr.match(/\/(\d+)\s*$/);
+        if (m && have > 0 && Number(m[1]) === have) return { done: true, received: have, total: have };
+        try { fs.rmSync(partPath, { force: true }); } catch {}
+        const err = new Error('Server rejected resume offset (HTTP 416); restarting download.');
+        err.retryable = true;
+        throw err;
+      }
       // H2: tag the HTTP status so download() can tell a permanent failure (403/404) from a
       // transient one (5xx, 408, 429) and only retry the transient kind.
       const err = new Error(`Download failed: ${r.status} ${r.statusText}`);
@@ -269,8 +278,9 @@ async function download(url, destination, onProgress, externalSignal, opts) {
   const attempts = 4;
   const stallMs = 30000;
   const backoff = [1000, 3000, 6000];
+  const path = require('path');
   const partPath = `${destination}.part`;
-  const key = partPath;
+  const key = path.resolve(partPath);
   if (ACTIVE_DOWNLOADS.has(key)) throw new Error('A download to this file is already in progress.');
   ACTIVE_DOWNLOADS.add(key);
   let lastError;
@@ -326,7 +336,7 @@ async function text(url, extraHeaders, timeoutMs) {
   try {
     const r = await fetch(url, {
       signal,
-      headers: { 'User-Agent': 'ObserverLauncher/0.2 (local Minecraft server launcher)', ...(extraHeaders || {}) },
+      headers: { 'User-Agent': 'ObserverLauncher/15.0.0 (local Minecraft server launcher)', ...(extraHeaders || {}) },
     });
     if (!r.ok) throw new Error(`${r.status} ${r.statusText}`);
     return await r.text();

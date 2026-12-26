@@ -39,7 +39,7 @@ function decodePacket(buf, offset) {
   offset = offset || 0;
   if (!Buffer.isBuffer(buf) || buf.length - offset < 4) return null;
   const len = buf.readInt32LE(offset);
-  if (len < 10 || buf.length - offset < 4 + len) return null;
+  if (len < 10 || len > MAX_BUFFER || buf.length - offset < 4 + len) return null;
   const id = buf.readInt32LE(offset + 4);
   const type = buf.readInt32LE(offset + 8);
   const bodyStart = offset + 12;
@@ -115,7 +115,18 @@ class RconClient {
     }
     this._buf = Buffer.concat([this._buf, chunk]);
     let off = 0, pkt;
-    while ((pkt = decodePacket(this._buf, off))) {
+    while (this._buf.length - off >= 4) {
+      const frameLen = this._buf.readInt32LE(off);
+      if (frameLen < 10 || frameLen > MAX_BUFFER) {
+        this._buf = Buffer.alloc(0);
+        this.connected = false;
+        this._flushPending(new Error('Invalid RCON packet length.'));
+        try { if (this.socket) this.socket.destroy(); } catch {}
+        this.socket = null;
+        return;
+      }
+      pkt = decodePacket(this._buf, off);
+      if (!pkt) break;
       off += pkt.size;
       // Auth failure: the server answers with id -1 (not the request id), so no pending promise
       // is keyed to it. Reject every in-flight request with a clear auth error.

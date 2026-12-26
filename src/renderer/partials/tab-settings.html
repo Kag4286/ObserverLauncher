@@ -469,6 +469,7 @@
                     <small data-i18n="remote.sub">Check on this server from another device — no port forwarding.</small>
                   </div>
                   <div class="sth-spacer">
+                    <span class="mcp-pill remote-clients-pill" id="remoteClientsBadge" hidden>0 clients</span>
                     <span class="mcp-pill" id="remotePill" data-i18n="remote.stopped">Stopped</span>
                   </div>
                 </div>
@@ -498,7 +499,7 @@
                 </div>
                 <div class="set-item-row col">
                   <div class="sir-info">
-                    <div class="sir-title" data-i18n="remote.tokenLabel">Token</div>
+                    <div class="sir-title" data-i18n="remote.tokenLabel">Admin token</div>
                     <div class="sir-desc">Masked security token for remote client authorization.</div>
                   </div>
                   <div class="remote-token-row set-input-box">
@@ -506,6 +507,19 @@
                     <button type="button" class="btn secondary sm" id="remoteTokenReveal" data-i18n="remote.tokenReveal">Reveal</button>
                     <button type="button" class="btn secondary sm" id="remoteTokenCopy" data-i18n="remote.tokenCopy">Copy</button>
                     <button type="button" class="btn secondary sm" id="remoteTokenRotate" data-i18n="remote.tokenRotate">Regenerate</button>
+                  </div>
+                </div>
+                <div class="set-item-row col">
+                  <div class="sir-info">
+                    <div class="sir-title" data-i18n="remote.viewerTokenLabel">Viewer token (always read-only)</div>
+                    <div class="sir-desc" data-i18n="remote.viewerTokenSub">Optional read-only token for moderators or phone dashboards — can never run commands, start/stop, or edit config.</div>
+                  </div>
+                  <div class="remote-token-row set-input-box">
+                    <input id="remoteViewerTokenInput" class="remote-token-input" type="text" readonly value="" placeholder="Not set" spellcheck="false" autocomplete="off" aria-label="Remote viewer read-only token">
+                    <button type="button" class="btn secondary sm" id="remoteViewerTokenReveal" data-i18n="remote.tokenReveal">Reveal</button>
+                    <button type="button" class="btn secondary sm" id="remoteViewerTokenCopy" data-i18n="remote.tokenCopy">Copy</button>
+                    <button type="button" class="btn secondary sm" id="remoteViewerTokenRotate" data-i18n="remote.tokenRotate">Regenerate</button>
+                    <button type="button" class="btn secondary sm" id="remoteViewerTokenClear" data-i18n="remote.viewerTokenClear">Clear</button>
                   </div>
                 </div>
                 <details class="set-fold">
@@ -517,6 +531,24 @@
                 </details>
                 <div class="input-row"><span class="hint" id="remoteStatus" data-i18n="remote.stopped">Stopped</span><span style="margin-left:auto;display:inline-flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn secondary sm" id="remoteOpenDashboard" hidden data-i18n="remote.openDash">Open Dashboard ↗</button><button type="button" class="btn secondary sm" id="remoteOpenDoc" data-i18n="remote.doc">How to reach it from anywhere (Tailscale) →</button></span></div>
                 <div id="remoteAddresses" class="remote-addresses"></div>
+                <div id="remoteQrPanel" class="remote-qr-panel" hidden>
+                  <div class="remote-qr-preview">
+                    <img id="remoteQrImg" class="remote-qr-img" alt="Remote Access QR Code">
+                  </div>
+                  <div class="remote-qr-controls">
+                    <div class="sir-title" data-i18n="remote.qrTitle">Quick mobile connect (QR)</div>
+                    <div class="sir-desc" data-i18n="remote.qrSub">Scan from your phone over Tailscale or LAN to open the remote dashboard.</div>
+                    <div class="remote-qr-row">
+                      <select id="remoteQrAddrSelect" class="ol-select" aria-label="QR target URL"></select>
+                      <select id="remoteQrRoleSelect" class="ol-select" aria-label="QR token role">
+                        <option value="admin" data-i18n="remote.qrRoleAdmin">Admin token</option>
+                        <option value="viewer" data-i18n="remote.qrRoleViewer">Viewer token</option>
+                      </select>
+                    </div>
+                    <label class="chk-inline"><input type="checkbox" id="remoteQrIncludeToken"> <span data-i18n="remote.qrIncludeToken">Include token in QR (#token=…)</span></label>
+                    <p class="remote-qr-warn" id="remoteQrWarn" hidden data-i18n="remote.qrHttpWarn">QR embeds your token in the URL fragment over local HTTP — only scan on trusted devices/networks.</p>
+                  </div>
+                </div>
                 <p class="proxy-notice" id="remoteWildWarn" hidden data-i18n="remote.wildWarn">The bind address is not 127.0.0.1 and the IP allowlist is empty — any device on this network can reach the remote API (only the token protects it). Set an allowlist, or bind 127.0.0.1 and use Tailscale.</p>
               </div>
             </div>

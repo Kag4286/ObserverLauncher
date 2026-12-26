@@ -27,8 +27,8 @@ Host Java or Rust servers on your own PC, share with friends without router port
 
 1. Download the `.exe` (Windows) or `.AppImage` (Linux) from [Releases](https://github.com/Kag4286/ObserverLauncher/releases/latest).
 2. Pick your language (`en`, `vi`, `es`, `pt-BR`, `de`, `ru`, `zh-CN`) and choose **Beginner** (essentials only) or **Advanced** (full toolset).
-3. Click **Create new server**, pick a folder, and choose a template or server engine (Paper, Purpur, Leaf, Folia, Fabric, NeoForge, Forge, Spigot, Vanilla, Velocity, or Pumpkin).
-4. Click **Start**. Missing Adoptium Temurin JREs (Java 8, 11, 17, 21, or 25) are downloaded and SHA-256 verified automatically by Minecraft version (`<= 1.16.5` -> Java 8, `1.17–1.20.4` -> Java 17, `1.20.5–1.21.x` -> Java 21, `26.x` -> Java 25). Pumpkin runs natively on Rust with zero JVM.
+3. Click **Create new server**, pick a folder, and choose a template or server engine (Paper, Purpur, Leaf, Folia, Fabric, NeoForge, Forge, Spigot, Vanilla, Velocity, Pumpkin, or Horizon).
+4. Click **Start**. Missing Adoptium Temurin JREs (Java 8, 11, 17, 21, or 25) are downloaded and SHA-256 verified automatically by Minecraft version (`<= 1.16.5` -> Java 8, `1.17–1.20.4` -> Java 17, `1.20.5–1.21.x` -> Java 21, `26.x` -> Java 25). Pumpkin and Horizon run natively on Rust (Horizon uses Java 25 once to prepare game resources).
 5. Share over local Wi-Fi or turn on **Quick Share (Pinggy TCP/UDP, zero account)** or **Playit.gg** (portable/service hybrid with 1-click claim) so friends can join over the internet without router port forwarding.
 
 ---
@@ -43,7 +43,7 @@ Host Java or Rust servers on your own PC, share with friends without router port
 ### Console, Performance, RAM/JVM Studio & Server Doctor
 - **Live Console:** ANSI and Minecraft color formatting, RCON output, `Tab` autocomplete, search highlight, log level filters, command shortcuts, and persistent history.
 - **Performance, Lag Spikes & Spark:** Real-time TPS, MSPT, CPU, and RAM charts (Java + Spark + PumpkinMC), 30-day multi-tier metrics store, anomaly and memory-leak detection, automatic **Lag Spike Timeline** capture, and 1-click **Spark Profiler** actions with clickable `spark.lucko.me` links.
-- **Memory & JVM Studio:** Interactive RAM slider, color-coded **System RAM Headroom Meter**, `Min = Max` lock, `2` to `16 GB` presets, and a multi-line JVM argument editor with automatic `-Xms`/`-Xmx` syncing and live Java 8/17/21/25 flag compatibility warnings.
+- **Memory & JVM Studio:** Free-typing RAM inputs with `GB | MB` unit toggle, decimal GB support (`0.5–64 GB`), interactive slider, color-coded **System RAM Headroom Meter**, `Min = Max` lock, presets, and a multi-line JVM argument editor with automatic `-Xms`/`-Xmx` syncing and live Java 8/17/21/25 flag compatibility warnings.
 - **Server & Crash Doctor:** Scans port conflicts, Java version mismatches, RAM leaks, crash loops, and missing dependencies, then offers confirmed 1-click fixes.
 
 <p align="center">
@@ -102,9 +102,10 @@ Host Java or Rust servers on your own PC, share with friends without router port
 | **Leaf / Folia** | **Tier 2 (Best-effort)** | Java 17 to 25 | High-performance / region-threaded plugins |
 | **Velocity** | **Tier 2 (Best-effort)** | Java 17 to 25 | Multi-server proxy |
 | **Spigot** | **Tier 2 (Best-effort)** | Full JDK 8 to 25 + Git | Compiles from source via BuildTools |
-| **Pumpkin** | **Tier 2 (Best-effort)** | Rust Native (no JVM) | WASM (`.wasm`) plugins, Java/Bedrock (upstream is experimental) |
+| **Pumpkin** | **Tier 2 (Best-effort)** | Rust Native (no JVM) | WASM (`.wasm`) plugins, `.pump`/Anvil worlds, Java/Bedrock (`0.3.0+26.4`, experimental) |
+| **Horizon** | **Tier 2 (Experimental)** | Rust Native (Java 25 once for prepare) | `.hmod` (Mod API 0.2), `server.toml`, Nightly builds (`LGPL-3.0-or-later`, experimental) |
 
-> **Project Status (v14.x - Stability & Maintenance Mode):** ObserverLauncher is maintained solo with a focus on reliability, security fixes, and new Minecraft/Java compatibility. **Tier 1** engines receive priority fixes; **Tier 2** engines and optional power-user modules (MCP Server, Remote Web Dashboard, Prometheus) are supported on a best-effort basis. Major new feature requests may be declined to keep the app lean and stable.
+> **Project Status (v15.x):** ObserverLauncher is maintained solo with a focus on reliability, security fixes, and new Minecraft/Java compatibility. **Tier 1** engines receive priority fixes; **Tier 2** engines (including Rust engines Pumpkin & Horizon) and optional power-user modules (MCP Server, Remote Access 3.0, Prometheus) are supported on a best-effort basis.
 
 ---
 
@@ -113,7 +114,7 @@ Host Java or Rust servers on your own PC, share with friends without router port
 All backend modules also run headless (`src/headless.js`) without an Electron window. MCP Server, Remote Web Dashboard, and Prometheus are **optional (disabled by default)** and supported on a best-effort basis for power users.
 
 - **Headless CLI (`observer`):** Manage servers, logs, properties (`props`), mods/plugins (`content`, `updates`), tunnels (`tunnel`), metrics, players, backups, modpacks, diagnostics, Docker exports, and daemon mode (`headless`) from your terminal. Run `observer --help` for all commands (`--json`, `--instance <id>`).
-- **Remote Web Dashboard & Prometheus:** Optional loopback HTTP/SSE dashboard with Bearer token auth, IP allowlist, rate limiting, and Read-Only mode, plus optional `/metrics` for Grafana. See [docs/remote.md](docs/remote.md).
+- **Remote Access 3.0 & Prometheus:** Optional loopback HTTP/SSE PWA dashboard with dual Admin/Viewer tokens, offline QR quick-connect (Tailscale/LAN/Loopback badges), live sparklines, console/players/backups/config/content tabs, IP allowlist, and rate limiting, plus optional `/metrics` for Grafana. See [docs/remote.md](docs/remote.md).
 - **Docker Export:** Generate `Dockerfile` and `docker-compose.yml` for OpenJDK or Pumpkin servers from **Settings -> Advanced** or `observer docker create`. See [docs/docker.md](docs/docker.md).
 - **Local MCP Server:** Exposes 30 core server-management tools, 10 workflow prompts, resources, and an interactive MCP Apps dashboard (`ui://observerlauncher/dashboard`) over a token-authenticated loopback bridge with tiered confirmations and JSONL audit logging.
 

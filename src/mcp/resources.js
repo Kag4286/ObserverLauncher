@@ -159,6 +159,10 @@ const STATIC_RESOURCES = [
   { uri: 'observer://guides/mod-stacks', name: 'Mod & modpack curation guide', description: 'Curated loader stacks, server-only vs client+server rules, verified Modrinth slugs, and incompatibility traps.', mimeType: 'application/json' },
 ];
 
+function safeDecodeUri(s) {
+  try { return decodeURIComponent(s); } catch { return null; }
+}
+
 // Resource TEMPLATES (RFC 6570). Each maps a concrete URI to an existing read tool + args.
 // {uriTemplate, name, description, mimeType, match(uri) -> {tool, args} | null}
 const RESOURCE_TEMPLATES = [
@@ -167,42 +171,42 @@ const RESOURCE_TEMPLATES = [
     name: 'Instance status',
     description: 'Status of ONE instance by id (without making it active).',
     mimeType: 'application/json',
-    match: (uri) => { const m = uri.match(/^observer:\/\/instance\/([^/]+)\/status$/); return m ? { tool: 'get_instance_snapshot', args: { instance: decodeURIComponent(m[1]) } } : null; },
+    match: (uri) => { const m = uri.match(/^observer:\/\/instance\/([^/]+)\/status$/); const id = m && safeDecodeUri(m[1]); return id ? { tool: 'get_instance_snapshot', args: { instance: id } } : null; },
   },
   {
     uriTemplate: 'observer://instance/{id}/console',
     name: 'Instance console',
     description: 'Console tail of ONE instance by id.',
     mimeType: 'application/json',
-    match: (uri) => { const m = uri.match(/^observer:\/\/instance\/([^/]+)\/console$/); return m ? { tool: 'get_instance_snapshot', args: { instance: decodeURIComponent(m[1]), lines: 200 } } : null; },
+    match: (uri) => { const m = uri.match(/^observer:\/\/instance\/([^/]+)\/console$/); const id = m && safeDecodeUri(m[1]); return id ? { tool: 'get_instance_snapshot', args: { instance: id, lines: 200 } } : null; },
   },
   {
     uriTemplate: 'observer://instance/{id}/metrics',
     name: 'Instance metrics',
     description: 'Metrics history of ONE instance by id.',
     mimeType: 'application/json',
-    match: (uri) => { const m = uri.match(/^observer:\/\/instance\/([^/]+)\/metrics$/); return m ? { tool: 'get_instance_snapshot', args: { instance: decodeURIComponent(m[1]) } } : null; },
+    match: (uri) => { const m = uri.match(/^observer:\/\/instance\/([^/]+)\/metrics$/); const id = m && safeDecodeUri(m[1]); return id ? { tool: 'get_instance_snapshot', args: { instance: id } } : null; },
   },
   {
     uriTemplate: 'observer://file/{path}',
     name: 'Server file',
     description: 'Read a text file inside the server folder (path-safe).',
     mimeType: 'text/plain',
-    match: (uri) => { const m = uri.match(/^observer:\/\/file\/(.+)$/); return m ? { tool: 'read_file', args: { path: decodeURIComponent(m[1]) } } : null; },
+    match: (uri) => { const m = uri.match(/^observer:\/\/file\/(.+)$/); const p = m && safeDecodeUri(m[1]); return p ? { tool: 'read_file', args: { path: p } } : null; },
   },
   {
     uriTemplate: 'observer://instance/{id}/properties',
     name: 'Instance properties',
     description: 'Parsed server.properties of ONE instance by id.',
     mimeType: 'application/json',
-    match: (uri) => { const m = uri.match(/^observer:\/\/instance\/([^/]+)\/properties$/); return m ? { tool: 'get_properties', args: { instance: decodeURIComponent(m[1]) } } : null; },
+    match: (uri) => { const m = uri.match(/^observer:\/\/instance\/([^/]+)\/properties$/); const id = m && safeDecodeUri(m[1]); return id ? { tool: 'get_properties', args: { instance: id } } : null; },
   },
   {
     uriTemplate: 'observer://instance/{id}/players',
     name: 'Instance players',
     description: 'Online, whitelisted, and banned players of ONE instance by id.',
     mimeType: 'application/json',
-    match: (uri) => { const m = uri.match(/^observer:\/\/instance\/([^/]+)\/players$/); return m ? { tool: 'list_players', args: { instance: decodeURIComponent(m[1]) } } : null; },
+    match: (uri) => { const m = uri.match(/^observer:\/\/instance\/([^/]+)\/players$/); const id = m && safeDecodeUri(m[1]); return id ? { tool: 'list_players', args: { instance: id } } : null; },
   },
 ];
 

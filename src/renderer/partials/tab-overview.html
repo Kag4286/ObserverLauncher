@@ -70,6 +70,7 @@
             <button type="button" class="filter-chip b-ram-preset" data-ram="4">4 GB</button>
             <button type="button" class="filter-chip b-ram-preset" data-ram="6">6 GB</button>
             <button type="button" class="filter-chip b-ram-preset" data-ram="8">8 GB</button>
+            <span class="b-ram-custom"><input id="bRamCustomInput" type="text" inputmode="decimal" placeholder="Custom GB" aria-label="Custom RAM in GB"><button type="button" class="btn secondary sm" id="bRamCustomApply" data-i18n="ov.apply">Apply</button></span>
           </div>
         </div>
       </div>
@@ -188,15 +189,17 @@
         <summary class="ov-adv-summary"><span data-i18n="set.memJvmT">Memory &amp; JVM</span><span class="ov-adv-chevron" aria-hidden="true">▸</span></summary>
         <div class="ov-adv-body">
           <div class="ov-ram-box">
-            <div class="ov-ram-info"><b data-i18n="ov.limit">ALLOCATE RAM (GB)</b><small data-i18n="ov.limitHint">Restart the server to apply a new allocation</small></div>
+            <div class="ov-ram-info"><b data-i18n="ov.limit">ALLOCATE RAM</b><small data-i18n="ov.limitHint">Type any GB (e.g. 3.5) or switch to MB — restart server to apply</small></div>
             <div class="ov-ram-controls">
-              <input id="memoryMinInput" type="number" min="1" title="Minimum memory" aria-label="Minimum memory (GB)" value="2"><span class="ram-allocate-sep">–</span><input id="memoryMaxInput" type="number" min="1" title="Maximum memory" aria-label="Maximum memory (GB)" value="6"><button class="btn primary sm" id="saveRamOverview" title="Apply" data-i18n="ov.apply">Apply</button>
+              <input id="memoryMinInput" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" title="Minimum memory" aria-label="Minimum memory" value="2"><span class="ram-allocate-sep">–</span><input id="memoryMaxInput" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" title="Maximum memory" aria-label="Maximum memory" value="6">
+              <div class="ram-unit-toggle" id="ramUnitToggle" role="group" aria-label="Memory unit"><button type="button" class="filter-chip active" data-ram-unit="gb">GB</button><button type="button" class="filter-chip" data-ram-unit="mb">MB</button></div>
+              <button class="btn primary sm" id="saveRamOverview" title="Apply" data-i18n="ov.apply">Apply</button>
               <span class="ram-presets" id="ramPresets"><button type="button" class="filter-chip ram-preset" data-ram="2">2 GB</button><button type="button" class="filter-chip ram-preset" data-ram="4">4 GB</button><button type="button" class="filter-chip ram-preset" data-ram="6">6 GB</button><button type="button" class="filter-chip ram-preset" data-ram="8">8 GB</button><button type="button" class="filter-chip ram-preset" data-ram="12">12 GB</button><button type="button" class="filter-chip ram-preset" data-ram="16">16 GB</button></span>
             </div>
           </div>
           <div class="ram-ux-strip">
             <div class="ram-slider-row">
-              <input id="ramSlider" type="range" min="1" max="16" step="1" value="6" aria-label="Maximum memory slider">
+              <input id="ramSlider" type="range" min="0.5" max="16" step="0.5" value="6" aria-label="Maximum memory slider">
               <label class="ram-lock-label"><input type="checkbox" id="ramLockSame" checked><span data-i18n="ram.lockSame">Match Min = Max (recommended)</span></label>
             </div>
             <div class="ram-meter-wrap" id="ramMeterWrap">

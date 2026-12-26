@@ -1,105 +1,96 @@
-# Remote management (3.3.0)
+# Remote management (Remote Access 3.0)
 
-Check on a running server from another device — your phone, a laptop, a VPS — without opening a
-port on your router. **Off by default.** When you turn it on, the launcher starts a small
-**loopback-only** HTTP server (`127.0.0.1`) that answers read-only questions (status, console,
-players) and, if you allow it, a few safe actions (send a console command). **It never exposes
-install or delete.**
+Check on and manage a running server from another device — your phone, a laptop, or a tablet —
+without opening a port on your router. **Off by default.** When you turn it on, the launcher starts
+a **loopback-only** HTTP/SSE server (`127.0.0.1`) with token authentication, optional read-only
+viewer access, and an installable PWA web dashboard.
 
-> **4.4.0:** opening the remote address in a browser (`http://127.0.0.1:<port>/`) now shows a small
-> web dashboard — status, console, players, and a command box when Read-only is off. Paste the token
-> once (from Settings → Remote access → Copy); it is stored in the browser and never put in the URL.
-> The JSON API below is unchanged and still works for scripts.
+> **15.0.0 (Remote Access 3.0):**
+> - **Dual-token scopes:** Keep your **Admin token** private and optionally create a **Viewer token**
+>   that is *always* read-only (status, metrics, console, players, backup downloads, content list) —
+>   even when Read-only mode is turned off for Admins.
+> - **Offline QR Quick Connect:** Settings → Remote Access generates a local SVG QR code (no
+>   external API) with Tailscale (`100.64.0.0/10`) / LAN / Loopback URL badges and an optional
+>   `#token=` quick-login toggle (the fragment is stripped from browser history immediately on load).
+> - **Tabbed Mobile & Desktop Dashboard (PWA):** Overview with inline SVG sparklines, Console with
+>   level filters / Pause / Download, Players (OP, Deop, Gamemode, Kick/Ban with reason, Whitelist),
+>   Backups (World backup, Full snapshot, Download, Restore, Delete), Config quick-editor, and
+>   Content + Update checker.
 
 ## Quick start (friendly path)
 
-1. **Settings → Remote access → Enable.** The launcher generates a long-lived token and shows the
-   address(es) to use. Click **Copy** next to the one you need.
+1. **Settings → Remote access → Enable.** The launcher generates a long-lived Admin token and shows
+   labeled addresses (`Loopback`, `Tailscale`, `LAN`) plus a live QR code.
 2. Pick how to reach it:
    - **Same PC** — `http://127.0.0.1:<port>` (for scripts/tools on the same machine).
    - **Same WiFi** — `http://<lan-ip>:<port>` (e.g. your phone on the couch).
    - **Anywhere** — use **Tailscale** (recommended, below).
+3. Scan the QR code on your phone or paste the token into the web dashboard login gate.
 
-## Recommended: Tailscale (no port, real identity)
+## Recommended: Tailscale (no port forwarding, real identity)
 
-Tailscale gives every device a private IP inside your own network, so the remote API is reachable
-from anywhere **without** exposing a port to the public internet.
+Tailscale gives every device a private IP (`100.64.0.0/10`) inside your own tailnet, so the remote
+dashboard is reachable from anywhere **without** exposing a port to the public internet.
 
-The remote server binds `127.0.0.1` by default, so a request to the Tailscale IP (`100.x`) is refused
-unless you either (a) proxy it with `tailscale serve`, or (b) change **Bind** to that IP. Both work:
+**Option A — `tailscale serve` (keeps the loopback bind + HTTPS, recommended):**
 
-**Option A — `tailscale serve` (keeps the loopback bind, recommended):**
-
-1. Install Tailscale on the PC running the server and on the device you want to use it from.
+1. Install Tailscale on the PC running the server and on your phone/laptop.
 2. Sign in to the same Tailscale account on both.
 3. On the server PC, proxy the tailnet to the launcher's loopback port:
    ```bash
    tailscale serve --bg http://127.0.0.1:8777
    ```
-   (`8777` = the port shown in Settings; leave it on a fixed port so the URL stays stable.)
-4. From the other device, use the `https://<machine>.<tailnet>.ts.net` URL that `tailscale serve`
-   prints.
+   (Set a fixed **Port** in Settings → Remote → Advanced so the URL stays stable.)
+4. Add `*.ts.net` to **Allowed proxy hosts** and open `https://<machine>.<tailnet>.ts.net`.
 
 **Option B — bind the Tailscale IP directly:**
 
-1. Same install/sign-in as above.
-2. Find the PC's Tailscale IP (`100.x.y.z`) in the Tailscale app.
-3. Settings → Remote → **Bind** = that `100.x` IP (Advanced), and add it to **Allowed IPs**.
-4. From the other device, use `http://100.x.y.z:<port>` (plain HTTP — see the note below).
+1. Find the PC's Tailscale IP (`100.x.y.z`).
+2. Settings → Remote → Advanced → **Bind** = that `100.x` IP, and set **Allowed IPs** to
+   `100.64.0.0/10`.
+3. Open `http://100.x.y.z:<port>` (plain HTTP inside your WireGuard tailnet).
 
-The launcher never opens a firewall port or ships TLS itself. With **Option A**, `tailscale serve`
-adds HTTPS for you. With **Option B** the connection is plain HTTP inside the tailnet, so prefer
-Option A when the traffic crosses untrusted networks. A classic tunnel (Playit) also works, but
-Tailscale is the safer default because access is tied to real device identity, not a guessed URL.
-
-## Advanced
+## Settings Reference
 
 | Setting | What it does |
 | --- | --- |
-| **Port** | Fixed TCP port for the remote server. `0` = pick a free one each launch. |
-| **Allowed IPs** | Comma/space list. Each entry may be an exact IP (`10.0.0.5`), a wildcard (`192.168.1.*`), or CIDR (`100.64.0.0/10` for a Tailscale range). **Empty = allow any** (still loopback-only unless you expose it). |
-| **Read-only** | **On by default.** Blocks `/command` (the only action endpoint) — the API can only read. |
-| **Token** | A long-lived bearer token (48 hex chars). Use **Reveal** / **Copy** to configure a client, and **Regenerate** to mint a new one (existing clients must be updated). |
+| **Read-only** | **On by default.** Blocks `/command`, `/action`, and `POST /properties` for Admin tokens too. |
+| **Admin token** | Long-lived bearer token (48 hex chars). Reveal, Copy, or Regenerate at any time. |
+| **Viewer token** | Optional second token that is **always read-only** (`403` on all write/action endpoints). |
+| **Port** | Fixed TCP port for the remote server. `0` = pick a free port each launch. |
+| **Bind address** | Blank = `127.0.0.1`. Set a Tailscale IP (`100.x`) or `0.0.0.0` to expose directly. |
+| **Allowed IPs** | Exact IPs (`10.0.0.5`), wildcards (`192.168.1.*`), or CIDRs (`100.64.0.0/10`). |
+| **Allowed proxy hosts** | Hostnames permitted via `Host` header when behind a reverse proxy (e.g. `*.ts.net`). |
 
 ## API
 
-All endpoints are on the loopback server. `/health` is unauthenticated (liveness only); everything
-else needs `Authorization: Bearer <token>`.
+`/health`, `/manifest.webmanifest`, and static UI assets are public; all data/control endpoints
+require `Authorization: Bearer <token>`.
 
-| Method | Path | Body | Returns |
+| Method | Path | Access | Returns / Action |
 | --- | --- | --- | --- |
-| GET | `/health` | — | `{ ok, uptime, version }` |
-| GET | `/status` | — | server status (same shape as the MCP `get_status` tool) |
-| GET | `/console?lines=N` | — | recent console lines (1–1000, default 200) |
-| GET | `/players` | — | online/whitelist/ban/op players |
-| GET | `/instances` | — | every instance (id, name, status) |
-| POST | `/command` | `{ command, instance? }` | runs one console command (blocked when read-only) |
-
-Add `?instance=<id>` to any read (`/status`, `/console`, `/players`) or `"instance"` to the
-`/command` body to target a specific server. Omit it to use the active instance. `GET /instances`
-lists the valid ids.
-
-Example:
-
-```bash
-curl -H "Authorization: Bearer <token>" http://127.0.0.1:8777/status
-curl -H "Authorization: Bearer <token>" "http://127.0.0.1:8777/console?lines=50"
-curl -X POST -H "Authorization: Bearer <token>" -H "content-type: application/json" \
-     -d '{"command":"list"}' http://127.0.0.1:8777/command
-```
-
-## Applying changes
-
-Enabling remote access and every change to **Bind / Allowed IPs / Read-only / Port** take effect
-**immediately on Save** — the running server is restarted with the new config, so tightening a
-setting (e.g. turning Read-only on, or narrowing the allowlist) is never left pending. Rotating the
-token also restarts the server and invalidates the old token at once.
+| GET | `/health` | Public | `{ ok, uptime, version }` |
+| GET | `/ui/config` | Viewer / Admin | `{ readOnly, role, features }` |
+| GET | `/events` | Viewer / Admin | SSE live stream (`log`, `state`, `metrics`) |
+| GET | `/instances` | Viewer / Admin | All server instances |
+| GET | `/status` | Viewer / Admin | Server status (`?instance=`) |
+| GET | `/metrics` | Viewer / Admin | TPS, MSPT, CPU, RAM, history (`?instance=`) |
+| GET | `/console?lines=N` | Viewer / Admin | Recent ANSI-stripped console lines (1–1000) |
+| GET | `/console/download` | Viewer / Admin | Downloadable `server-console.txt` |
+| GET | `/players` | Viewer / Admin | Online, Ops, Whitelist, Banned players |
+| GET | `/backups` | Viewer / Admin | Worlds, detected dimensions, and backup ZIP list |
+| GET | `/backups/download?name=` | Viewer / Admin | Streams backup ZIP (symlink-checked) |
+| GET | `/properties` | Viewer / Admin | Redacted server properties |
+| POST | `/properties` | Admin (write) | Updates safe properties (`{ changes, instance? }`) |
+| GET | `/content` | Viewer / Admin | Installed plugins, mods, and datapacks |
+| GET | `/content/updates` | Viewer / Admin | Checks for available content updates |
+| POST | `/action` | Admin (write) | `start`, `stop`, `force_stop`, `restart`, `kick`, `op`, `deop`, `gamemode`, `whitelist_add`, `whitelist_remove`, `ban`, `unban`, `backup`, `backup_full`, `backup_restore`, `backup_delete` |
+| POST | `/command` | Admin (write) | Runs one single-line console command |
 
 ## Security model
 
-- The remote server binds **127.0.0.1 only** — it is never reachable from the LAN by itself.
-- The token is stored **encrypted at rest** (OS keyring via safeStorage, same as the CurseForge key).
-- The IP allowlist is checked **before** the token, and the token **before** any handler.
-- **Only** the read-only subset + a single `command` action exist. There is **no** remote install,
-  edit, delete, or restore — those stay in the desktop GUI.
-- MCP (the AI integration) is a **separate** loopback server and is never exposed to the internet.
+- Binds **`127.0.0.1` by default** and enforces strict `Host` header validation against DNS rebinding.
+- Both Admin and Viewer tokens are stored **encrypted at rest** (OS keyring via Electron `safeStorage`) and never serialized to renderer settings state.
+- IP allowlist and brute-force lockout are checked **before** constant-time token comparison.
+- Backup downloads/deletes validate containment and refuse symlinks via `lstatSync`; `/properties` rejects secret keys (`rcon.password`, tokens, etc.) and validates TOML/properties values.
+- Never exposes mod/plugin installation or arbitrary file editing over HTTP.

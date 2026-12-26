@@ -96,8 +96,9 @@
               <div class="nsw2-cardwrap" data-groups="modded"><button class="nsw2-row" data-software="neoforge"><img src="./assets/software/neoforge.png" alt="" data-fallback="./assets/icons/ui/book.svg"><div class="nsw2-rowbody"><b>NeoForge <em class="nsw2-tag" data-i18n="nsw.badgeModded">Modded</em></b><span data-i18n="nsw.desc.neoforge">Maintained Forge successor (1.20.5+). Installer generates run files.</span><small class="nsw2-req" data-i18n="nsw.reqInstaller">Runs an installer (auto)</small></div></button><button type="button" class="nsw-info" data-info="neoforge" aria-label="About NeoForge">i</button></div>
               <div class="nsw2-cardwrap" data-groups="modded"><button class="nsw2-row" data-software="forge"><img src="./assets/software/forge.png" alt="" data-fallback="./assets/icons/ui/hook.svg"><div class="nsw2-rowbody"><b>Forge <em class="nsw2-tag" data-i18n="nsw.badgeModded">Modded</em></b><span data-i18n="nsw.desc.forge">The classic loader (1.12–1.20.4) with the largest mod library.</span><small class="nsw2-req" data-i18n="nsw.reqInstaller">Runs an installer (auto)</small></div></button><button type="button" class="nsw-info" data-info="forge" aria-label="About Forge">i</button></div>
             </div>
-            <p class="eyebrow nsw2-group" data-i18n="nsw.grpProxy">Proxy (advanced)</p>
+            <p class="eyebrow nsw2-group" data-i18n="nsw.grpProxy">Proxy &amp; experimental native</p>
             <div class="nsw2-grid">
+              <div class="nsw2-cardwrap" data-software-wrap="horizon" data-groups="native-proxy"><button class="nsw2-row" data-software="horizon"><img src="./assets/software/horizon.png" alt="" data-fallback="./assets/icons/ui/cube.svg"><div class="nsw2-rowbody"><b>Horizon <em class="nsw2-tag warn" data-i18n="nsw.badgeExperimental">Rust · Experimental</em></b><span data-i18n="nsw.desc.horizon">Clean-room Rust Minecraft server (LGPL-3.0, Nightly). Fast native runtime; requires one-time prepare with Java 25.</span><small class="nsw2-req" data-i18n="nsw.reqHorizon">Needs Java 25 once to prepare resources</small></div></button><button type="button" class="nsw-info" data-info="horizon" aria-label="About Horizon">i</button></div>
               <div class="nsw2-cardwrap" data-groups="native-proxy"><button class="nsw2-row" data-software="velocity"><img src="./assets/software/velocity.png" alt="" data-fallback="./assets/icons/ui/gem.svg"><div class="nsw2-rowbody"><b>Velocity <em class="nsw2-tag" data-i18n="nsw.badgeProxy">Proxy</em></b><span data-i18n="nsw.desc.velocity">Not a world — connects several servers behind one IP (velocity.toml).</span><small class="nsw2-req" data-i18n="nsw.reqNone">No extra tools needed</small></div></button><button type="button" class="nsw-info" data-info="velocity" aria-label="About Velocity">i</button></div>
             </div>
           </div>
@@ -490,6 +491,15 @@
         <button type="button" class="text-btn" id="cuSelectAllBtn" data-i18n="v13.cu.selAll">Select all</button>
         <button type="button" class="text-btn" id="cuSelectNoneBtn" data-i18n="v13.cu.selNone">Select none</button>
       </div>
+    </div>
+    <div class="cu-filters" id="cuFilters">
+      <div class="cu-kind-chips" role="group" aria-label="Filter updates by kind">
+        <button type="button" class="filter-chip active" data-cu-kind="all">All <span class="chip-count" id="cuCntAll">0</span></button>
+        <button type="button" class="filter-chip" data-cu-kind="plugin">Plugins <span class="chip-count" id="cuCntPlugin">0</span></button>
+        <button type="button" class="filter-chip" data-cu-kind="mod">Mods <span class="chip-count" id="cuCntMod">0</span></button>
+        <button type="button" class="filter-chip" data-cu-kind="datapack">Datapacks <span class="chip-count" id="cuCntDatapack">0</span></button>
+      </div>
+      <input type="search" id="cuSearch" class="cu-search" placeholder="Filter updates…" autocomplete="off" aria-label="Filter content updates">
     </div>
     <div id="cuList" class="cu-list"></div>
     <div id="cuProgressWrap" class="cu-progress" hidden>

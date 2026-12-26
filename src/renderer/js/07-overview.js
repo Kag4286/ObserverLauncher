@@ -99,7 +99,7 @@ function refreshUI(){const s=state.settings||{},f=state.files||{};currentLocale=
   // moment the user enables it, without waiting for an Apply, and it cannot vanish when a later
   // refreshUI drops state.prometheus.
   updatePromStatus();updateDiscordRpcStatus();refreshResourcePackUI();
-  {const evs=Array.isArray(s.webhookEvents)?s.webhookEvents:['start','stop','crash'];$$('#webhookEvents input[data-wh-event]').forEach(x=>{x.checked=evs.includes(x.dataset.whEvent)})}if($('#autoTunnelQuick'))$('#autoTunnelQuick').checked=!!s.autoTunnel;$('#memoryMinInput').value=s.memoryMin??2;$('#memoryMaxInput').value=s.memoryMax??6;$('#jvmArgsInput').value=s.jvmArgs||'';$('#autoEulaInput').checked=!!s.autoEula;$('#autoRestartInput').checked=!!s.autoRestart;$('#autoBackupMinutesInput').value=s.autoBackupMinutes??0;if($('#backupRetentionInput'))$('#backupRetentionInput').value=s.backupRetention??10;$('#autoRestartMaxAttemptsInput').value=s.autoRestartMaxAttempts??3;$('#autoRestartDelaySecondsInput').value=s.autoRestartDelaySeconds??5;syncAutoRestartFields();syncBackupChips(s.autoBackupMinutes??0);syncScheduleFields(s);syncMcpFields(s);syncRemoteFields(s);if(state.systemMemoryGB)$('#systemRamHint').textContent=t('ov.systemRam',{n:state.systemMemoryGB});
+  {const evs=Array.isArray(s.webhookEvents)?s.webhookEvents:['start','stop','crash'];$$('#webhookEvents input[data-wh-event]').forEach(x=>{x.checked=evs.includes(x.dataset.whEvent)})}if($('#autoTunnelQuick'))$('#autoTunnelQuick').checked=!!s.autoTunnel;if(typeof window.setRamInputGB==='function'){if(document.activeElement!==$('#memoryMinInput'))window.setRamInputGB('memoryMinInput',s.memoryMin??2);if(document.activeElement!==$('#memoryMaxInput'))window.setRamInputGB('memoryMaxInput',s.memoryMax??6);}else{if(document.activeElement!==$('#memoryMinInput'))$('#memoryMinInput').value=s.memoryMin??2;if(document.activeElement!==$('#memoryMaxInput'))$('#memoryMaxInput').value=s.memoryMax??6;}$('#jvmArgsInput').value=s.jvmArgs||'';$('#autoEulaInput').checked=!!s.autoEula;$('#autoRestartInput').checked=!!s.autoRestart;$('#autoBackupMinutesInput').value=s.autoBackupMinutes??0;if($('#backupRetentionInput'))$('#backupRetentionInput').value=s.backupRetention??10;$('#autoRestartMaxAttemptsInput').value=s.autoRestartMaxAttempts??3;$('#autoRestartDelaySecondsInput').value=s.autoRestartDelaySeconds??5;syncAutoRestartFields();syncBackupChips(s.autoBackupMinutes??0);syncScheduleFields(s);syncMcpFields(s);syncRemoteFields(s);if(state.systemMemoryGB)$('#systemRamHint').textContent=t('ov.systemRam',{n:state.systemMemoryGB});
   // v6.0.0 G1: disable a RAM preset that exceeds the machine's RAM, and reflect the current max.
   if(typeof window.syncRamVisuals==='function')window.syncRamVisuals(false);$('#serverPath').textContent=s.serverPath||t('top.noServer');$('#serverName').textContent=s.serverPath?s.serverPath.split(/[\\/]/).filter(Boolean).pop():t('ov.defaultName');$('#serverHint').textContent=s.serverPath?(state.status==='starting'?t('ov.hintStarting',{n:f.jar||f.launchScript||f.nativeBinary||'server'}):state.status==='stopping'?t('top.stopping'):state.running?t('ov.hintRunning',{n:f.jar||f.launchScript||f.nativeBinary||'server'}):(f.jar?t('ov.hintReady',{n:f.jar}):(f.launchScript?t('ov.hintReady',{n:f.launchScript}):(f.nativeBinary?t('ov.hintReady',{n:f.nativeBinary}):t('ov.hintNone'))))):t('ov.hintSelect');const statusLabel={starting:t('top.starting'),running:t('top.running'),stopping:t('top.stopping'),stopped:t('top.offline')}[state.status||(state.running?'running':'stopped')]||t('top.offline');$('#metricStatus').textContent=statusLabel;$('#statusText').textContent=statusLabel;const sd=$('#statusDot');sd.className='status-dot st-'+(state.status||'stopped');const heroDot=$('#heroDot');if(heroDot)heroDot.className='metric-hero-dot status-dot lg st-'+(state.status||'stopped');if(state.running&&!uptimeStart)uptimeStart=Date.now();if(!state.running)uptimeStart=null;updateUptime();$('#startBtn').disabled=state.status!=='stopped';$('#stopBtn').disabled=!(state.status==='running'||state.status==='starting');
   if(typeof applyBeginnerMode==='function')applyBeginnerMode(state.settings&&state.settings.beginnerMode);
@@ -169,7 +169,7 @@ $('#javaAutoInstall').hidden=isNatSetting||!!(j.ok&&sPathSet&&!mismatch&&!tooNew
   // Java compatibility banner — proactive warning + one-click fix
   const jw=$('#javaWarnBanner');
   if(jw){
-    const isNat=f.engineType==='native'||!!f.nativeBinary||(f.target&&f.target.software==='pumpkin');
+    const isNat=f.engineType==='native'||!!f.nativeBinary||(f.target&&(f.target.software==='pumpkin'||f.target.software==='horizon'));
     const need=isNat?null:(state.javaRequired||null);
     const have=(j.ok&&j.version)?(javaMajorOf(j.version)):null;
     const mismatch=!isNat&&need&&have&&have<need;
@@ -191,7 +191,7 @@ $('#javaAutoInstall').hidden=isNatSetting||!!(j.ok&&sPathSet&&!mismatch&&!tooNew
   const cd=$('#consoleLiveDot'), cl=$('#consoleLiveLabel'); if(cd&&cl){ cd.className='live-dot'+(state.status==='running'?' on':state.status==='starting'||state.status==='stopping'?' busy':''); cl.textContent={starting:t('top.starting'),running:t('con.live'),stopping:t('top.stopping'),stopped:t('top.offline')}[state.status||'stopped']||t('top.offline'); }
   if(typeof refreshConsoleChrome==='function')refreshConsoleChrome();
   // P0.1: disable Start when no folder / no runnable jar, highlight welcome card
-  const isNat=f.engineType==='native'||!!f.nativeBinary||(f.target&&f.target.software==='pumpkin');
+  const isNat=f.engineType==='native'||!!f.nativeBinary||(f.target&&(f.target.software==='pumpkin'||f.target.software==='horizon'));
   const isPumpkin=(f.target&&f.target.software==='pumpkin')||(f.nativeBinary&&/pumpkin/i.test(f.nativeBinary))||f.hasPumpkinConfig;
   const hasFolder=!!s.serverPath; const hasJar=!!(f.jar||f.launchScript||isNat); const startBtn=$('#startBtn'), stopBtn=$('#stopBtn'), welcomeCard=$('#welcomeCard');
   // 5.4.0: if the ACTIVE instance's folder is gone, Start is blocked with a specific hint.
@@ -266,7 +266,7 @@ function renderSetupSteps(){
   const card=$('#welcomeCard');if(card)card.classList.toggle('is-running',!!state.running);
   const s=state.settings||{},f=state.files||{},j=state.java||{};
   const base=s.serverPath?s.serverPath.split(/[\\/]/).filter(Boolean).pop():'';
-  const isNat=f.engineType==='native'||!!f.nativeBinary||(f.target&&f.target.software==='pumpkin');
+  const isNat=f.engineType==='native'||!!f.nativeBinary||(f.target&&(f.target.software==='pumpkin'||f.target.software==='horizon'));
   const isPumpkin=(f.target&&f.target.software==='pumpkin')||(f.nativeBinary&&/pumpkin/i.test(f.nativeBinary))||f.hasPumpkinConfig;
   const jar=f.jar||f.launchScript||f.nativeBinary;
   const jm=j.ok&&j.version?javaMajorOf(j.version):null;
@@ -391,7 +391,7 @@ function mcpConfigText(){
 async function copyMcpConfig(){try{await navigator.clipboard.writeText(mcpConfigText());toast(t('mcp.copied'),'success')}catch{toast('Copy failed','error')}}
 $('#mcpCopyConfig')?.addEventListener('click',copyMcpConfig);
 $('#mcpCopyConfig2')?.addEventListener('click',copyMcpConfig);
-// 3.3.0 remote access: reflect the toggles + show live status and the addresses to copy.
+// 3.3.0 / 15.0.0 remote access: reflect toggles, dual tokens, live clients, labeled addresses, and offline QR.
 function syncRemoteFields(s){
   s=s||state.settings||{};
   const en=$('#remoteEnabledInput');if(en)en.checked=!!s.remoteEnabled;
@@ -405,6 +405,18 @@ function syncRemoteFields(s){
   const st=$('#remoteStatus');
   if(st){st.textContent=m.running?t('remote.running',{p:m.port}):t('remote.stopped');st.style.color=m.running?'var(--success)':'var(--text-dim)'}
   const pill=$('#remotePill');if(pill){pill.textContent=m.running?t('mcp.live'):t('mcp.off');pill.className='mcp-pill'+(m.running?' on':'')}
+  const cb=$('#remoteClientsBadge');
+  if(cb){
+    const cnt=Number(m.clients||0);
+    cb.hidden=!m.running;
+    cb.textContent=t('remote.clients',{n:cnt});
+  }
+  const vi=$('#remoteViewerTokenInput');
+  if(vi){
+    vi.placeholder=(m.viewerTokenSet||s.hasRemoteViewerToken)?'••••••••••••':t('remote.viewerTokenNone');
+  }
+  const clr=$('#remoteViewerTokenClear');
+  if(clr)clr.disabled=!(m.viewerTokenSet||s.hasRemoteViewerToken);
   renderRemoteAddresses(m);
   updateRemoteWildWarn();
   resetRemoteToken();
@@ -421,23 +433,71 @@ function updateRemoteWildWarn(){
 ['remoteEnabledInput','remoteBindInput','remoteAllowInput'].forEach(id=>{const el=$('#'+id);if(el&&!el._wildWired){el._wildWired=true;el.addEventListener('input',updateRemoteWildWarn);el.addEventListener('change',updateRemoteWildWarn);}});
 function renderRemoteAddresses(m){
   const box=$('#remoteAddresses');if(!box)return;
-  const addrs=(m&&m.addresses)||[];
-  if(!m||!m.running||!addrs.length){box.innerHTML='';return}
-  box.innerHTML=addrs.map(a=>`<div class="remote-addr"><code>${esc(a)}</code><button class="text-btn" data-copy-addr="${esc(a)}">${esc(t('remote.copy'))}</button></div>`).join('');
+  const labeled=Array.isArray(m&&m.labeledAddresses)&&m.labeledAddresses.length
+    ? m.labeledAddresses
+    : ((m&&m.addresses)||[]).map(u=>({url:u,kind:u.includes('127.0.0.1')?'loopback':'lan',label:u.includes('127.0.0.1')?'Loopback':'LAN'}));
+  const qrPanel=$('#remoteQrPanel');
+  if(!m||!m.running||!labeled.length){
+    box.innerHTML='';
+    if(qrPanel)qrPanel.hidden=true;
+    return;
+  }
+  const tagText=k=>k==='tailscale'?t('remote.tagTailscale'):(k==='loopback'?t('remote.tagLoopback'):t('remote.tagLan'));
+  box.innerHTML=labeled.map(a=>`<div class="remote-addr"><span class="remote-addr-left"><span class="remote-addr-tag ${esc(a.kind||'lan')}">${esc(tagText(a.kind))}</span><code>${esc(a.url)}</code></span><button class="text-btn" data-copy-addr="${esc(a.url)}">${esc(t('remote.copy'))}</button></div>`).join('');
   box.querySelectorAll('[data-copy-addr]').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.dataset.copyAddr);toast(t('remote.copied'),'success')}catch{toast(b.dataset.copyAddr)}});
+  // Populate QR address selector (prefer Tailscale -> LAN -> Loopback).
+  if(qrPanel){
+    qrPanel.hidden=false;
+    const sel=$('#remoteQrAddrSelect');
+    if(sel){
+      const prev=sel.value;
+      const ordered=[...labeled].sort((a,b)=>{
+        const rank=k=>k==='tailscale'?0:(k==='lan'?1:2);
+        return rank(a.kind)-rank(b.kind);
+      });
+      sel.innerHTML=ordered.map(a=>`<option value="${esc(a.url)}">${esc(tagText(a.kind))} — ${esc(a.url)}</option>`).join('');
+      if(prev&&ordered.some(a=>a.url===prev))sel.value=prev;
+    }
+    const roleSel=$('#remoteQrRoleSelect');
+    if(roleSel){
+      const hasViewer=!!(m.viewerTokenSet||(state.settings&&state.settings.hasRemoteViewerToken));
+      const vOpt=roleSel.querySelector('option[value="viewer"]');
+      if(vOpt)vOpt.disabled=!hasViewer;
+      if(!hasViewer&&roleSel.value==='viewer')roleSel.value='admin';
+    }
+    refreshRemoteQr();
+  }
 }
+async function refreshRemoteQr(){
+  const img=$('#remoteQrImg');const sel=$('#remoteQrAddrSelect');
+  if(!img||!sel||!sel.value||typeof window.observer.getRemoteQr!=='function')return;
+  const inc=!!$('#remoteQrIncludeToken')?.checked;
+  const role=$('#remoteQrRoleSelect')?.value==='viewer'?'viewer':'admin';
+  const warn=$('#remoteQrWarn');
+  if(warn)warn.hidden=!inc;
+  try{
+    const r=await window.observer.getRemoteQr({url:sel.value,includeToken:inc,role});
+    if(r&&r.ok&&r.dataUri){img.src=r.dataUri;img.hidden=false;}
+  }catch{}
+}
+$('#remoteQrAddrSelect')?.addEventListener('change',refreshRemoteQr);
+$('#remoteQrRoleSelect')?.addEventListener('change',refreshRemoteQr);
+$('#remoteQrIncludeToken')?.addEventListener('change',refreshRemoteQr);
 // 4.3.0: the remote token is fetched on demand and NEVER kept in state — refreshUI resets the field
 // to blank (masked placeholder) so it does not linger on screen after the user navigates away.
-function resetRemoteToken(){const i=$('#remoteTokenInput');if(i){i.value='';i.dataset.shown=''}}
+function resetRemoteToken(){
+  const i=$('#remoteTokenInput');if(i){i.value='';i.dataset.shown=''}
+  const v=$('#remoteViewerTokenInput');if(v){v.value='';v.dataset.shown=''}
+}
 $('#remoteTokenReveal')?.addEventListener('click',async()=>{
   const i=$('#remoteTokenInput');if(!i)return;
-  if(i.dataset.shown){resetRemoteToken();return}
-  const r=await window.observer.getRemoteToken();
+  if(i.dataset.shown){i.value='';i.dataset.shown='';return}
+  const r=await window.observer.getRemoteToken({role:'admin'});
   if(r&&r.ok&&r.token){i.value=r.token;i.dataset.shown='1'}
   else toast(t('remote.tokenNone'),'error');
 });
 $('#remoteTokenCopy')?.addEventListener('click',async()=>{
-  const r=await window.observer.getRemoteToken();
+  const r=await window.observer.getRemoteToken({role:'admin'});
   if(r&&r.ok&&r.token){try{await navigator.clipboard.writeText(r.token);toast(t('remote.tokenCopied'),'success')}catch{toast(t('remote.tokenCopyFail'),'error')}}
   else toast(t('remote.tokenNone'),'error');
 });
@@ -447,6 +507,30 @@ $('#remoteTokenRotate')?.addEventListener('click',async()=>{
   if(!r||!r.ok)return toast(friendlyError(r&&r.error),'error');
   state={...state,remote:r.remote??state.remote};resetRemoteToken();markSettingsSaved();refreshUI();
   toast(t('remote.tokenRotated'),'success');
+});
+$('#remoteViewerTokenReveal')?.addEventListener('click',async()=>{
+  const i=$('#remoteViewerTokenInput');if(!i)return;
+  if(i.dataset.shown){i.value='';i.dataset.shown='';return}
+  const r=await window.observer.getRemoteToken({role:'viewer'});
+  if(r&&r.ok&&r.token){i.value=r.token;i.dataset.shown='1'}
+  else toast(t('remote.viewerTokenNone'),'error');
+});
+$('#remoteViewerTokenCopy')?.addEventListener('click',async()=>{
+  const r=await window.observer.getRemoteToken({role:'viewer'});
+  if(r&&r.ok&&r.token){try{await navigator.clipboard.writeText(r.token);toast(t('remote.tokenCopied'),'success')}catch{toast(t('remote.tokenCopyFail'),'error')}}
+  else toast(t('remote.viewerTokenNone'),'error');
+});
+$('#remoteViewerTokenRotate')?.addEventListener('click',async()=>{
+  const r=await window.observer.saveSettings({...getSettings(),rotateRemoteViewerToken:true});
+  if(!r||!r.ok)return toast(friendlyError(r&&r.error),'error');
+  state={...state,remote:r.remote??state.remote};resetRemoteToken();markSettingsSaved();refreshUI();
+  toast(t('remote.viewerTokenRotated'),'success');
+});
+$('#remoteViewerTokenClear')?.addEventListener('click',async()=>{
+  const r=await window.observer.saveSettings({...getSettings(),clearRemoteViewerToken:true});
+  if(!r||!r.ok)return toast(friendlyError(r&&r.error),'error');
+  state={...state,remote:r.remote??state.remote};resetRemoteToken();markSettingsSaved();refreshUI();
+  toast(t('remote.viewerTokenCleared'),'success');
 });
 $('#remoteOpenDoc')?.addEventListener('click',()=>{try{window.observer.marketOpenExternal('https://github.com/Kag4286/ObserverLauncher/blob/main/docs/remote.md')}catch{}});
 $('#remoteOpenDashboard')?.addEventListener('click',()=>{try{window.observer.openRemoteDashboard()}catch{}});
@@ -468,7 +552,7 @@ $$('.backup-chip-row .filter-chip').forEach(chip=>chip.onclick=()=>{
   $('#autoBackupMinutesInput').value=v;syncBackupChips(Number(v));
 });
 $('#autoBackupCustomInput')?.addEventListener('input',()=>{$('#autoBackupMinutesInput').value=Number($('#autoBackupCustomInput').value)||0});
-function getSettings(){return{serverPath:$('#serverFolderInput').value.trim(),javaPath:$('#javaPathInput').value.trim(),playitPath:$('#playitPathInput').value.trim(),pinggyPath:$('#pinggyPathInput').value.trim(),curseforgeApiKey:($('#cfKeyInput')?.value||'').trim(),autoTunnel:$('#autoTunnelInput')?.checked||false,memoryMin:Number($('#memoryMinInput').value)||2,memoryMax:Number($('#memoryMaxInput').value)||6,jvmArgs:$('#jvmArgsInput').value.trim(),autoEula:$('#autoEulaInput').checked,autoRestart:$('#autoRestartInput').checked,autoRestartMaxAttempts:Number($('#autoRestartMaxAttemptsInput').value)||3,autoRestartDelaySeconds:Number($('#autoRestartDelaySecondsInput').value)||5,autoBackupMinutes:Number($('#autoBackupMinutesInput').value)||0,backupRetention:Number($('#backupRetentionInput').value)||10,scheduleEnabled:$('#scheduleEnabledInput').checked,scheduleStartTime:$('#scheduleStartInput').value||'',scheduleStopTime:$('#scheduleStopInput').value||'',scheduleRestartTime:$('#scheduleRestartInput')?.value||'',scheduleCountdownSec:Number($('#scheduleCountdownSelect')?.value??60),scheduleSkipCountdownIfEmpty:$('#scheduleSkipEmptyInput')?$('#scheduleSkipEmptyInput').checked:true,scheduleRules:_scheduleRulesDraft.map(r=>({...r})),scheduleDays:$$('#scheduleDaysRow .filter-chip.active').map(b=>Number(b.dataset.day)),mcpEnabled:$('#mcpEnabledInput').checked,mcpAutoAllowWrite:$('#mcpAutoWriteInput').checked,mcpReadOnly:$('#mcpReadOnlyInput')?.checked||false,remoteEnabled:$('#remoteEnabledInput')?.checked||false,remoteReadOnly:$('#remoteReadOnlyInput')?.checked||false,remoteAllow:($('#remoteAllowInput')?.value||'').trim(),remotePort:Number($('#remotePortInput')?.value)||0,remoteBind:($('#remoteBindInput')?.value||'').trim(),remoteAllowedHosts:($('#remoteAllowedHostsInput')?.value||'').trim(),motionLevel:$('#motionLevelSelect')?.value||'full',updatePolicy:$('#updatePolicySelect')?.value||'ask',webhookUrl:($('#webhookUrlInput')?.value||'').trim(),webhookEvents:$$('#webhookEvents input[data-wh-event]:checked').map(x=>x.dataset.whEvent),webhookFormat:($('#webhookFormatSelect')?.value||'discord'),webhookUsername:($('#webhookUsernameInput')?.value||'').trim(),webhookCrashMention:($('#webhookCrashMentionInput')?.value||'').trim(),webhookPlayerAvatars:$('#webhookPlayerAvatarsInput')?$('#webhookPlayerAvatarsInput').checked:true,discordRpcEnabled:$('#discordRpcEnabledInput')?.checked||false,discordRpcClientId:($('#discordRpcClientIdInput')?.value||'').trim(),discordRpcShowIdle:$('#discordRpcShowIdleInput')?.checked||false,discordRpcShowServerName:$('#discordRpcShowServerNameInput')?$('#discordRpcShowServerNameInput').checked:true,discordRpcShowPlayers:$('#discordRpcShowPlayersInput')?$('#discordRpcShowPlayersInput').checked:true,prometheusEnabled:$('#prometheusEnabledInput')?.checked||false,prometheusPort:Number(($('#prometheusPortInput')?.value||'').replace(/[^0-9]/g,''))||0,beginnerMode:$('#beginnerModeInput')?.checked||false,worldmapCheatMode:$('#worldmapCheatModeInput')?.checked||false,themePreset:state.settings?.themePreset||'obsidian',themeAccent:state.settings?.themeAccent||'',themeTint:!!($('#themeTintInput')?$('#themeTintInput').checked:state.settings?.themeTint),themeWallpaper:state.settings?.themeWallpaper||'',themeWallpaperBlur:Number($('#themeWpBlur')?.value??state.settings?.themeWallpaperBlur??8),themeWallpaperDim:Number($('#themeWpDim')?.value??state.settings?.themeWallpaperDim??72),locale:$('#languageSelect').value}}
+function getSettings(){return{serverPath:$('#serverFolderInput').value.trim(),javaPath:$('#javaPathInput').value.trim(),playitPath:$('#playitPathInput').value.trim(),pinggyPath:$('#pinggyPathInput').value.trim(),curseforgeApiKey:($('#cfKeyInput')?.value||'').trim(),autoTunnel:$('#autoTunnelInput')?.checked||false,memoryMin:(typeof window.getRamInputGB==='function'?window.getRamInputGB('memoryMinInput',state.settings?.memoryMin??2):(Number($('#memoryMinInput').value)||2)),memoryMax:(typeof window.getRamInputGB==='function'?window.getRamInputGB('memoryMaxInput',state.settings?.memoryMax??6):(Number($('#memoryMaxInput').value)||6)),jvmArgs:$('#jvmArgsInput').value.trim(),autoEula:$('#autoEulaInput').checked,autoRestart:$('#autoRestartInput').checked,autoRestartMaxAttempts:Number($('#autoRestartMaxAttemptsInput').value)||3,autoRestartDelaySeconds:Number($('#autoRestartDelaySecondsInput').value)||5,autoBackupMinutes:Number($('#autoBackupMinutesInput').value)||0,backupRetention:Number($('#backupRetentionInput').value)||10,scheduleEnabled:$('#scheduleEnabledInput').checked,scheduleStartTime:$('#scheduleStartInput').value||'',scheduleStopTime:$('#scheduleStopInput').value||'',scheduleRestartTime:$('#scheduleRestartInput')?.value||'',scheduleCountdownSec:Number($('#scheduleCountdownSelect')?.value??60),scheduleSkipCountdownIfEmpty:$('#scheduleSkipEmptyInput')?$('#scheduleSkipEmptyInput').checked:true,scheduleRules:_scheduleRulesDraft.map(r=>({...r})),scheduleDays:$$('#scheduleDaysRow .filter-chip.active').map(b=>Number(b.dataset.day)),mcpEnabled:$('#mcpEnabledInput').checked,mcpAutoAllowWrite:$('#mcpAutoWriteInput').checked,mcpReadOnly:$('#mcpReadOnlyInput')?.checked||false,remoteEnabled:$('#remoteEnabledInput')?.checked||false,remoteReadOnly:$('#remoteReadOnlyInput')?.checked||false,remoteAllow:($('#remoteAllowInput')?.value||'').trim(),remotePort:Number($('#remotePortInput')?.value)||0,remoteBind:($('#remoteBindInput')?.value||'').trim(),remoteAllowedHosts:($('#remoteAllowedHostsInput')?.value||'').trim(),motionLevel:$('#motionLevelSelect')?.value||'full',updatePolicy:$('#updatePolicySelect')?.value||'ask',webhookUrl:($('#webhookUrlInput')?.value||'').trim(),webhookEvents:$$('#webhookEvents input[data-wh-event]:checked').map(x=>x.dataset.whEvent),webhookFormat:($('#webhookFormatSelect')?.value||'discord'),webhookUsername:($('#webhookUsernameInput')?.value||'').trim(),webhookCrashMention:($('#webhookCrashMentionInput')?.value||'').trim(),webhookPlayerAvatars:$('#webhookPlayerAvatarsInput')?$('#webhookPlayerAvatarsInput').checked:true,discordRpcEnabled:$('#discordRpcEnabledInput')?.checked||false,discordRpcClientId:($('#discordRpcClientIdInput')?.value||'').trim(),discordRpcShowIdle:$('#discordRpcShowIdleInput')?.checked||false,discordRpcShowServerName:$('#discordRpcShowServerNameInput')?$('#discordRpcShowServerNameInput').checked:true,discordRpcShowPlayers:$('#discordRpcShowPlayersInput')?$('#discordRpcShowPlayersInput').checked:true,prometheusEnabled:$('#prometheusEnabledInput')?.checked||false,prometheusPort:Number(($('#prometheusPortInput')?.value||'').replace(/[^0-9]/g,''))||0,beginnerMode:$('#beginnerModeInput')?.checked||false,worldmapCheatMode:$('#worldmapCheatModeInput')?.checked||false,themePreset:state.settings?.themePreset||'obsidian',themeAccent:state.settings?.themeAccent||'',themeTint:!!($('#themeTintInput')?$('#themeTintInput').checked:state.settings?.themeTint),themeWallpaper:state.settings?.themeWallpaper||'',themeWallpaperBlur:Number($('#themeWpBlur')?.value??state.settings?.themeWallpaperBlur??8),themeWallpaperDim:Number($('#themeWpDim')?.value??state.settings?.themeWallpaperDim??72),locale:$('#languageSelect').value}}
 // Launcher settings polish: an "unsaved changes" dot on Apply, a folder health line and a live
 // preview of the exact command line the launcher will run for this server.
 let settingsDirty=false;
@@ -717,9 +801,10 @@ function renderJvmPreview(){
   const savedJava=String(s.javaPath||'').trim();
   const displayJava=formJava?(normJavaPath(formJava)===normJavaPath(savedJava)?((state.java&&state.java.path)||formJava):formJava):((normJavaPath(savedJava)==='')&&state.java&&state.java.path?state.java.path:'java');
   const custom=String($('#jvmArgsInput')?.value??s.jvmArgs??'').trim();
-  const minMem=Number($('#memoryMinInput')?.value)||s.memoryMin||2;
-  const maxMem=Number($('#memoryMaxInput')?.value)||s.memoryMax||6;
-  const args=custom?custom:`-Xms${minMem}G -Xmx${maxMem}G`;
+  const minMem=(typeof getRamInputGB==='function'?getRamInputGB('memoryMinInput',s.memoryMin||2):(Number($('#memoryMinInput')?.value)||s.memoryMin||2));
+  const maxMem=(typeof getRamInputGB==='function'?getRamInputGB('memoryMaxInput',s.memoryMax||6):(Number($('#memoryMaxInput')?.value)||s.memoryMax||6));
+  const fmtRamFlag=(flag,gb)=>Number.isInteger(gb)?`-${flag}${gb}G`:`-${flag}${Math.max(128,Math.round(gb*1024))}M`;
+  const args=custom?custom:`${fmtRamFlag('Xms',minMem)} ${fmtRamFlag('Xmx',maxMem)}`;
   el.hidden=false;
   el.textContent=`${displayJava} ${args} -jar ${jar}${/velocity/i.test(jar)?'':' nogui'}`;
 }

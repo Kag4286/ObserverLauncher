@@ -2,10 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0C0D0F">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'">
 <meta name="robots" content="noindex">
 <title>ObserverLauncher - Remote</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="./ui/icon.svg">
 <link rel="stylesheet" href="./ui/style.css">
 </head>
 <body>
@@ -15,6 +19,7 @@
     <b>ObserverLauncher</b>
     <span class="muted" data-i18n="title">Remote</span>
     <span class="stream-badge" id="streamBadge" hidden>Live</span>
+    <span class="pill role-pill" id="roleBadge" hidden>Viewer</span>
   </div>
   <div class="top-right">
     <select id="langSel" class="sel" title="Language" aria-label="Language selector"></select>
@@ -22,10 +27,23 @@
   </div>
 </header>
 
+<nav class="tab-bar" id="tabBar" hidden aria-label="Remote sections">
+  <button class="tab-btn active" type="button" data-tab="overview" data-i18n="tabOverview">Overview</button>
+  <button class="tab-btn" type="button" data-tab="console" data-i18n="consoleTitle">Console</button>
+  <button class="tab-btn" type="button" data-tab="players"><span data-i18n="playersTitle">Players</span> <span class="tab-count" id="playerCount">0</span></button>
+  <button class="tab-btn" type="button" data-tab="backups" data-i18n="backupsTitle">Backups</button>
+  <button class="tab-btn" type="button" data-tab="config" data-i18n="tabConfig">Config</button>
+  <button class="tab-btn" type="button" data-tab="content" data-i18n="tabContent">Content</button>
+</nav>
+
 <main id="app" hidden>
-  <section class="row-cards">
+  <!-- TAB 1: OVERVIEW -->
+  <section class="tab-pane active" id="pane-overview" data-pane="overview">
     <div class="card">
-      <div class="card-head"><h2 data-i18n="status">Status</h2><span class="pill" id="statePill">-</span></div>
+      <div class="card-head">
+        <h2 data-i18n="status">Status</h2>
+        <span class="pill" id="statePill">-</span>
+      </div>
       <dl class="kv" id="statusKv"></dl>
       <div class="metrics-bar" id="metricsBar" hidden>
         <div class="m-chip"><span class="m-lbl" data-i18n="tps">TPS</span><b id="mTps">—</b></div>
@@ -36,7 +54,20 @@
           <div class="m-ram-track"><div class="m-ram-fill" id="mRamFill" style="width:0%"></div></div>
         </div>
       </div>
-      <!-- Actions are shown only when Read-only is OFF (same gate as the command box). -->
+      <div class="spark-grid" id="sparkGrid" hidden>
+        <div class="spark-box">
+          <div class="spark-head"><span data-i18n="tps">TPS</span><span class="mono muted" id="sparkTpsNow">—</span></div>
+          <svg id="sparkTps" class="spark-svg" viewBox="0 0 180 44" preserveAspectRatio="none" aria-hidden="true"></svg>
+        </div>
+        <div class="spark-box">
+          <div class="spark-head"><span data-i18n="cpu">CPU</span><span class="mono muted" id="sparkCpuNow">—</span></div>
+          <svg id="sparkCpu" class="spark-svg" viewBox="0 0 180 44" preserveAspectRatio="none" aria-hidden="true"></svg>
+        </div>
+        <div class="spark-box">
+          <div class="spark-head"><span data-i18n="ram">RAM</span><span class="mono muted" id="sparkRamNow">—</span></div>
+          <svg id="sparkRam" class="spark-svg" viewBox="0 0 180 44" preserveAspectRatio="none" aria-hidden="true"></svg>
+        </div>
+      </div>
       <div class="actions" id="actions" hidden>
         <button class="btn primary" id="actStart" data-i18n="start">Start</button>
         <button class="btn danger" id="actStop" data-i18n="stop">Stop</button>
@@ -44,8 +75,46 @@
         <button class="btn" id="actRestart" data-i18n="restart">Restart</button>
       </div>
     </div>
+  </section>
+
+  <!-- TAB 2: CONSOLE -->
+  <section class="tab-pane" id="pane-console" data-pane="console">
     <div class="card">
-      <div class="card-head"><h2 data-i18n="playersTitle">Players</h2><span class="badge" id="playerCount">0</span></div>
+      <div class="card-head">
+        <h2 data-i18n="consoleTitle">Console</h2>
+        <div class="tools">
+          <div class="lvl-chips" id="logLevelChips">
+            <button type="button" class="chip active" data-lvl="all" data-i18n="lvlAll">All</button>
+            <button type="button" class="chip" data-lvl="info">INFO</button>
+            <button type="button" class="chip" data-lvl="warn">WARN</button>
+            <button type="button" class="chip" data-lvl="error">ERR</button>
+          </div>
+          <input class="field field-sm" id="logFilter" type="search" autocomplete="off" placeholder="Filter logs…" aria-label="Filter console output">
+          <button class="btn ghost btn-sm" id="pauseLogBtn" type="button" data-i18n="pause">Pause</button>
+          <button class="btn ghost btn-sm" id="downloadLogBtn" type="button" data-i18n="downloadLog">Download</button>
+          <button class="btn ghost btn-sm" id="clearLogBtn" type="button" data-i18n="clear">Clear</button>
+          <label class="chk"><input type="checkbox" id="autoRefresh" checked> <span data-i18n="autoRefresh">Auto</span></label>
+          <button class="btn btn-sm" id="refreshBtn" type="button" data-i18n="refresh">Refresh</button>
+        </div>
+      </div>
+      <div class="console" id="console" role="log" aria-live="polite"></div>
+    </div>
+    <div class="card" id="cmdCard" hidden>
+      <div class="card-head"><h2 data-i18n="commandTitle">Command</h2><span class="muted" data-i18n="commandHint">Single line</span></div>
+      <form class="cmd-row" id="cmdForm">
+        <input class="field" id="cmdInput" autocomplete="off" spellcheck="false" placeholder="/list" aria-label="Server console command">
+        <button class="btn primary" type="submit" data-i18n="send">Send</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- TAB 3: PLAYERS -->
+  <section class="tab-pane" id="pane-players" data-pane="players">
+    <div class="card">
+      <div class="card-head">
+        <h2 data-i18n="playersTitle">Players</h2>
+        <span class="pill" id="playerCountInline">0</span>
+      </div>
       <div id="players"></div>
       <form class="wl-row" id="wlForm" hidden>
         <input class="field" id="wlInput" autocomplete="off" spellcheck="false" placeholder="Player name" aria-label="Add player to whitelist">
@@ -54,35 +123,62 @@
     </div>
   </section>
 
-  <section class="card">
-    <div class="card-head">
-      <h2 data-i18n="consoleTitle">Console</h2>
-      <div class="tools">
-        <input class="field field-sm" id="logFilter" type="search" autocomplete="off" placeholder="Filter logs…" aria-label="Filter console output">
-        <button class="btn ghost btn-sm" id="clearLogBtn" type="button" data-i18n="clear">Clear</button>
-        <label class="chk"><input type="checkbox" id="autoRefresh" checked> <span data-i18n="autoRefresh">Auto</span></label>
-        <button class="btn" id="refreshBtn" type="button" data-i18n="refresh">Refresh</button>
+  <!-- TAB 4: BACKUPS -->
+  <section class="tab-pane" id="pane-backups" data-pane="backups">
+    <div class="card" id="backupsCard">
+      <div class="card-head">
+        <h2 data-i18n="backupsTitle">Backups</h2>
+        <div class="tools">
+          <button class="btn primary btn-sm" id="createBackupBtn" type="button" hidden data-i18n="createBackup">World backup</button>
+          <button class="btn btn-sm" id="createFullBackupBtn" type="button" hidden data-i18n="createFullBackup">Full snapshot</button>
+        </div>
       </div>
+      <div id="dimsStrip" class="dims-strip" hidden></div>
+      <div id="backupsList" class="bk-list"></div>
     </div>
-    <div class="console" id="console" role="log" aria-live="polite"></div>
   </section>
 
-  <section class="card" id="cmdCard" hidden>
-    <div class="card-head"><h2 data-i18n="commandTitle">Command</h2><span class="muted" data-i18n="commandHint">Single line</span></div>
-    <form class="cmd-row" id="cmdForm">
-      <input class="field" id="cmdInput" autocomplete="off" spellcheck="false" placeholder="/list" aria-label="Server console command">
-      <button class="btn primary" type="submit" data-i18n="send">Send</button>
-    </form>
+  <!-- TAB 5: CONFIG -->
+  <section class="tab-pane" id="pane-config" data-pane="config">
+    <div class="card">
+      <div class="card-head">
+        <h2 data-i18n="tabConfig">Config</h2>
+        <div class="tools">
+          <input class="field field-sm" id="propFilter" type="search" autocomplete="off" placeholder="Filter keys…" aria-label="Filter server properties">
+          <button class="btn btn-sm" id="reloadPropsBtn" type="button" data-i18n="refresh">Refresh</button>
+          <button class="btn primary btn-sm" id="savePropsBtn" type="button" hidden disabled data-i18n="save">Save</button>
+        </div>
+      </div>
+      <p class="muted prop-hint" id="propHint" hidden data-i18n="propRestartHint">Changes apply after restarting the server.</p>
+      <div id="propsList" class="prop-list"></div>
+    </div>
   </section>
 
-  <section class="card" id="backupsCard">
-    <div class="card-head">
-      <h2 data-i18n="backupsTitle">Backups</h2>
-      <button class="btn primary btn-sm" id="createBackupBtn" type="button" hidden data-i18n="createBackup">Create backup</button>
+  <!-- TAB 6: CONTENT -->
+  <section class="tab-pane" id="pane-content" data-pane="content">
+    <div class="card">
+      <div class="card-head">
+        <h2 data-i18n="tabContent">Content</h2>
+        <div class="tools">
+          <button class="btn btn-sm" id="checkUpdatesBtn" type="button" data-i18n="checkUpdates">Check updates</button>
+          <button class="btn ghost btn-sm" id="reloadContentBtn" type="button" data-i18n="refresh">Refresh</button>
+        </div>
+      </div>
+      <div id="contentUpdatesBox" class="upd-banner" hidden></div>
+      <div id="contentList" class="content-list"></div>
     </div>
-    <div id="backupsList" class="bk-list"></div>
   </section>
 </main>
+
+<!-- Mobile bottom tab bar (<760px) -->
+<nav class="bottom-nav" id="bottomNav" hidden aria-label="Mobile navigation">
+  <button class="bnav-btn active" type="button" data-tab="overview" data-i18n="tabOverview">Overview</button>
+  <button class="bnav-btn" type="button" data-tab="console" data-i18n="consoleTitle">Console</button>
+  <button class="bnav-btn" type="button" data-tab="players" data-i18n="playersTitle">Players</button>
+  <button class="bnav-btn" type="button" data-tab="backups" data-i18n="backupsTitle">Backups</button>
+  <button class="bnav-btn" type="button" data-tab="config" data-i18n="tabConfig">Config</button>
+  <button class="bnav-btn" type="button" data-tab="content" data-i18n="tabContent">Content</button>
+</nav>
 
 <div class="overlay" id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
   <form class="gate" id="gateForm">
@@ -97,6 +193,7 @@
 <div class="overlay dlg-overlay" id="confirmDlg" hidden role="dialog" aria-modal="true" aria-labelledby="confirmMsg">
   <div class="gate confirm-box">
     <p id="confirmMsg" class="confirm-msg"></p>
+    <input class="field" id="confirmInput" hidden autocomplete="off" spellcheck="false" placeholder="">
     <div class="confirm-actions">
       <button class="btn ghost" id="confirmCancel" type="button" data-i18n="cancel">Cancel</button>
       <button class="btn primary" id="confirmOk" type="button" data-i18n="confirm">Confirm</button>

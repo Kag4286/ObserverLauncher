@@ -541,8 +541,8 @@ $('#saveSettings').onclick=()=>withBusy($('#saveSettings'),async()=>{
   if(!next.serverPath && state.settings.serverPath){ if(folderInput){ folderInput.style.borderColor='var(--danger)'; folderInput.focus(); } return toast(t('set.errFolderReq'),'error'); }
   const isNatSave=state.files?.engineType==='native'||!!state.files?.nativeBinary||(state.files?.target&&state.files.target.software==='pumpkin');
   if(!isNatSave && next.memoryMax < next.memoryMin) return toast(t('set.errMemOrder'),'error');
-  if(!isNatSave && next.memoryMax>32) return toast(t('set.errMemHigh'),'error');
-  if(!isNatSave && next.memoryMin<1) return toast(t('set.errMemMin'),'error');
+  if(!isNatSave && next.memoryMax>64) return toast(t('set.errMemHigh'),'error');
+  if(!isNatSave && next.memoryMin<0.5) return toast(t('set.errMemMin'),'error');
   if(!isNatSave && next.jvmArgs && next.jvmArgs.length>2000) return toast(t('set.errJvmLong'),'error');
   if(!isNatSave && next.jvmArgs && /["'<>|]/.test(next.jvmArgs)) return toast(t('set.errJvmChars'),'error');
   if(!isNatSave && state.java?.arch==='32-bit' && next.memoryMax>2) return toast(t('set.errJava32'),'error');
@@ -562,12 +562,63 @@ $('#saveSettings').onclick=()=>withBusy($('#saveSettings'),async()=>{
   if(r.mcp&&r.mcp.running)toast(t('mcp.running',{p:r.mcp.port}),'success');
   toast(isNatSave?t('toast.settingsSaved'):r.java?.ok?t('toast.settingsSavedJava',{v:r.java.version}):t('toast.settingsSavedNoJava'),'success');
 });
+let _ramUnit=(typeof localStorage!=='undefined'&&localStorage.getItem('olRamUnit')==='mb')?'mb':'gb';
+function parseRamTextToGB(raw,unit){
+  const s=String(raw==null?'':raw).trim().replace(',','.');
+  if(!s)return NaN;
+  const m=s.match(/^(\d+(?:\.\d+)?)\s*(mb|m|gb|g)?$/i);
+  if(!m)return NaN;
+  const num=Number(m[1]);
+  if(!Number.isFinite(num)||num<=0)return NaN;
+  const suf=(m[2]||'').toLowerCase();
+  const isMb=suf==='mb'||suf==='m'||(!suf&&(unit||_ramUnit)==='mb');
+  const gb=isMb?(num/1024):num;
+  return Math.round(gb*1024)/1024;
+}
+function formatGBForUnit(gb,unit){
+  const n=Number(gb);
+  if(!Number.isFinite(n)||n<=0)return '';
+  if((unit||_ramUnit)==='mb')return String(Math.round(n*1024));
+  const rounded=Math.round(n*100)/100;
+  return String(rounded);
+}
+function getRamInputGB(id,fallback){
+  const el=document.getElementById(id);
+  const parsed=parseRamTextToGB(el?.value,_ramUnit);
+  return Number.isFinite(parsed)?parsed:fallback;
+}
+function setRamInputGB(id,gb){
+  const el=document.getElementById(id);
+  if(!el)return;
+  el.value=formatGBForUnit(gb,_ramUnit);
+}
+function setRamUnit(unit){
+  const next=unit==='mb'?'mb':'gb';
+  if(next===_ramUnit)return;
+  const curMin=getRamInputGB('memoryMinInput',state.settings?.memoryMin??2);
+  const curMax=getRamInputGB('memoryMaxInput',state.settings?.memoryMax??6);
+  _ramUnit=next;
+  try{localStorage.setItem('olRamUnit',_ramUnit);}catch{}
+  setRamInputGB('memoryMinInput',curMin);
+  setRamInputGB('memoryMaxInput',curMax);
+  $$('#ramUnitToggle [data-ram-unit]').forEach(b=>b.classList.toggle('active',b.dataset.ramUnit===_ramUnit));
+  syncRamVisuals(false);
+}
+window.getRamInputGB=getRamInputGB;
+window.setRamInputGB=setRamInputGB;
+window.parseRamTextToGB=parseRamTextToGB;
+window.setRamUnit=setRamUnit;
+$$('#ramUnitToggle [data-ram-unit]').forEach(b=>{
+  b.classList.toggle('active',b.dataset.ramUnit===_ramUnit);
+  b.addEventListener('click',()=>setRamUnit(b.dataset.ramUnit));
+});
 function validateMemJvm(next){
-  const isNat=state.files?.engineType==='native'||!!state.files?.nativeBinary||(state.files?.target&&state.files.target.software==='pumpkin');
+  const isNat=state.files?.engineType==='native'||!!state.files?.nativeBinary||(state.files?.target&&(state.files.target.software==='pumpkin'||state.files.target.software==='horizon'));
   if(isNat)return null;
+  if(!Number.isFinite(next.memoryMin)||!Number.isFinite(next.memoryMax)) return t('set.errMemMin');
   if(next.memoryMax < next.memoryMin) return t('set.errMemOrder');
-  if(next.memoryMax>32) return t('set.errMemHigh');
-  if(next.memoryMin<1) return t('set.errMemMin');
+  if(next.memoryMax>64) return t('set.errMemHigh');
+  if(next.memoryMin<0.5) return t('set.errMemMin');
   if(next.jvmArgs && next.jvmArgs.length>2000) return t('set.errJvmLong');
   if(next.jvmArgs && /["'<>|]/.test(next.jvmArgs)) return t('set.errJvmChars');
   if(state.java?.arch==='32-bit' && next.memoryMax>2) return t('set.errJava32');
@@ -575,15 +626,22 @@ function validateMemJvm(next){
 }
 function syncRamVisuals(syncArgs){
   const minEl=$('#memoryMinInput'), maxEl=$('#memoryMaxInput'), slider=$('#ramSlider'), lock=$('#ramLockSame'), jvmEl=$('#jvmArgsInput');
-  const min=Number(minEl?.value)||2;
-  const max=Number(maxEl?.value)||6;
+  const parsedMin=parseRamTextToGB(minEl?.value,_ramUnit);
+  const parsedMax=parseRamTextToGB(maxEl?.value,_ramUnit);
+  const min=Number.isFinite(parsedMin)?parsedMin:(state.settings?.memoryMin??2);
+  const max=Number.isFinite(parsedMax)?parsedMax:(state.settings?.memoryMax??6);
   const sys=Number(state.systemMemoryGB)||0;
   if(slider){
     const sliderMax=sys>0?Math.max(4,Math.min(64,Math.floor(sys))):16;
+    slider.min='0.5';
+    slider.step='0.5';
     slider.max=String(sliderMax);
-    slider.value=String(Math.min(sliderMax,Math.max(1,max)));
+    if(Number.isFinite(parsedMax)){
+      const snapped=Math.round(Math.min(sliderMax,Math.max(0.5,parsedMax))*2)/2;
+      slider.value=String(snapped);
+    }
   }
-  if(syncArgs&&jvmEl&&jvmEl.value.trim()){
+  if(syncArgs&&jvmEl&&jvmEl.value.trim()&&Number.isFinite(parsedMin)&&Number.isFinite(parsedMax)){
     const nextArgs=syncXmsXmxInArgs(jvmEl.value,min,max);
     if(nextArgs!==jvmEl.value) jvmEl.value=nextArgs;
   }
@@ -595,7 +653,9 @@ function syncRamVisuals(syncArgs){
     const pct=sys>0?Math.min(100,Math.round((max/sys)*100)):Math.min(100,Math.round((max/16)*100));
     fill.style.width=pct+'%';
     fill.className='ram-meter-fill '+(info.level==='bad'?'bad':info.level==='warn'?'warn':'');
-    mTxt.textContent=sys>0?t('ram.meter',{m:max,s:sys,p:pct}):`${min}–${max} GB`;
+    const dispMax=Math.round(max*100)/100;
+    const dispMin=Math.round(min*100)/100;
+    mTxt.textContent=sys>0?t('ram.meter',{m:dispMax,s:sys,p:pct}):`${dispMin}–${dispMax} GB`;
   }
   if(mWarn){
     const warnKey=info.warnings.includes('ram_crit')?'ram.warnCrit':info.warnings.includes('ram_tight')?'ram.warnTight':'';
@@ -606,7 +666,7 @@ function syncRamVisuals(syncArgs){
   $$('#ramPresets .ram-preset').forEach(b=>{
     const gb=Number(b.dataset.ram)||0;
     b.disabled=sys>0&&gb>sys;
-    b.classList.toggle('active',min===gb&&max===gb);
+    b.classList.toggle('active',Math.abs(min-gb)<0.01&&Math.abs(max-gb)<0.01);
   });
   $$('#jvmPresetRow [data-jvm-preset]').forEach(b=>{
     b.classList.toggle('active',!!info.activePreset&&b.dataset.jvmPreset===info.activePreset);
@@ -630,48 +690,60 @@ function syncRamVisuals(syncArgs){
       hBar.textContent='';
     }
   }
-  if(lock&&document.activeElement!==lock&&!lock.dataset.userTouched){
-    lock.checked=(min===max);
+  if(lock&&document.activeElement!==lock&&!lock.dataset.userTouched&&document.activeElement!==minEl&&document.activeElement!==maxEl){
+    lock.checked=(Math.abs(min-max)<0.01);
   }
 }
 window.syncRamVisuals=syncRamVisuals;
 function syncRamOverviewDirty(){
   const btn=$('#saveRamOverview'); if(!btn) return;
   const s=state.settings||{};
-  const min=Number($('#memoryMinInput')?.value)||2;
-  const max=Number($('#memoryMaxInput')?.value)||6;
+  const min=getRamInputGB('memoryMinInput',s.memoryMin??2);
+  const max=getRamInputGB('memoryMaxInput',s.memoryMax??6);
   const jvm=String($('#jvmArgsInput')?.value||'').trim();
-  const dirty=(min!==(s.memoryMin??2))||(max!==(s.memoryMax??6))||(jvm!==String(s.jvmArgs||'').trim());
+  const dirty=(Math.abs(min-(s.memoryMin??2))>=0.001)||(Math.abs(max-(s.memoryMax??6))>=0.001)||(jvm!==String(s.jvmArgs||'').trim());
   btn.classList.toggle('dirty',dirty);
   syncRamVisuals(false);
 }
-$('#memoryMinInput')?.addEventListener('input',()=>{
-  const lock=$('#ramLockSame');
-  if(lock&&lock.checked&&$('#memoryMaxInput')) $('#memoryMaxInput').value=$('#memoryMinInput').value;
+function commitRamField(which){
+  const minEl=$('#memoryMinInput'), maxEl=$('#memoryMaxInput'), lock=$('#ramLockSame');
+  const el=which==='min'?minEl:maxEl;
+  const parsed=parseRamTextToGB(el?.value,_ramUnit);
+  if(!Number.isFinite(parsed)){
+    setRamInputGB(which==='min'?'memoryMinInput':'memoryMaxInput',which==='min'?(state.settings?.memoryMin??2):(state.settings?.memoryMax??6));
+    syncRamOverviewDirty();
+    return;
+  }
+  const clamped=Math.min(64,Math.max(0.5,parsed));
+  setRamInputGB(which==='min'?'memoryMinInput':'memoryMaxInput',clamped);
+  if(lock&&lock.checked){
+    setRamInputGB(which==='min'?'memoryMaxInput':'memoryMinInput',clamped);
+  }
   syncRamVisuals(true);
   try{renderJvmPreview();}catch{}
   syncRamOverviewDirty();
-});
-$('#memoryMaxInput')?.addEventListener('input',()=>{
-  const lock=$('#ramLockSame');
-  if(lock&&lock.checked&&$('#memoryMinInput')) $('#memoryMinInput').value=$('#memoryMaxInput').value;
-  syncRamVisuals(true);
-  try{renderJvmPreview();}catch{}
-  syncRamOverviewDirty();
-});
+}
+// Allow completely free typing/clearing mid-keystroke without snapping or clobbering the sibling field.
+$('#memoryMinInput')?.addEventListener('input',()=>{ syncRamOverviewDirty(); });
+$('#memoryMaxInput')?.addEventListener('input',()=>{ syncRamOverviewDirty(); });
+$('#memoryMinInput')?.addEventListener('blur',()=>{ commitRamField('min'); });
+$('#memoryMaxInput')?.addEventListener('blur',()=>{ commitRamField('max'); });
+$('#memoryMinInput')?.addEventListener('keydown',e=>{ if(e.key==='Enter'){ commitRamField('min'); $('#saveRamOverview')?.click(); } });
+$('#memoryMaxInput')?.addEventListener('keydown',e=>{ if(e.key==='Enter'){ commitRamField('max'); $('#saveRamOverview')?.click(); } });
 $('#ramSlider')?.addEventListener('input',e=>{
   const gb=Number(e.target.value)||4;
-  if($('#memoryMaxInput')) $('#memoryMaxInput').value=gb;
-  if($('#ramLockSame')?.checked&&$('#memoryMinInput')) $('#memoryMinInput').value=gb;
-  else if($('#memoryMinInput')&&Number($('#memoryMinInput').value)>gb) $('#memoryMinInput').value=gb;
+  setRamInputGB('memoryMaxInput',gb);
+  if($('#ramLockSame')?.checked) setRamInputGB('memoryMinInput',gb);
+  else if(getRamInputGB('memoryMinInput',gb)>gb) setRamInputGB('memoryMinInput',gb);
   syncRamVisuals(true);
   try{renderJvmPreview();}catch{}
   syncRamOverviewDirty();
 });
 $('#ramLockSame')?.addEventListener('change',e=>{
   e.target.dataset.userTouched='1';
-  if(e.target.checked&&$('#memoryMinInput')&&$('#memoryMaxInput')){
-    $('#memoryMinInput').value=$('#memoryMaxInput').value;
+  if(e.target.checked){
+    const max=getRamInputGB('memoryMaxInput',state.settings?.memoryMax??6);
+    setRamInputGB('memoryMinInput',max);
     syncRamVisuals(true);
     try{renderJvmPreview();}catch{}
     syncRamOverviewDirty();
@@ -679,14 +751,12 @@ $('#ramLockSame')?.addEventListener('change',e=>{
 });
 $('#jvmArgsInput')?.addEventListener('input',()=>{try{renderJvmPreview();}catch{} syncRamOverviewDirty();});
 $('#jvmArgsInput')?.addEventListener('change',syncRamOverviewDirty);
-// v6.0.0 G1: RAM presets. A click sets min=max=preset and marks the buttons active; the user still
-// presses Apply (we do not auto-save). A preset above the system RAM is disabled (cannot allocate it).
 $('#ramPresets')?.addEventListener('click',e=>{
   const b=e.target.closest('[data-ram]'); if(!b) return;
   const gb=Number(b.dataset.ram);
-  if(!Number.isFinite(gb)||gb<1) return;
-  if($('#memoryMinInput'))$('#memoryMinInput').value=gb;
-  if($('#memoryMaxInput'))$('#memoryMaxInput').value=gb;
+  if(!Number.isFinite(gb)||gb<0.5) return;
+  setRamInputGB('memoryMinInput',gb);
+  setRamInputGB('memoryMaxInput',gb);
   syncRamVisuals(true);
   try{ renderJvmPreview(); }catch{}
   syncRamOverviewDirty();
@@ -917,7 +987,7 @@ function applyJvmPreset(name){
   const lower=String(name||'').toLowerCase();
   const fn=JVM_PRESETS[lower];
   if(typeof fn!=='function'||!$('#jvmArgsInput'))return false;
-  const min=Number($('#memoryMinInput')?.value)||2, max=Number($('#memoryMaxInput')?.value)||6;
+  const min=getRamInputGB('memoryMinInput',state.settings?.memoryMin??2), max=getRamInputGB('memoryMaxInput',state.settings?.memoryMax??6);
   const jv=detectedJavaMajorForPresets();
   if((lower==='shenandoah'||lower==='zgc') && jv<17){
     toast(t('set.presetUnsupportedJava',{preset:t('set.preset.'+lower),v:jv}),'error');
@@ -937,7 +1007,7 @@ $('#jvmPresetRow')?.addEventListener('click',e=>{
   }
   const smart=e.target.closest('#smartJvmBtn');
   if(smart){
-    const min=Number($('#memoryMinInput')?.value)||2, max=Number($('#memoryMaxInput')?.value)||6;
+    const min=getRamInputGB('memoryMinInput',state.settings?.memoryMin??2), max=getRamInputGB('memoryMaxInput',state.settings?.memoryMax??6);
     const jv=detectedJavaMajorForPresets();
     const isModded=!!(state.files?.target?.loader && state.files.target.loader!=='vanilla');
     const pick=recommendJvmPreset({ maxGB: max, javaVersion: jv, isModded });
@@ -1550,19 +1620,26 @@ $('#bQuickBackupBtn')&&($('#bQuickBackupBtn').onclick=()=>withBusy($('#bQuickBac
   toast(t('toast.backupDone',{n:r.name||''}),'success');
   try{const fl=await window.observer.getFiles();if(fl&&fl.ok){state.files=fl.files;updateBeginnerEssentials()}}catch{}
 }));
+async function applyBeginnerRam(gb){
+  setRamInputGB('memoryMinInput',gb);
+  setRamInputGB('memoryMaxInput',gb);
+  const r=await window.observer.saveSettings({...getSettings(),memoryMin:gb,memoryMax:gb});
+  if(!r||!r.ok)return toast((r&&r.error)||t('toast.saveFailed'),'error');
+  state={...state,settings:{...state.settings,memoryMin:gb,memoryMax:gb}};
+  try{markSettingsSaved()}catch{}
+  refreshUI();
+  toast(t('ov.bRamSaved',{n:Math.round(gb*100)/100}),'success');
+}
 $$('#bRamPresets .b-ram-preset').forEach(btn=>{
-  btn.onclick=async()=>{
-    const gb=Number(btn.dataset.ram)||4;
-    if($('#memoryMinInput'))$('#memoryMinInput').value=gb;
-    if($('#memoryMaxInput'))$('#memoryMaxInput').value=gb;
-    const r=await window.observer.saveSettings({...getSettings(),memoryMin:gb,memoryMax:gb});
-    if(!r||!r.ok)return toast((r&&r.error)||t('toast.saveFailed'),'error');
-    state={...state,settings:{...state.settings,memoryMin:gb,memoryMax:gb}};
-    try{markSettingsSaved()}catch{}
-    refreshUI();
-    toast(t('ov.bRamSaved',{n:gb}),'success');
-  };
+  btn.onclick=()=>applyBeginnerRam(Number(btn.dataset.ram)||4);
 });
+function applyBeginnerCustomRam(){
+  const gb=parseRamTextToGB($('#bRamCustomInput')?.value,'gb');
+  if(!Number.isFinite(gb)||gb<0.5||gb>64)return toast(t('set.errMemMin'),'error');
+  applyBeginnerRam(gb);
+}
+$('#bRamCustomApply')?.addEventListener('click',applyBeginnerCustomRam);
+$('#bRamCustomInput')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();applyBeginnerCustomRam();}});
 // The Settings toggle follows the normal edit -> Apply flow: changing it only marks the form dirty
 // (the section-level input/change listener in 07-overview.js does that). It is actually applied when
 // the user clicks "Apply settings", which calls refreshUI() -> applyBeginnerMode(state.settings...).

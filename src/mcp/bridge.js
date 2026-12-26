@@ -78,9 +78,8 @@ const INSTRUCTIONS = [
 //   WRITE 120s - file/config writes, backups, player edits, single installs
 //   BUILD 600s - things that spawn a JVM / compile / download a modpack or runtime (can run minutes)
 const BUILD_TOOLS = new Set([
-  'assemble_modpack', 'install_from_market', 'install_local_jar', 'import_modpack_path',
-  'install_java', 'update_content', 'apply_fix', 'start_server', 'start_instance',
-  'prepare_and_start', 'safe_restart', 'force_stop_server', 'create_instance',
+  'install_from_market', 'update_content', 'apply_fix',
+  'start_server', 'safe_restart', 'create_instance', 'create_backup', 'restore_backup',
 ]);
 function timeoutForTool(tool) {
   const n = String(tool || '');
@@ -119,13 +118,24 @@ function callApp(tool, args) {
 }
 
 // GET a resource body from the app (resources/read). Returns {text} or null on any failure.
+const MAX_RESOURCE_BYTES = 4 * 1024 * 1024;
 function fetchResource(uri) {
   return new Promise(resolve => {
     const cfg = readConfig();
     if (!cfg || !cfg.port || !cfg.token) return resolve(null);
     const req = http.request({ host: '127.0.0.1', port: cfg.port, path: '/resource?uri=' + encodeURIComponent(uri), method: 'GET', headers: { authorization: 'Bearer ' + cfg.token, 'x-ob-client': CLIENT_ID } }, res => {
-      let data = ''; res.on('data', c => data += c);
-      res.on('end', () => { try { resolve(JSON.parse(data)); } catch { resolve(null); } });
+      let data = '';
+      let overflow = false;
+      res.on('data', c => {
+        if (overflow) return;
+        data += c;
+        if (Buffer.byteLength(data, 'utf8') > MAX_RESOURCE_BYTES) {
+          overflow = true;
+          try { req.destroy(); } catch {}
+          resolve(null);
+        }
+      });
+      res.on('end', () => { if (!overflow) { try { resolve(JSON.parse(data)); } catch { resolve(null); } } });
     });
     req.setTimeout(5000, () => { try { req.destroy(); } catch {} resolve(null); });
     req.on('error', () => resolve(null));
@@ -135,18 +145,23 @@ function fetchResource(uri) {
 // Resource list is owned by the app (src/mcp/resources.js) and fetched over HTTP, so the bridge
 // does not carry a duplicate copy that could drift (the no-dup guard rejects the duplication).
 
-// v2.5.0 SUBSCRIBE: MCP clients can subscribe to a resource; the bridge polls the app every
-// RESOURCE_POLL_MS and pushes notifications/resources/updated when the body changes. This is the
-// simple, dependency-free path (a server-initiated subscriptions/listen stream is deferred).
 const RESOURCE_POLL_MS = 5000;
-const subscriptions = new Map(); // uri -> { hash }
+const MAX_SUBSCRIPTIONS = 20;
+const MAX_SUB_CONSECUTIVE_FAILS = 5;
+const ALLOWED_SUB_PREFIX = /^(?:observer:\/\/|ui:\/\/observerlauncher\/)/;
+const subscriptions = new Map(); // uri -> { hash, fails }
 let subTimer = null;
 function hashStr(s) { const crypto = require('crypto'); return crypto.createHash('sha1').update(String(s)).digest('hex'); }
 async function pollSubscriptions() {
-  for (const [uri, rec] of subscriptions) {
+  for (const [uri, rec] of [...subscriptions.entries()]) {
     let body;
-    try { body = await fetchResource(uri); } catch { continue; }
-    if (!body || !body.ok) continue;
+    try { body = await fetchResource(uri); } catch { body = null; }
+    if (!body || !body.ok) {
+      rec.fails = (rec.fails || 0) + 1;
+      if (rec.fails >= MAX_SUB_CONSECUTIVE_FAILS) subscriptions.delete(uri);
+      continue;
+    }
+    rec.fails = 0;
     const text = typeof body.text === 'string' ? body.text : JSON.stringify(body.data ?? body);
     const h = hashStr(text);
     if (rec.hash && rec.hash !== h) write({ jsonrpc: '2.0', method: 'notifications/resources/updated', params: { uri } });
@@ -311,11 +326,16 @@ async function handle(msg) {
     return reply(id, { description: r.description, messages: r.messages });
   }
   if (method === 'resources/subscribe') {
-    const uri = params && params.uri;
-    if (!uri) return replyError(id, -32602, 'Unknown resource: ' + uri);
-    subscriptions.set(uri, { hash: null });
+    const uri = String((params && params.uri) || '').trim();
+    if (!uri || !ALLOWED_SUB_PREFIX.test(uri) || uri.length > 512) {
+      return replyError(id, -32602, 'Invalid or unknown resource URI: ' + uri);
+    }
+    if (!subscriptions.has(uri) && subscriptions.size >= MAX_SUBSCRIPTIONS) {
+      return replyError(id, -32602, `Maximum concurrent resource subscriptions (${MAX_SUBSCRIPTIONS}) reached.`);
+    }
+    subscriptions.set(uri, { hash: null, fails: 0 });
     startSubPolling();
-    pollSubscriptions().catch(() => {}); // seed the hash so the first change fires
+    pollSubscriptions().catch(() => {});
     return reply(id, {});
   }
   if (method === 'resources/unsubscribe') {

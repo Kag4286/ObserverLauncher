@@ -129,6 +129,11 @@ function detectLaunchScriptInfo(root, scriptName) {
 function detectServerTarget(root, files) {
   const f = files || {};
   const name = String(f.jar || f.launchScript || f.nativeBinary || '').toLowerCase();
+  if (/horizon/.test(name) || (f.hasHorizonConfig && !f.jar && !f.launchScript)) {
+    let mc = '26.3';
+    try { mc = require('./horizon-prepare.js').readTargetMcVersion(root) || '26.3'; } catch {}
+    return { mc, loader: 'horizon', engineType: 'native' };
+  }
   if (/pumpkin/.test(name) || (f.hasPumpkinConfig && !f.jar && !f.launchScript)) return { mc: 'latest', loader: 'pumpkin', engineType: 'native' };
   // Proxy first (a Velocity server has no worlds/mods of its own).
   if (/velocity|bungee|waterfall/.test(name)) return { mc: mcFromName(name), loader: 'proxy' };
@@ -179,6 +184,7 @@ const LOADER_FAMILY = {
   fabric: ['fabric', 'quilt'],
   quilt: ['fabric', 'quilt'],
   pumpkin: ['pumpkin'],
+  horizon: ['horizon'],
 };
 const { areMcVersionsCompatible } = require('./mc-compat.js');
 

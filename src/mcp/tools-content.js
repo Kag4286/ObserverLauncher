@@ -223,17 +223,21 @@ async function tInstallFromMarket(ctx, a) {
   const root = needPath(ctx);
   if (kind === 'modpack') {
     const { download } = require('../main/http.js');
+    const { verifyFileHash } = require('../main/fs-utils.js');
     const os = require('os');
     const ext = source === 'curseforge' ? '.zip' : '.mrpack';
-    const tmp = path.join(os.tmpdir(), 'ob-mcp-modpack-' + Date.now() + ext);
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ob-mcp-'));
+    const tmp = path.join(tmpDir, 'modpack' + ext);
     try {
       await download(dl.url, tmp, null, null, { maxBytes: 512 * 1024 * 1024 });
+      const vh = verifyFileHash(tmp, dl.hashes);
+      if (!vh.ok) return { ok: false, error: `${vh.error} The modpack file was deleted.` };
       const r = await importModpackFromPath(ctx, tmp, undefined, 'mcp');
       return ok(r);
     } catch (e) {
       return { ok: false, error: e?.message || 'Modpack import failed.' };
     } finally {
-      try { fs.unlinkSync(tmp); } catch {}
+      try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
     }
   }
   const isMod = ['mod', 'forge', 'fabric', 'neoforge', 'quilt'].includes(kind);
@@ -587,16 +591,13 @@ async function tDeleteContent(ctx, a) {
   const f = serverFiles(root);
   const folder = kind === 'datapack' ? f.datapackFolder : kind === 'mod' ? 'mods' : 'plugins';
   const target = safeTarget(root, path.join(folder, name));
-  if (!target || !fs.existsSync(target)) return { ok: false, error: 'File not found.' };
-  let isDir = false;
-  try { isDir = fs.statSync(target).isDirectory(); } catch {}
-  try {
-    isDir ? fs.rmSync(target, { recursive: true, force: true }) : fs.unlinkSync(target);
-  } catch (e) {
-    if (e.code === 'EBUSY' || e.code === 'EPERM') {
+  const { deletePathNoSymlink } = require('../main/fs-utils.js');
+  const del = deletePathNoSymlink(target);
+  if (!del.ok) {
+    if (del.code === 'EBUSY' || del.code === 'EPERM') {
       return { ok: false, error: `Could not delete "${name}" - file is locked by the running server. Stop the server and try again.` };
     }
-    return { ok: false, error: e.message };
+    return { ok: false, error: del.error };
   }
   const result = { deleted: name, kind };
   if (a && a.verbose) result.files = serverFiles(root);

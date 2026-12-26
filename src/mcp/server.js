@@ -123,7 +123,8 @@ function auditLog(tool, risk, result) {
     const file = path.join(dataDir(), 'mcp-audit.log');
     rotateAuditIfNeeded(file);
     const denied = !!(result && result.ok === false);
-    const entry = { ts: new Date().toISOString(), risk, tool, ok: !denied, ...(denied ? { error: result.error || '' } : {}) };
+    const errText = denied ? require('./doctor.js').maskSecrets(String(result.error || '')) : '';
+    const entry = { ts: new Date().toISOString(), risk, tool, ok: !denied, ...(denied ? { error: errText } : {}) };
     fs.appendFileSync(file, JSON.stringify(entry) + '\n');
   } catch {}
 }
@@ -179,6 +180,16 @@ async function callTool(ctx, toolName, args, cfg) {
       if (raw.includes('..') || path.isAbsolute(raw)) {
         return { ok: false, error: 'Path outside the server folder.' };
       }
+      // Pre-validate symlink escape & skipped dirs before prompting the user on GUI.
+      let instRoot = ctx.currentServerPath;
+      try { const s = require('../main/settings.js').loadSettingsFor(runId); if (s && s.serverPath) instRoot = s.serverPath; } catch {}
+      if (instRoot) {
+        const { safeTarget } = require('../main/fs-utils.js');
+        const { isSkippedPath } = require('../main/editor.js');
+        const resolved = safeTarget(instRoot, raw);
+        if (!resolved) return { ok: false, error: 'Path outside the server folder.' };
+        if (isSkippedPath(instRoot, resolved)) return { ok: false, error: 'Target path is in a protected directory.' };
+      }
     }
   }
   if (tool.risk === 'write' && !cfg.autoAllowWrite) {
@@ -195,7 +206,9 @@ async function callTool(ctx, toolName, args, cfg) {
     if (tool.risk !== 'read') auditLog(toolName, tool.risk, r);
     return r;
   } catch (e) {
-    return { ok: false, error: e?.message || String(e) };
+    let msg = e?.message || String(e);
+    try { msg = require('../main/logger.js').scrubSecrets(msg); } catch {}
+    return { ok: false, error: msg };
   }
 }
 
@@ -349,7 +362,11 @@ function startMcpServer(ctx) {
       const p = getPrompt(name);
       if (!p) return sendJson(res, 404, { ok: false, error: 'Unknown prompt: ' + name });
       let messages;
-      try { messages = p.build(args); } catch (e) { return sendJson(res, 500, { ok: false, error: e?.message || String(e) }); }
+      try { messages = p.build(args); } catch (e) {
+        let msg = e?.message || String(e);
+        try { msg = require('../main/logger.js').scrubSecrets(msg); } catch {}
+        return sendJson(res, 500, { ok: false, error: msg });
+      }
       return sendJson(res, 200, { ok: true, description: p.description, messages });
     }
     // GET /resource?uri=... returns one resource body as JSON. Auth required (loopback + token).
@@ -388,7 +405,8 @@ function startMcpServer(ctx) {
       const staticRes = resolveStaticDataResource(uri);
       if (staticRes) return sendJson(res, 200, { ok: true, text: staticRes.text, mimeType: staticRes.mimeType });
       const { resolveResource } = require('./resources.js');
-      const hit = resolveResource(uri);
+      let hit = null;
+      try { hit = resolveResource(uri); } catch { return sendJson(res, 400, { ok: false, error: 'Malformed resource URI.' }); }
       let runId = ctx.activeInstanceId;
       if (hit && hit.args && hit.args.instance) {
         const { resolveInstanceId } = require('../main/settings.js');
@@ -401,7 +419,9 @@ function startMcpServer(ctx) {
         sendJson(res, ok ? 200 : 404, ok ? { ok: true, data: result.result ?? result } : { ok: false, error: (result && result.error) || 'not available' });
       }).catch(e => {
         try { require('../main/logger.js').error('mcp', 'resource error', e); } catch {}
-        sendJson(res, 500, { ok: false, error: e?.message || String(e) });
+        let msg = e?.message || String(e);
+        try { msg = require('../main/logger.js').scrubSecrets(msg); } catch {}
+        sendJson(res, 500, { ok: false, error: msg });
       });
       return;
     }
